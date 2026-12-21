@@ -76,15 +76,15 @@ export class FileOAuthStateStore implements OAuthStateStore {
     return snapshot;
   }
 
+  /**
+   * Persist a snapshot. Failures REJECT (callers — the debounced persist and
+   * the shutdown flush — decide how to log/handle them); silently swallowing
+   * write errors would leave restarts silently losing OAuth state.
+   */
   async save(snapshot: OAuthStateSnapshot): Promise<void> {
     await this.withLock(async () => {
       const envelope = await encryptJsonToEnvelope(this.masterKey, AAD, snapshot);
       await atomicWritePrivateFile(this.filePath, JSON.stringify(envelope));
-    }).catch((err) => {
-      this.logger?.warn(
-        { err: err instanceof Error ? err.message : String(err), event: 'oauth_as' },
-        'Failed to persist OAuth AS state',
-      );
     });
   }
 }

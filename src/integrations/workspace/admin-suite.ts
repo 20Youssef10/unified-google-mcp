@@ -3,7 +3,6 @@ import { z } from 'zod';
 import { McpPlatformError } from '../../engine/errors.js';
 import type { IntegrationModule } from '../types.js';
 
-const CLOUD_PLATFORM_RO = 'https://www.googleapis.com/auth/cloud-platform.read-only';
 
 /**
  * v0.4.0 Workspace Admin suite (read-heavy by design):
@@ -550,5 +549,3 @@ export const classroomModule: IntegrationModule = {
     },
   ],
 };
-
-void CLOUD_PLATFORM_RO;

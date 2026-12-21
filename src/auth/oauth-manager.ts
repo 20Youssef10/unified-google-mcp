@@ -1,5 +1,6 @@
 import { CodeChallengeMethod, OAuth2Client } from 'google-auth-library';
 import { McpPlatformError, normaliseError } from '../engine/errors.js';
+import { scopeSatisfiedBy } from './types.js';
 import type { StoredTokenBundle, TokenStore } from './types.js';
 
 export interface OAuthManagerOptions {
@@ -131,7 +132,13 @@ export class OAuthManager {
       );
     }
 
-    const missingScopes = requiredScopes.filter((scope) => !bundle!.scopes.includes(scope));
+    // Scope check uses Google's scope-implication semantics: a broader
+    // granted scope (cloud-platform, documents, firebase, ...) satisfies the
+    // narrower read scope it covers — otherwise every read tool would fail
+    // with a false SCOPE_DENIED for presets like workspace-rw or
+    // gcp-platform-read.
+    const grantedScopes = new Set(bundle.scopes);
+    const missingScopes = requiredScopes.filter((scope) => !scopeSatisfiedBy(scope, grantedScopes));
     if (missingScopes.length > 0 && requiredScopes.length > 0) {
       throw new McpPlatformError(
         'SCOPE_DENIED',

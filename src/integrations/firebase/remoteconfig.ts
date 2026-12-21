@@ -27,7 +27,7 @@ export const firebaseRemoteConfigModule: IntegrationModule = {
       inputSchema: z.object({
         project: z.string().min(1),
       }),
-      requiredScopes: [FIREBASE_READ, CLOUD_PLATFORM_RO],
+      requiredScopes: [FIREBASE_READ], // aligned with the handler's getAuthClient call
       riskLevel: 'read',
       tier: 'extended',
       async handler(input, ctx) {

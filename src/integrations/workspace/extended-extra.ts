@@ -729,7 +729,7 @@ export const workspaceExtrasModule: IntegrationModule = {
         parameters: z.array(z.union([z.string(), z.number(), z.boolean()])).max(20).optional(),
         devMode: z.boolean().default(false).describe('Run the last-saved version instead of the deployed one.'),
       }),
-      requiredScopes: ['https://www.googleapis.com/auth/script.scriptapp', 'https://www.googleapis.com/auth/documents', 'https://www.googleapis.com/auth/spreadsheets', 'https://www.googleapis.com/auth/drive', 'https://www.googleapis.com/auth/gmail.readonly', 'https://www.googleapis.com/auth/script.external_request'],
+      requiredScopes: ['https://www.googleapis.com/auth/script.scriptapp'], // Apps Script runs execute with the script's own authorised scopes; the API call itself needs script.scriptapp only
       riskLevel: 'write',
       tier: 'extended',
       async handler(input, ctx) {
@@ -893,7 +893,7 @@ export const workspaceExtrasModule: IntegrationModule = {
         description: z.string().optional(),
         customer: z.string().default('customers/my_customer'),
       }),
-      requiredScopes: ['https://www.googleapis.com/auth/cloud-identity.groups', 'https://www.googleapis.com/auth/cloud-identity.groups.creation'],
+      requiredScopes: ['https://www.googleapis.com/auth/cloud-identity.groups'], // aligned with the handler's getAuthClient call
       riskLevel: 'write',
       tier: 'extended',
       async handler(input, ctx) {

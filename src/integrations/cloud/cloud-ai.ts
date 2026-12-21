@@ -6,6 +6,30 @@ import type { IntegrationModule } from '../types.js';
 const CLOUD_PLATFORM_RO = 'https://www.googleapis.com/auth/cloud-platform.read-only';
 const CLOUD_PLATFORM = 'https://www.googleapis.com/auth/cloud-platform';
 
+/** GCP location / region ids (e.g. us-central1, global, asia-southeast1). */
+const GCP_REGION_PATTERN = /^[a-z0-9-]{2,32}$/;
+/** GCP project ids (lowercase, digits, hyphens) and numeric project numbers. */
+const GCP_PROJECT_PATTERN = /^[a-z0-9][a-z0-9-]{4,62}$/;
+/** Publisher model ids on Vertex (e.g. gemini-2.0-flash, textembedding-004). */
+const VERTEX_MODEL_PATTERN = /^[A-Za-z0-9._-]{3,128}$/;
+
+/**
+ * Validate Vertex AI URL inputs against strict character allowlists so nothing
+ * can be interpolated into the request URL that would redirect the hostname
+ * (SSRF / bearer exfiltration to attacker-controlled hosts).
+ */
+export function assertSafeVertexInputs(region: string, project: string, model: string): void {
+  if (!GCP_REGION_PATTERN.test(region)) {
+    throw new McpPlatformError('INVALID_ARGUMENT', `region "${region}" must match ${GCP_REGION_PATTERN} (e.g. us-central1).`);
+  }
+  if (!GCP_PROJECT_PATTERN.test(project)) {
+    throw new McpPlatformError('INVALID_ARGUMENT', `project "${project}" must be a GCP project id or numeric project number ([a-z0-9-]).`);
+  }
+  if (!VERTEX_MODEL_PATTERN.test(model)) {
+    throw new McpPlatformError('INVALID_ARGUMENT', `model "${model}" must match ${VERTEX_MODEL_PATTERN}.`);
+  }
+}
+
 /**
  * v0.4.0 Cloud AI module: Vertex AI streaming generation and embeddings
  * (publisher models), Cloud Vision annotation, Natural Language analysis,
@@ -38,6 +62,7 @@ export function createCloudAiModule(fetchFn: typeof fetch = fetch): IntegrationM
       riskLevel: 'read',
       tier: 'extended',
       async handler(input, ctx) {
+        assertSafeVertexInputs(input.region, input.project, input.model); // SSRF guard before any auth
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
         const authClient = auth as unknown as {
           getAccessToken?: () => Promise<{ token?: string | null }>;
@@ -51,11 +76,17 @@ export function createCloudAiModule(fetchFn: typeof fetch = fetch): IntegrationM
         if (input.temperature !== undefined) generationConfig.temperature = input.temperature;
         if (input.maxOutputTokens !== undefined) generationConfig.maxOutputTokens = input.maxOutputTokens;
         const url = new URL(
-          `https://${input.region}-aiplatform.googleapis.com/v1/projects/${input.project}/locations/${input.region}/publishers/google/models/${input.model}:streamGenerateContent`,
+          `https://${input.region}-aiplatform.googleapis.com/v1/projects/${input.project}/locations/${input.region}/publishers/google/models/${encodeURIComponent(input.model)}:streamGenerateContent`,
         );
+        // Origin assertion: the constructed URL must land on the regional
+        // aiplatform.googleapis.com host — anything else is an SSRF attempt.
+        if (url.protocol !== 'https:' || url.hostname !== `${input.region}-aiplatform.googleapis.com`) {
+          throw new McpPlatformError('INVALID_ARGUMENT', 'Constructed Vertex AI URL failed the *.googleapis.com origin assertion.');
+        }
         url.searchParams.set('alt', 'sse');
         const res = await fetchFn(url, {
           method: 'POST',
+          redirect: 'error',
           headers: { 'content-type': 'application/json', Authorization: `Bearer ${token}` },
           body: JSON.stringify({
             contents: [{ role: 'user', parts }],
@@ -139,6 +170,7 @@ export function createCloudAiModule(fetchFn: typeof fetch = fetch): IntegrationM
       riskLevel: 'read',
       tier: 'extended',
       async handler(input, ctx) {
+        assertSafeVertexInputs(input.region, input.project, input.model);
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
         const aiplatform = google.aiplatform({ version: 'v1', auth: auth as any });
         const modelPath = `projects/${input.project}/locations/${input.region}/publishers/google/models/${input.model}`;

@@ -46,7 +46,6 @@ function endpointFor(key: string): string {
 
 async function buildHeaders(
   key: string,
-  scopes: string[] | undefined,
   ctx: { apiKey?: string; getAuthClient: (scopes: readonly string[]) => Promise<unknown> },
 ): Promise<Record<string, string>> {
   if (API_KEY_ENDPOINTS.has(key)) {
@@ -55,7 +54,8 @@ async function buildHeaders(
     }
     return { 'X-Goog-Api-Key': ctx.apiKey };
   }
-  const requiredScopes = scopes?.length ? scopes : ENDPOINT_DEFAULT_SCOPES[key as keyof typeof OFFICIAL_GOOGLE_MCP_ENDPOINTS] ?? [CLOUD_PLATFORM];
+  // Fixed per-endpoint scope — callers cannot escalate (SEC-005).
+  const requiredScopes = ENDPOINT_DEFAULT_SCOPES[key as keyof typeof OFFICIAL_GOOGLE_MCP_ENDPOINTS] ?? [CLOUD_PLATFORM];
   const client = await ctx.getAuthClient(requiredScopes);
   const token = await (client as { getAccessToken?: () => Promise<{ token?: string | null }> }).getAccessToken?.();
   if (!token?.token) {
@@ -71,9 +71,14 @@ async function buildHeaders(
  * SQL, Monitoring, Logging, ...) that are catalogued but not individually
  * proxied elsewhere in this codebase. Tool discovery and invocation pass
  * through the Streamable HTTP transport with request-scoped auth headers.
+ *
+ * google_proxy_call_tool is classified external_send (not write): the
+ * upstream tool set includes destructive operations and external messaging,
+ * so REQUIRE_CONFIRMATION gates it and READ_ONLY blocks it. OAuth scopes are
+ * NOT caller-selectable — each endpoint family uses its fixed least-privilege
+ * scope (see ENDPOINT_DEFAULT_SCOPES) to prevent scope escalation.
  */
-export function createProxyModule(fetchFn?: typeof fetch): IntegrationModule {
-  void fetchFn;
+export function createProxyModule(): IntegrationModule {
   return {
     id: 'developer:proxy',
     category: 'developer',
@@ -104,10 +109,9 @@ export function createProxyModule(fetchFn?: typeof fetch): IntegrationModule {
         name: 'google_proxy_list_tools',
         service: 'mcp_proxy',
         title: 'List Tools on an Official MCP Server',
-        description: 'Connect to one official Google remote MCP server and list the tools it exposes.',
+        description: 'Connect to one official Google remote MCP server and list the tools it exposes (connection uses the endpoint\'s fixed default OAuth scope).',
         inputSchema: z.object({
           server: ServerKeySchema,
-          scopes: z.array(z.string().url()).max(12).optional().describe('Override OAuth scopes for the connection (default depends on the endpoint).'),
         }),
         requiredScopes: [],
         riskLevel: 'read',
@@ -117,7 +121,7 @@ export function createProxyModule(fetchFn?: typeof fetch): IntegrationModule {
           const connector = new OfficialGoogleMcpConnector({
             name: key,
             endpointUrl: endpointFor(key),
-            getHeaders: () => buildHeaders(key, input.scopes, ctx),
+            getHeaders: () => buildHeaders(key, ctx),
           });
           return await connector.withClient(async (client) => {
             const result = await client.listTools();
@@ -138,22 +142,21 @@ export function createProxyModule(fetchFn?: typeof fetch): IntegrationModule {
         service: 'mcp_proxy',
         title: 'Call a Tool on an Official MCP Server',
         description:
-          'Invoke one tool on a Google-managed remote MCP server, passing arguments straight through. Upstream tools may perform read or write operations — upstream-side safeguards apply.',
+          'Invoke one tool on a Google-managed remote MCP server, passing arguments straight through. Upstream tools may read, write, delete or send external messages — the connection therefore requires explicit confirmation (_confirm: true) like other external_send tools, and is blocked in READ_ONLY mode. The connection uses the endpoint\'s fixed default OAuth scope (no caller-selectable scopes).',
         inputSchema: z.object({
           server: ServerKeySchema,
           tool: z.string().min(1).max(200).describe('Upstream tool name from google_proxy_list_tools.'),
           arguments: z.record(z.string(), z.unknown()).default({}).describe('JSON arguments for the upstream tool.'),
-          scopes: z.array(z.string().url()).max(12).optional(),
         }),
         requiredScopes: [],
-        riskLevel: 'write',
+        riskLevel: 'external_send',
         tier: 'extended',
         async handler(input, ctx) {
           const key = input.server;
           const connector = new OfficialGoogleMcpConnector({
             name: key,
             endpointUrl: endpointFor(key),
-            getHeaders: () => buildHeaders(key, input.scopes, ctx),
+            getHeaders: () => buildHeaders(key, ctx),
           });
           return await connector.withClient(async (client) => {
             const result = await client.callTool({

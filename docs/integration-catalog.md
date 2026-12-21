@@ -94,7 +94,7 @@ Not integrated by design: **Firebase Dynamic Links** (shut down 2025-08-25), Cra
 | services:translate-glossaries | Cloud Translation v3 | list_glossaries (read), get_glossary (read), create_glossary (write, GCS source, LRO), delete_glossary (destructive) |
 | analytics:ga4 | Google Analytics + Search Console | ga4: run_report (read), list_accounts (read), list_properties (read); searchconsole: list_sites (read), query (read: search analytics) |
 | developer:knowledge | Developer Knowledge MCP (official remote server) | search, get_documents, answer_query (all read, proxied) |
-| developer:proxy | Official remote MCP proxy | proxy_list_servers (read), proxy_list_tools (read), proxy_call_tool (write passthrough) — bridges the Workspace GA + Cloud product MCP servers |
+| developer:proxy | Official remote MCP proxy | proxy_list_servers (read), proxy_list_tools (read), proxy_call_tool (external_send passthrough — confirmation-gated, fixed per-endpoint OAuth scope, no caller-selectable scopes) — bridges the Workspace GA + Cloud product MCP servers |
 
 ## Meta, Workflows, Discovery
 

@@ -4,6 +4,7 @@ import {
   ApprovedDiscoveryEntrySchema,
   ApprovedManifestSchema,
   DISCOVERY_DIRECTORY_URL,
+  buildDiscoveryDocUrl,
 } from '../discovery/discovery-engine.js';
 
 const USAGE = [
@@ -86,7 +87,7 @@ export async function runDiscoveryCli(argv: readonly string[]): Promise<void> {
     if (!api || !version) {
       throw new Error('Usage: discovery inspect <api> <version>');
     }
-    const url = `https://${api}.googleapis.com/$discovery/rest?version=${version}`;
+    const url = buildDiscoveryDocUrl(api, version); // validates + percent-encodes
     const res = await fetch(url);
     if (!res.ok) {
       throw new Error(`Discovery document HTTP ${res.status} for ${api}/${version}`);

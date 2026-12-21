@@ -305,7 +305,7 @@ export function createSharedPlatform(options: CreatePlatformOptions): SharedPlat
   registry.registerModule(analyticsModule);
   registry.registerModule(developerKnowledgeModule);
   if (config.MCP_PROXY_ENABLED) {
-    registry.registerModule(createProxyModule(options.fetchFn));
+    registry.registerModule(createProxyModule());
   }
   registry.registerModule(createTasksModule({ tasks: taskManager, getEngine: () => engineRef }));
   registry.registerModule(createWorkflowModule(() => engineRef));
@@ -464,6 +464,16 @@ function resolveFacadeTarget(
   if (!target) {
     return { error: new McpPlatformError('NOT_FOUND', `Unknown or disabled tool: ${targetName}`) };
   }
+  // Self-recursion guard: the facade must never invoke itself (an infinite
+  // loop of engine.execute → facade → engine.execute …).
+  if (target.name === 'google_meta_invoke_tool') {
+    return {
+      error: new McpPlatformError(
+        'INVALID_ARGUMENT',
+        'google_meta_invoke_tool cannot invoke itself; pass the target tool name directly.',
+      ),
+    };
+  }
   const rawTargetArgs =
     args.args && typeof args.args === 'object' && !Array.isArray(args.args)
       ? (args.args as Record<string, unknown>)
@@ -607,6 +617,10 @@ export function buildMcpServer(shared: SharedPlatform, options: BuildServerOptio
         const progressToken = ctx.mcpReq?._meta?.progressToken as number | string | undefined;
         const extras: ToolCallExtras | undefined = progressToken === undefined ? undefined : { progressToken };
         const trace = getRequestTraceContext();
+        // Caller cancellation (BUG-004): forward the SDK request's abort signal
+        // so a cancelled MCP request stops the upstream call instead of
+        // running until MCP_TOOL_TIMEOUT_MS.
+        const callerSignal = (ctx.mcpReq as { signal?: AbortSignal } | undefined)?.signal;
 
         try {
           const cacheable = effectiveTool.riskLevel === 'read' && shared.responseCache.enabled;
@@ -631,6 +645,7 @@ export function buildMcpServer(shared: SharedPlatform, options: BuildServerOptio
             rawArgs: effectiveArgs,
             accountId,
             ...(facadeTarget ? { confirmed: args._confirm === true } : {}),
+            ...(callerSignal ? { abortSignal: callerSignal } : {}),
             notifyProgress: (progress, total) => sendProgress(server, extras, progress, total),
             ...(streamRequested ? { notifyStreamChunk: makeStreamChunkNotifier(server, effectiveTool.name) } : {}),
           });
@@ -646,7 +661,7 @@ export function buildMcpServer(shared: SharedPlatform, options: BuildServerOptio
           if (effectiveTool.riskLevel !== 'read') {
             // Scoped invalidation: only this service's cached reads for this account.
             shared.responseCache.invalidateService(accountId, effectiveTool.service);
-            for (const uri of resourceTracker.urisForService(effectiveTool.service)) {
+            for (const uri of resourceTracker.urisForService(effectiveTool.service, accountId)) {
               void server.server.sendResourceUpdated({ uri }).catch(() => undefined);
               shared.getChangeNotifier()?.resourceUpdated(uri);
             }
@@ -678,6 +693,7 @@ export function buildMcpServer(shared: SharedPlatform, options: BuildServerOptio
                   toolName: effectiveTool.name,
                   rawArgs: { ...effectiveArgs, _confirm: true },
                   accountId,
+                  ...(callerSignal ? { abortSignal: callerSignal } : {}),
                   notifyProgress: (progress, total) => sendProgress(server, extras, progress, total),
                   // The confirmation retry must keep streaming chunks too.
                   ...(streamRequested ? { notifyStreamChunk: makeStreamChunkNotifier(server, effectiveTool.name) } : {}),
@@ -688,7 +704,7 @@ export function buildMcpServer(shared: SharedPlatform, options: BuildServerOptio
                 if (taskSummary) result.task = taskSummary;
 
                 shared.responseCache.invalidateService(accountId, effectiveTool.service);
-                for (const uri of resourceTracker.urisForService(effectiveTool.service)) {
+                for (const uri of resourceTracker.urisForService(effectiveTool.service, accountId)) {
                   void server.server.sendResourceUpdated({ uri }).catch(() => undefined);
                   shared.getChangeNotifier()?.resourceUpdated(uri);
                 }

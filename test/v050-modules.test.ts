@@ -725,7 +725,10 @@ describe('v0.5.0 — OAuth 2.1 authorization server (RFC 8414 / 7591 / 6749 + PK
     const { code, redirectUrl } = await driveToCode(server, clientId);
     expect(redirectUrl).toContain(`state=${CLIENT_STATE}`);
     expect(redirectUrl).toContain('iss=http%3A%2F%2F127.0.0.1%3A8080');
-    expect(exchanged).toHaveBeenCalledWith('oauth-example-mcp-client', 'google-code-1');
+    // v0.7.0: the Google token-store alias is derived from the unique
+    // client_id (never the shared client_name), so distinct clients can never
+    // clobber each other's stored Google tokens.
+    expect(exchanged).toHaveBeenCalledWith(expect.stringMatching(/^oauth-[0-9a-f]{12}$/), 'google-code-1');
 
     const token = server.token(
       {
@@ -744,7 +747,7 @@ describe('v0.5.0 — OAuth 2.1 authorization server (RFC 8414 / 7591 / 6749 + PK
     expect(json.refresh_token).toBeTruthy();
 
     const resolved = server.authenticate(String(json.access_token));
-    expect(resolved).toMatchObject({ accountAlias: 'oauth-example-mcp-client', clientId });
+    expect(resolved).toMatchObject({ accountAlias: expect.stringMatching(/^oauth-[0-9a-f]{12}$/), clientId });
   });
 
   it('rejects a wrong PKCE verifier', async () => {
@@ -786,7 +789,7 @@ describe('v0.5.0 — OAuth 2.1 authorization server (RFC 8414 / 7591 / 6749 + PK
     expect(server.authenticate(accessToken)).toBeUndefined();
   });
 
-  it('refreshes access tokens and revocation kills them (RFC 7009)', async () => {
+  it('refreshes access tokens, rotates the refresh token, and revocation kills them (RFC 7009 / OAuth 2.1)', async () => {
     const { server } = makeServer();
     const { clientId } = registerClient(server);
     const { code } = await driveToCode(server, clientId);
@@ -794,20 +797,37 @@ describe('v0.5.0 — OAuth 2.1 authorization server (RFC 8414 / 7591 / 6749 + PK
       { grant_type: 'authorization_code', code, redirect_uri: 'https://client.example/callback', code_verifier: CODE_VERIFIER, client_id: clientId },
       { clientId, clientSecret: undefined },
     ) as { json: Record<string, string> };
-    const refreshToken = first.json.refresh_token as string;
+    const initialRefreshToken = first.json.refresh_token as string;
 
     const refreshed = server.token(
-      { grant_type: 'refresh_token', refresh_token: refreshToken, client_id: clientId },
+      { grant_type: 'refresh_token', refresh_token: initialRefreshToken, client_id: clientId },
       { clientId, clientSecret: undefined },
-    );
+    ) as { json: Record<string, string> };
     expect(refreshed.status).toBe(200);
-    const newAccess = (refreshed.json as Record<string, string>).access_token;
-    expect(server.authenticate(newAccess)?.accountAlias).toBe('oauth-example-mcp-client');
+    const newAccess = refreshed.json.access_token as string;
+    // OAuth 2.1: every use issues a NEW refresh token — the presented one dies.
+    const rotatedRefreshToken = refreshed.json.refresh_token as string;
+    expect(rotatedRefreshToken).not.toBe(initialRefreshToken);
+    expect(server.authenticate(newAccess)?.accountAlias).toMatch(/^oauth-[0-9a-f]{12}$/);
 
-    const revoked = server.revoke({ token: refreshToken, client_id: clientId }, { clientId, clientSecret: undefined });
+    // Replaying the rotated-away token revokes the whole token family.
+    const replay = server.token(
+      { grant_type: 'refresh_token', refresh_token: initialRefreshToken, client_id: clientId },
+      { clientId, clientSecret: undefined },
+    ) as { json: Record<string, string> };
+    expect((replay.json as Record<string, string>).error).toBe('invalid_grant');
+    expect(server.authenticate(newAccess)).toBeUndefined();
+
+    // RFC 7009 revocation of the current (rotated) refresh token kills it.
+    const second = server.token(
+      { grant_type: 'refresh_token', refresh_token: rotatedRefreshToken, client_id: clientId },
+      { clientId, clientSecret: undefined },
+    ) as { json: Record<string, string> };
+    const currentRefresh = (second.json as Record<string, string>).refresh_token as string;
+    const revoked = server.revoke({ token: currentRefresh, client_id: clientId }, { clientId, clientSecret: undefined });
     expect(revoked.status).toBe(200);
     const afterRevoke = server.token(
-      { grant_type: 'refresh_token', refresh_token: refreshToken, client_id: clientId },
+      { grant_type: 'refresh_token', refresh_token: currentRefresh, client_id: clientId },
       { clientId, clientSecret: undefined },
     );
     expect((afterRevoke.json as Record<string, string>).error).toBe('invalid_grant');

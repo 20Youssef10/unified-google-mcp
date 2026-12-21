@@ -37,6 +37,18 @@ const AUTH_CODE_TTL_SECONDS = 600;
 const REFRESH_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60;
 const DEFAULT_SCOPE = 'mcp:google-ecosystem';
 const CLIENT_NAME_MAX = 100;
+/** Pending browser authorizations older than this are swept. */
+const PENDING_TTL_MS = 5 * 60_000;
+/** Window during which a rotated refresh token's reuse is treated as replay (family revocation). */
+const ROTATION_REPLAY_WINDOW_MS = 10 * 60_000;
+const SWEEP_INTERVAL_MS = 60_000;
+/** Hard caps so the in-memory maps stay bounded (oldest entries evicted beyond the cap). */
+const MAX_CLIENTS = 10_000;
+const MAX_CODES = 10_000;
+const MAX_ACCESS_TOKENS = 50_000;
+const MAX_REFRESH_TOKENS = 50_000;
+const MAX_PENDING = 1_000;
+const MAX_ROTATED = 10_000;
 
 export interface RegisteredClient {
   clientId: string;
@@ -88,6 +100,13 @@ interface RefreshTokenRecord {
   scopes: string[];
   expiresAt: number;
   revoked: boolean;
+}
+
+/** Recently rotated refresh-token hashes, kept briefly to detect replay (family revocation). */
+interface RotatedTokenEntry {
+  clientId: string;
+  accountAlias: string;
+  until: number;
 }
 
 export interface ClientCredentials {
@@ -157,21 +176,6 @@ function constantTimeEquals(a: string, b: string): boolean {
   return timingSafeEqual(bufA, bufB);
 }
 
-function timingSafeLookup<T>(
-  candidates: Map<string, T>,
-  token: string | undefined,
-): { entry: T; token: string } | undefined {
-  if (!token) return undefined;
-  const tokenBuf = Buffer.from(token, 'utf8');
-  for (const [key, entry] of candidates) {
-    const keyBuf = Buffer.from(key, 'utf8');
-    if (keyBuf.length === tokenBuf.length && timingSafeEqual(keyBuf, tokenBuf)) {
-      return { entry, token: key };
-    }
-  }
-  return undefined;
-}
-
 function escapeHtml(value: string): string {
   return value
     .replaceAll('&', '&amp;')
@@ -209,22 +213,32 @@ function isLoopbackUri(uri: URL): boolean {
 function isValidRedirectUri(raw: string): boolean {
   try {
     const uri = new URL(raw);
-    if (uri.protocol === 'https:') return !uri.username && !uri.password;
+    if (uri.username || uri.password || uri.hash) return false;
+    if (uri.protocol === 'https:') return true;
     return isLoopbackUri(uri);
   } catch {
     return false;
   }
 }
 
-function sanitizeAlias(raw: string): string {
-  const cleaned = raw.toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 32);
-  const candidate = cleaned.length > 0 ? `oauth-${cleaned}` : `oauth-client`;
+/**
+ * Deterministic per-client Google token-store alias: a hash of the (unique)
+ * client_id — NOT the human-chosen client_name, which would let two distinct
+ * clients with the same name clobber each other's stored Google tokens.
+ */
+function aliasForClient(clientId: string): string {
+  const alias = `oauth-${createHash('sha256').update(clientId, 'utf8').digest('hex').slice(0, 12)}`;
   try {
-    assertValidAccountId(candidate);
-    return candidate;
+    assertValidAccountId(alias);
   } catch {
     return `oauth-client-${randomBytes(4).toString('hex')}`;
   }
+  return alias;
+}
+
+/** Token map keys are SHA-256 hex digests — raw tokens never persist or sit in map keys. */
+function sha256Hex(value: string): string {
+  return createHash('sha256').update(value, 'utf8').digest('hex');
 }
 
 /**
@@ -236,6 +250,7 @@ function sanitizeAlias(raw: string): string {
 function verifySoftwareStatement(
   token: string,
   jwks: unknown,
+  clock: () => number = Date.now,
 ): { ok: true; payload: Record<string, unknown> } | { ok: false; error: string } {
   const parts = token.split('.');
   if (parts.length !== 3 || parts.some((part) => part.length === 0)) {
@@ -290,7 +305,7 @@ function verifySoftwareStatement(
   } catch {
     return { ok: false, error: 'The software statement payload is not valid JSON.' };
   }
-  const nowSec = Math.floor(Date.now() / 1000);
+  const nowSec = Math.floor(clock() / 1000);
   if (typeof payload.exp === 'number' && payload.exp < nowSec) {
     return { ok: false, error: 'The software statement has expired (exp).' };
   }
@@ -298,6 +313,11 @@ function verifySoftwareStatement(
     return { ok: false, error: 'The software statement is not yet valid (nbf).' };
   }
   return { ok: true, payload };
+}
+
+/** True when a persisted map key is already a SHA-256 hex digest (v0.7.0+ snapshots). Legacy v0.6.x snapshots carry raw token keys and are re-hashed on load. */
+function isSha256Hex(value: string): boolean {
+  return /^[0-9a-f]{64}$/.test(value);
 }
 
 export class OAuthAuthorizationServer {
@@ -312,7 +332,12 @@ export class OAuthAuthorizationServer {
   private readonly serviceDocumentationUrl?: string;
   private readonly onTokensRevoked?: (accountAlias: string) => void;
   private persistTimer?: ReturnType<typeof setTimeout>;
+  private sweepTimer?: ReturnType<typeof setInterval> | undefined;
+  /** Recently rotated refresh-token hashes (replay detection / family revocation). */
+  private readonly rotated = new Map<string, RotatedTokenEntry>();
 
+  // Token maps are keyed by SHA-256 hex digests of the raw tokens — raw
+  // bearer/refresh/code values never appear in map keys or persisted state.
   private readonly clients = new Map<string, RegisteredClient>();
   private readonly pending = new Map<string, PendingAuthorization>();
   private readonly codes = new Map<string, AuthorizationCodeRecord>();
@@ -330,6 +355,7 @@ export class OAuthAuthorizationServer {
     this.softwareStatementJwks = options.softwareStatementJwks;
     this.serviceDocumentationUrl = options.serviceDocumentationUrl;
     this.onTokensRevoked = options.onTokensRevoked;
+    this.startSweep();
   }
 
   /** Load persisted state (call once, before serving requests). Fails closed — an undecryptable state file aborts startup instead of silently starting from empty state. */
@@ -337,28 +363,42 @@ export class OAuthAuthorizationServer {
     if (!this.stateStore) return;
     const snapshot = await this.stateStore.load();
     if (snapshot) this.restore(snapshot);
+    this.sweep();
     this.logger.info(
       { event: 'oauth_as', clients: this.clients.size, accessTokens: this.accessTokens.size, refreshTokens: this.refreshTokens.size },
       'OAuth AS state restored from persistence',
     );
   }
 
-  /** Serialise the durable part of the state (pending browser flows are deliberately not persisted). */
+  /**
+   * Serialise the durable part of the state (pending browser flows are
+   * deliberately not persisted). Plaintext client secrets are never
+   * persisted — only their SHA-256 hash — and token maps are keyed by token
+   * digests, so no raw bearer/refresh/code value touches disk.
+   */
   snapshot(): OAuthStateSnapshot {
     return {
       v: 1,
       savedAt: this.clock(),
       clients: [...this.clients.values()].map((c) => ({
-        ...c,
+        clientId: c.clientId,
+        ...(c.clientName !== undefined ? { clientName: c.clientName } : {}),
+        redirectUris: c.redirectUris,
+        grantTypes: c.grantTypes,
+        tokenEndpointAuthMethod: c.tokenEndpointAuthMethod,
+        registrationAccessToken: c.registrationAccessToken,
+        createdAt: c.createdAt,
+        ...(c.origin ? { origin: c.origin } : {}),
+        ...(c.softwareStatementBound !== undefined ? { softwareStatementBound: c.softwareStatementBound } : {}),
         clientSecretHash: c.clientSecretHash ? c.clientSecretHash.toString('base64') : undefined,
       })) as unknown as Array<Record<string, unknown>>,
-      codes: [...this.codes.entries()].map(([token, record]) => [token, { ...record }]) as unknown as Array<
+      codes: [...this.codes.entries()].map(([hash, record]) => [hash, { ...record }]) as unknown as Array<
         [string, Record<string, unknown>]
       >,
-      accessTokens: [...this.accessTokens.entries()].map(([token, record]) => [token, { ...record }]) as unknown as Array<
+      accessTokens: [...this.accessTokens.entries()].map(([hash, record]) => [hash, { ...record }]) as unknown as Array<
         [string, Record<string, unknown>]
       >,
-      refreshTokens: [...this.refreshTokens.entries()].map(([token, record]) => [token, { ...record }]) as unknown as Array<
+      refreshTokens: [...this.refreshTokens.entries()].map(([hash, record]) => [hash, { ...record }]) as unknown as Array<
         [string, Record<string, unknown>]
       >,
     };
@@ -368,6 +408,8 @@ export class OAuthAuthorizationServer {
     const now = this.clock();
     for (const raw of snapshot.clients ?? []) {
       const client = { ...raw } as unknown as RegisteredClient;
+      // Defense in depth: a plaintext clientSecret must never be restored.
+      delete client.clientSecret;
       if (typeof raw.clientSecretHash === 'string') {
         client.clientSecretHash = Buffer.from(raw.clientSecretHash, 'base64');
       } else {
@@ -377,15 +419,15 @@ export class OAuthAuthorizationServer {
     }
     for (const [token, raw] of snapshot.accessTokens ?? []) {
       const record = raw as unknown as LocalAccessToken;
-      if (record.expiresAt > now) this.accessTokens.set(token, record);
+      if (record.expiresAt > now) this.accessTokens.set(isSha256Hex(token) ? token : sha256Hex(token), record);
     }
     for (const [token, raw] of snapshot.refreshTokens ?? []) {
       const record = raw as unknown as RefreshTokenRecord;
-      if (!record.revoked && record.expiresAt > now) this.refreshTokens.set(token, record);
+      if (!record.revoked && record.expiresAt > now) this.refreshTokens.set(isSha256Hex(token) ? token : sha256Hex(token), record);
     }
     for (const [token, raw] of snapshot.codes ?? []) {
       const record = raw as unknown as AuthorizationCodeRecord;
-      if (!record.used && record.expiresAt > now) this.codes.set(token, record);
+      if (!record.used && record.expiresAt > now) this.codes.set(isSha256Hex(token) ? token : sha256Hex(token), record);
     }
   }
 
@@ -401,6 +443,91 @@ export class OAuthAuthorizationServer {
       });
     }, 250);
     this.persistTimer.unref?.();
+  }
+
+  /** Persist any pending debounced state immediately — call before shutdown/restart so the last 250ms of mutations are not lost. */
+  async flush(): Promise<void> {
+    if (!this.stateStore) return;
+    if (this.persistTimer !== undefined) {
+      clearTimeout(this.persistTimer);
+      this.persistTimer = undefined;
+    }
+    try {
+      await this.stateStore.save(this.snapshot());
+    } catch (err) {
+      this.logger.warn({ err, event: 'oauth_as' }, 'OAuth AS state flush failed');
+    }
+  }
+
+  /** Stop background timers (tests / shutdown). */
+  close(): void {
+    if (this.sweepTimer !== undefined) {
+      clearInterval(this.sweepTimer);
+      this.sweepTimer = undefined;
+    }
+  }
+
+  private startSweep(): void {
+    this.sweepTimer = setInterval(() => this.sweep(), SWEEP_INTERVAL_MS);
+    this.sweepTimer.unref?.();
+  }
+
+  /**
+   * Periodic state hygiene: drop expired/used codes, expired access tokens,
+   * expired/revoked refresh tokens, stale pending authorizations and aged
+   * rotation-replay entries, then enforce hard caps on every map so the
+   * authorization server's memory stays bounded (oldest entries evicted).
+   */
+  private sweep(): void {
+    const now = this.clock();
+    let mutated = false;
+    for (const [hash, record] of this.codes) {
+      if (record.used || record.expiresAt <= now) {
+        this.codes.delete(hash);
+        mutated = true;
+      }
+    }
+    for (const [hash, record] of this.accessTokens) {
+      if (record.expiresAt <= now) {
+        this.accessTokens.delete(hash);
+        mutated = true;
+      }
+    }
+    for (const [hash, record] of this.refreshTokens) {
+      if (record.revoked || record.expiresAt <= now) {
+        this.refreshTokens.delete(hash);
+        mutated = true;
+      }
+    }
+    for (const [id, record] of this.pending) {
+      if (now - record.createdAt > PENDING_TTL_MS) {
+        this.pending.delete(id);
+        mutated = true;
+      }
+    }
+    for (const [hash, entry] of this.rotated) {
+      if (now >= entry.until) {
+        this.rotated.delete(hash);
+      }
+    }
+    this.capMap(this.clients, MAX_CLIENTS, 'clients');
+    this.capMap(this.codes, MAX_CODES, 'codes');
+    this.capMap(this.accessTokens, MAX_ACCESS_TOKENS, 'accessTokens');
+    this.capMap(this.refreshTokens, MAX_REFRESH_TOKENS, 'refreshTokens');
+    this.capMap(this.pending, MAX_PENDING, 'pending');
+    this.capMap(this.rotated, MAX_ROTATED, 'rotated');
+    if (mutated) this.schedulePersist();
+  }
+
+  private capMap<K, V>(map: Map<K, V>, cap: number, label: string): void {
+    let overflow = map.size - cap;
+    if (overflow <= 0) return;
+    this.logger.warn({ event: 'oauth_as', map: label, size: map.size, cap }, 'OAuth AS state map over cap; evicting oldest entries');
+    for (const key of map.keys()) {
+      if (overflow <= 0) break;
+      map.delete(key);
+      overflow -= 1;
+    }
   }
 
   // ---------------------------------------------------------------- RFC 8414
@@ -458,7 +585,7 @@ export class OAuthAuthorizationServer {
           'Signed software statements are not accepted: no trusted software-publisher JWKS is configured on this server. Onboard with an unsigned metadata document instead (PKCE still protects the flow).',
         );
       }
-      const verified = verifySoftwareStatement(softwareStatement, this.softwareStatementJwks);
+      const verified = verifySoftwareStatement(softwareStatement, this.softwareStatementJwks, () => this.clock());
       if (!verified.ok) {
         return errorJson(400, 'invalid_software_statement', verified.error ?? 'The software statement could not be verified.');
       }
@@ -471,6 +598,10 @@ export class OAuthAuthorizationServer {
     const clientIdRaw = doc.client_id;
     if (typeof clientIdRaw !== 'string' || !/^[A-Za-z0-9._-]{8,100}$/.test(clientIdRaw)) {
       return errorJson(400, 'invalid_client_metadata', 'client_id must be 8-100 characters of [A-Za-z0-9._-].');
+    }
+    // A verified software statement must agree with the client_id it binds.
+    if (statementPayload && typeof statementPayload.client_id === 'string' && statementPayload.client_id !== clientIdRaw) {
+      return errorJson(400, 'invalid_client_metadata', 'The software_statement client_id does not match the outer client_id.');
     }
 
     const authMethodRaw = doc.token_endpoint_auth_method ?? 'none';
@@ -520,6 +651,17 @@ export class OAuthAuthorizationServer {
     }
     if (existing && existing.softwareStatementBound && !softwareStatement) {
       return errorJson(400, 'invalid_client_metadata', 'This client is bound to a signed software statement; updates must carry another signed statement.');
+    }
+    // SEC-003: an existing UNSIGNED CIMD client must not be overwritten by an
+    // unauthenticated re-post — that would let anyone swap its redirect_uris
+    // and hijack future authorisation codes. Updates require the registration
+    // access token (PUT /oauth/register/{client_id}) or a signed statement.
+    if (existing && !existing.softwareStatementBound && !softwareStatement) {
+      return errorJson(
+        401,
+        'invalid_client_metadata',
+        'client_id is already onboarded; update it via PUT /oauth/register/{client_id} with the registration access token, or re-post with a signed software_statement.',
+      );
     }
 
     const client: RegisteredClient = {
@@ -631,9 +773,6 @@ export class OAuthAuthorizationServer {
       client.clientSecret = secret;
       client.clientSecretHash = createHash('sha256').update(secret, 'utf8').digest();
     }
-    this.clients.set(client.clientId, client);
-    this.logger.info({ event: 'oauth_as', clientId: client.clientId, authMethod }, 'OAuth client registered');
-    this.schedulePersist();
 
     const response: Record<string, unknown> = {
       client_id: client.clientId,
@@ -647,6 +786,12 @@ export class OAuthAuthorizationServer {
     if (client.clientName !== undefined) response.client_name = client.clientName;
     if (client.clientSecret !== undefined) response.client_secret = client.clientSecret;
     response.client_secret_expires_at = 0;
+    // The plaintext secret exists only in this one 201 response; the stored
+    // client keeps just its SHA-256 hash (nothing plaintext at rest).
+    delete client.clientSecret;
+    this.clients.set(client.clientId, client);
+    this.logger.info({ event: 'oauth_as', clientId: client.clientId, authMethod }, 'OAuth client registered');
+    this.schedulePersist();
     return { status: 201, json: response, headers: { 'cache-control': 'no-store', 'pragma': 'no-cache' } };
   }
 
@@ -774,7 +919,9 @@ export class OAuthAuthorizationServer {
         originalState: state,
         codeChallenge,
         scope,
-        accountAlias: sanitizeAlias(client.clientName ?? client.clientId),
+        // Per-client alias derived from the unique client_id — two clients
+        // sharing a client_name can never overwrite each other's tokens.
+        accountAlias: aliasForClient(client.clientId),
         googleCodeVerifier: codeVerifier,
         createdAt: this.clock(),
       });
@@ -817,7 +964,7 @@ export class OAuthAuthorizationServer {
 
     this.pending.delete(pendingId);
     const code = base64url(randomBytes(32));
-    this.codes.set(code, {
+    this.codes.set(sha256Hex(code), {
       clientId: record.clientId,
       redirectUri: record.redirectUri,
       codeChallenge: record.codeChallenge,
@@ -871,18 +1018,19 @@ export class OAuthAuthorizationServer {
     if (auth !== 'ok') return this.clientAuthError(auth);
 
     const code = form.code;
-    const record = code ? this.codes.get(code) : undefined;
+    const codeHash = code ? sha256Hex(code) : undefined;
+    const record = codeHash ? this.codes.get(codeHash) : undefined;
     if (!record) {
       return errorJson(400, 'invalid_grant', 'The authorization code is unknown or expired.');
     }
     if (record.used) {
       // RFC 6749 4.1.2 — a replayed code revokes tokens previously issued for it.
+      this.codes.delete(codeHash!);
       this.revokeTokensForClient(record.clientId, record.accountAlias);
-      this.codes.delete(code!);
       return errorJson(400, 'invalid_grant', 'The authorization code has already been used (issued tokens revoked).');
     }
     if (this.clock() > record.expiresAt) {
-      this.codes.delete(code!);
+      this.codes.delete(codeHash!);
       return errorJson(400, 'invalid_grant', 'The authorization code has expired.');
     }
     if (record.clientId !== credentials.clientId) {
@@ -905,19 +1053,22 @@ export class OAuthAuthorizationServer {
     const now = this.clock();
     const accessToken = base64url(randomBytes(32));
     const refreshToken = base64url(randomBytes(32));
-    this.accessTokens.set(accessToken, {
+    this.accessTokens.set(sha256Hex(accessToken), {
       accountAlias: record.accountAlias,
       clientId: record.clientId,
       scopes: [record.scope],
       expiresAt: now + this.accessTokenTtlSeconds * 1000,
     });
-    this.refreshTokens.set(refreshToken, {
+    this.refreshTokens.set(sha256Hex(refreshToken), {
       accountAlias: record.accountAlias,
       clientId: record.clientId,
       scopes: [record.scope],
       expiresAt: now + REFRESH_TOKEN_TTL_SECONDS * 1000,
       revoked: false,
     });
+    // NOTE: the used code stays in the map (marked used) so a REPLAY is still
+    // recognisable and triggers token revocation (RFC 6749 4.1.2); the sweep
+    // removes consumed codes after that window.
     this.logger.info({ event: 'oauth_as', clientId: record.clientId, accountAlias: record.accountAlias }, 'Access token issued');
     this.schedulePersist();
     return {
@@ -938,22 +1089,49 @@ export class OAuthAuthorizationServer {
     const auth = this.authenticateClient(credentials, client);
     if (auth !== 'ok') return this.clientAuthError(auth);
 
-    const found = timingSafeLookup(this.refreshTokens, form.refresh_token);
-    if (!found) {
+    const presented = form.refresh_token;
+    const presentedHash = presented ? sha256Hex(presented) : undefined;
+    const record = presentedHash ? this.refreshTokens.get(presentedHash) : undefined;
+    if (!record) {
+      // OAuth 2.1 refresh-token rotation: re-presenting a token that was
+      // recently rotated is a replay — revoke the whole token family.
+      const replayed = presentedHash ? this.rotated.get(presentedHash) : undefined;
+      if (replayed && this.clock() < replayed.until) {
+        this.rotated.delete(presentedHash!);
+        this.revokeTokensForClient(replayed.clientId, replayed.accountAlias);
+        this.logger.warn({ event: 'oauth_as', clientId: replayed.clientId }, 'Refresh token replay detected; token family revoked');
+        return errorJson(400, 'invalid_grant', 'Refresh token replay detected; every token issued to this client has been revoked.');
+      }
       return errorJson(400, 'invalid_grant', 'The refresh token is unknown or revoked.');
     }
-    const record = found.entry;
     if (record.revoked || this.clock() > record.expiresAt || record.clientId !== credentials.clientId) {
       return errorJson(400, 'invalid_grant', 'The refresh token is revoked, expired or bound to another client.');
     }
+
+    // Rotate: a fresh refresh token is issued and the presented one dies.
+    const now = this.clock();
     const accessToken = base64url(randomBytes(32));
-    this.accessTokens.set(accessToken, {
+    const newRefreshToken = base64url(randomBytes(32));
+    this.accessTokens.set(sha256Hex(accessToken), {
       accountAlias: record.accountAlias,
       clientId: record.clientId,
       scopes: record.scopes,
-      expiresAt: this.clock() + this.accessTokenTtlSeconds * 1000,
+      expiresAt: now + this.accessTokenTtlSeconds * 1000,
     });
-    this.logger.info({ event: 'oauth_as', clientId: record.clientId, accountAlias: record.accountAlias }, 'Access token refreshed');
+    this.refreshTokens.delete(presentedHash!);
+    this.refreshTokens.set(sha256Hex(newRefreshToken), {
+      accountAlias: record.accountAlias,
+      clientId: record.clientId,
+      scopes: record.scopes,
+      expiresAt: now + REFRESH_TOKEN_TTL_SECONDS * 1000,
+      revoked: false,
+    });
+    this.rotated.set(presentedHash!, {
+      clientId: record.clientId,
+      accountAlias: record.accountAlias,
+      until: now + ROTATION_REPLAY_WINDOW_MS,
+    });
+    this.logger.info({ event: 'oauth_as', clientId: record.clientId, accountAlias: record.accountAlias, rotated: true }, 'Access token refreshed (refresh token rotated)');
     this.schedulePersist();
     return {
       status: 200,
@@ -961,7 +1139,7 @@ export class OAuthAuthorizationServer {
         access_token: accessToken,
         token_type: 'Bearer',
         expires_in: this.accessTokenTtlSeconds,
-        refresh_token: found.token,
+        refresh_token: newRefreshToken,
         scope: record.scopes.join(' '),
       },
       headers: { 'cache-control': 'no-store', 'pragma': 'no-cache' },
@@ -979,16 +1157,17 @@ export class OAuthAuthorizationServer {
     }
     const token = form.token;
     if (token) {
-      const access = timingSafeLookup(this.accessTokens, token);
-      const refresh = timingSafeLookup(this.refreshTokens, token);
+      const tokenHash = sha256Hex(token);
+      const access = this.accessTokens.get(tokenHash);
+      const refresh = this.refreshTokens.get(tokenHash);
       const revokedAliases = new Set<string>();
-      if (access && access.entry.clientId === credentials.clientId) {
-        this.accessTokens.delete(access.token);
-        revokedAliases.add(access.entry.accountAlias);
+      if (access && access.clientId === credentials.clientId) {
+        this.accessTokens.delete(tokenHash);
+        revokedAliases.add(access.accountAlias);
       }
-      if (refresh && refresh.entry.clientId === credentials.clientId) {
-        refresh.entry.revoked = true;
-        revokedAliases.add(refresh.entry.accountAlias);
+      if (refresh && refresh.clientId === credentials.clientId) {
+        refresh.revoked = true;
+        revokedAliases.add(refresh.accountAlias);
       }
       if (revokedAliases.size > 0) {
         this.schedulePersist();
@@ -1003,13 +1182,14 @@ export class OAuthAuthorizationServer {
 
   /** Validate a bearer token issued by this authorization server. */
   authenticate(bearerToken: string | undefined): { accountAlias: string; scopes: string[]; clientId: string } | undefined {
-    const found = timingSafeLookup(this.accessTokens, bearerToken);
+    if (!bearerToken) return undefined;
+    const found = this.accessTokens.get(sha256Hex(bearerToken));
     if (!found) return undefined;
-    if (this.clock() > found.entry.expiresAt) {
-      this.accessTokens.delete(found.token);
+    if (this.clock() > found.expiresAt) {
+      this.accessTokens.delete(sha256Hex(bearerToken));
       return undefined;
     }
-    return { accountAlias: found.entry.accountAlias, scopes: found.entry.scopes, clientId: found.entry.clientId };
+    return { accountAlias: found.accountAlias, scopes: found.scopes, clientId: found.clientId };
   }
 
   /** Resolve a basic-auth header pair from the raw Authorization header value. */
@@ -1026,13 +1206,16 @@ export class OAuthAuthorizationServer {
   }
 
   private revokeTokensForClient(clientId: string, accountAlias: string): void {
-    for (const [token, record] of this.accessTokens) {
-      if (record.clientId === clientId && record.accountAlias === accountAlias) this.accessTokens.delete(token);
+    for (const [hash, record] of this.accessTokens) {
+      if (record.clientId === clientId && record.accountAlias === accountAlias) this.accessTokens.delete(hash);
     }
     for (const record of this.refreshTokens.values()) {
       if (record.clientId === clientId && record.accountAlias === accountAlias) record.revoked = true;
     }
     this.schedulePersist();
+    // Authorization-code replay (RFC 6749 4.1.2) must purge cached Google
+    // data for the affected alias too — same as an explicit revocation.
+    this.onTokensRevoked?.(accountAlias);
   }
 
   private redirectToClient(redirectUri: string, state: string | null, params: Record<string, string>): OAuthRouteResponse {

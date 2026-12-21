@@ -49,7 +49,7 @@ export const firebaseHostingModule: IntegrationModule = {
         pageSize: z.number().int().min(1).max(100).default(25),
         pageToken: z.string().optional(),
       }),
-      requiredScopes: [FIREBASE_READ, CLOUD_PLATFORM_RO],
+      requiredScopes: [FIREBASE_READ], // aligned with the handler's getAuthClient call
       riskLevel: 'read',
       tier: 'extended',
       async handler(input, ctx) {

@@ -115,9 +115,13 @@ export class McpTaskManager {
     return this.toSummary(record);
   }
 
-  list(): { count: number; tasks: McpTaskRecord[] } {
+  list(accountId?: string): { count: number; tasks: McpTaskRecord[] } {
     this.pruneExpired();
-    const tasks = [...this.tasks.values()].sort((a, b) => b.updatedAt - a.updatedAt);
+    // Account isolation (multi-user deployments): without an accountId the
+    // caller sees every task — used only by single-user STDIO deployments.
+    const tasks = [...this.tasks.values()]
+      .filter((t) => (accountId !== undefined ? t.accountId === accountId : true))
+      .sort((a, b) => b.updatedAt - a.updatedAt);
     return { count: tasks.length, tasks };
   }
 
@@ -128,11 +132,12 @@ export class McpTaskManager {
   /**
    * Poll a task: when the task is still running and has a poll tool, execute
    * that tool through the standard engine pipeline and fold the observation
-   * into the task's status.
+   * into the task's status. Tasks owned by another account are not visible.
    */
-  async poll(taskId: string, engine: ExecutionEngine): Promise<McpTaskRecord | undefined> {
+  async poll(taskId: string, engine: ExecutionEngine, accountId?: string): Promise<McpTaskRecord | undefined> {
     const record = this.tasks.get(taskId);
     if (!record) return undefined;
+    if (accountId !== undefined && record.accountId !== accountId) return undefined;
     if (record.status !== 'running' || !record.pollTool || !record.pollArgs) {
       return { ...record };
     }
@@ -159,10 +164,11 @@ export class McpTaskManager {
     }
   }
 
-  /** Cancel a task via the service's cancel tool when wired; always marks the local handle. */
-  async cancel(taskId: string, engine: ExecutionEngine): Promise<McpTaskRecord | undefined> {
+  /** Cancel a task via the service's cancel tool when wired; always marks the local handle. Tasks owned by another account are not cancellable. */
+  async cancel(taskId: string, engine: ExecutionEngine, accountId?: string): Promise<McpTaskRecord | undefined> {
     const record = this.tasks.get(taskId);
     if (!record) return undefined;
+    if (accountId !== undefined && record.accountId !== accountId) return undefined;
     let upstream: unknown;
     let error: string | undefined;
     if (record.status === 'running' && record.cancelTool && record.operation) {
@@ -244,10 +250,18 @@ export function createTasksModule(deps: TasksModuleDeps): IntegrationModule {
         requiredScopes: [],
         riskLevel: 'read',
         tier: 'core',
-        async handler(input) {
-          const { count, tasks: all } = tasks.list();
+        async handler(input, ctx) {
+          const { count, tasks: all } = tasks.list(ctx.accountId);
           const filtered = input.status ? all.filter((t) => t.status === input.status) : all;
-          return { count: filtered.length, tasks: filtered.map(taskRecordView) };
+          return {
+            count: filtered.length,
+            tasks: filtered.map((t) => ({
+              ...taskRecordView(t),
+              // accountId only surfaces to its owner — never leak other users' aliases.
+              accountId: undefined,
+              ...(t.accountId === ctx.accountId ? { accountId: t.accountId } : {}),
+            })),
+          };
         },
       },
       {
@@ -261,8 +275,8 @@ export function createTasksModule(deps: TasksModuleDeps): IntegrationModule {
         requiredScopes: [],
         riskLevel: 'read',
         tier: 'core',
-        async handler(input) {
-          const record = await tasks.poll(input.taskId, getEngine());
+        async handler(input, ctx) {
+          const record = await tasks.poll(input.taskId, getEngine(), ctx.accountId);
           if (!record) {
             return { error: 'NOT_FOUND', message: `Unknown task id: ${input.taskId}` };
           }
@@ -280,15 +294,15 @@ export function createTasksModule(deps: TasksModuleDeps): IntegrationModule {
         requiredScopes: [],
         riskLevel: 'write',
         tier: 'core',
-        async handler(input) {
+        async handler(input, ctx) {
           const existing = tasks.get(input.taskId);
-          if (!existing) {
+          if (!existing || existing.accountId !== ctx.accountId) {
             return { error: 'NOT_FOUND', message: `Unknown task id: ${input.taskId}` };
           }
           if (existing.status !== 'running') {
             return { cancelled: false, reason: `Task already ${existing.status}` };
           }
-          const record = await tasks.cancel(input.taskId, getEngine());
+          const record = await tasks.cancel(input.taskId, getEngine(), ctx.accountId);
           return { cancelled: true, ...(record ? taskRecordView(record) : {}) };
         },
       },

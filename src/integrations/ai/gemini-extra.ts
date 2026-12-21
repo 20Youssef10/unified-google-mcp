@@ -187,7 +187,7 @@ export function createGeminiExtraModule(fetchFn: typeof fetch = fetch, apiKeyOve
         service: 'gemini',
         title: 'Get Gemini File',
         description: 'Get one Files API file\u0027s metadata (uri, state, error details).',
-        inputSchema: z.object({ fileUri: z.string().regex(/^files\//).describe('File name like files/abc-123.') }),
+        inputSchema: z.object({ fileUri: z.string().regex(/^files\/[A-Za-z0-9_-]+$/).describe('File name like files/abc-123 (exactly one safe path segment).') }),
         requiredScopes: [],
         riskLevel: 'read',
         tier: 'extended',

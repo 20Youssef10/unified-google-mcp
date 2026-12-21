@@ -210,6 +210,11 @@ export function createMetaModule(registry: ToolRegistry, options: MetaModuleOpti
           if (!engine) {
             return { error: 'POLICY_DENIED', message: 'The invoke facade is not wired to an execution engine in this deployment.' };
           }
+          // Self-recursion guard: the facade invoking itself would recurse
+          // indefinitely through the engine pipeline.
+          if (input.tool === 'google_meta_invoke_tool') {
+            return { error: 'INVALID_ARGUMENT', message: 'google_meta_invoke_tool cannot invoke itself; pass the target tool name directly.' };
+          }
           // Confirmation flows through: when the caller re-invokes with
           // _confirm: true (or answers the elicitation form), ctx.confirmed
           // reaches the target tool's policy gate.

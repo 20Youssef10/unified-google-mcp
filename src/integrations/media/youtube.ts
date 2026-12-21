@@ -23,7 +23,7 @@ export const youtubeModule: IntegrationModule = {
         type: z.enum(['video', 'channel', 'playlist']).default('video'),
         pageToken: z.string().optional(),
       }),
-      requiredScopes: [],
+      requiredScopes: [YOUTUBE_READ], // aligned with the handler's getAuthClient call
       riskLevel: 'read',
       tier: 'core',
       async handler(input, ctx) {
@@ -65,7 +65,7 @@ export const youtubeModule: IntegrationModule = {
       inputSchema: z.object({
         videoIds: z.array(z.string().min(5)).min(1).max(50),
       }),
-      requiredScopes: [],
+      requiredScopes: [YOUTUBE_READ], // aligned with the handler's getAuthClient call
       riskLevel: 'read',
       tier: 'core',
       async handler(input, ctx) {
@@ -110,7 +110,7 @@ export const youtubeModule: IntegrationModule = {
         handle: z.string().optional().describe('Handle e.g. @googledevelopers'),
         username: z.string().optional().describe('Legacy username'),
       }),
-      requiredScopes: [],
+      requiredScopes: [YOUTUBE_READ], // aligned with the handler's getAuthClient call
       riskLevel: 'read',
       tier: 'core',
       async handler(input, ctx) {
@@ -145,7 +145,7 @@ export const youtubeModule: IntegrationModule = {
         maxResults: z.number().int().min(1).max(50).default(20),
         pageToken: z.string().optional(),
       }),
-      requiredScopes: [],
+      requiredScopes: [YOUTUBE_READ], // aligned with the handler's getAuthClient call
       riskLevel: 'read',
       tier: 'core',
       async handler(input, ctx) {
@@ -191,7 +191,7 @@ export const youtubeModule: IntegrationModule = {
         order: z.enum(['time', 'relevance']).default('relevance'),
         pageToken: z.string().optional(),
       }),
-      requiredScopes: [],
+      requiredScopes: [YOUTUBE_READ], // aligned with the handler's getAuthClient call
       riskLevel: 'read',
       tier: 'core',
       async handler(input, ctx) {

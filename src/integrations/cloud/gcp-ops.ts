@@ -505,7 +505,7 @@ export const cloudOpsModule: IntegrationModule = {
       title: 'Get Project IAM Policy',
       description: 'Read the IAM bindings of a Cloud project.',
       inputSchema: z.object({ project: z.string().min(1) }),
-      requiredScopes: [CLOUD_PLATFORM_RO, 'https://www.googleapis.com/auth/cloudresourcemanager.read-only'],
+      requiredScopes: [CLOUD_PLATFORM_RO], // aligned with the handler's getAuthClient call
       riskLevel: 'read',
       tier: 'extended',
       async handler(input, ctx) {

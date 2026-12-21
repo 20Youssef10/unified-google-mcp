@@ -270,7 +270,7 @@ export const cloudExtrasModule: IntegrationModule = {
       title: 'List Dataflow Jobs',
       description: 'List Dataflow batch/streaming jobs with state, type and timestamps.',
       inputSchema: z.object({ project: z.string().min(1), pageSize: z.number().int().min(1).max(100).default(25) }),
-      requiredScopes: ['https://www.googleapis.com/auth/datastore', CLOUD_PLATFORM_RO],
+      requiredScopes: [CLOUD_PLATFORM_RO], // aligned with the handler's getAuthClient call
       riskLevel: 'read',
       tier: 'extended',
       async handler(input, ctx) {

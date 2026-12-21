@@ -28,6 +28,7 @@ const GMAIL_COMPOSE = 'https://www.googleapis.com/auth/gmail.send';
 const GMAIL_MODIFY = 'https://www.googleapis.com/auth/gmail.modify';
 const DRIVE_FILE = 'https://www.googleapis.com/auth/drive.file';
 const DRIVE_READ = 'https://www.googleapis.com/auth/drive.readonly';
+const DRIVE_FULL = 'https://www.googleapis.com/auth/drive';
 const DOCS_READ = 'https://www.googleapis.com/auth/documents.readonly';
 const DOCS_WRITE = 'https://www.googleapis.com/auth/documents';
 const SHEETS_READ = 'https://www.googleapis.com/auth/spreadsheets.readonly';
@@ -67,6 +68,56 @@ const CLASSROOM_COURSEWORK_READ = 'https://www.googleapis.com/auth/classroom.cou
 const CLASSROOM_ANNOUNCEMENTS_READ = 'https://www.googleapis.com/auth/classroom.announcements.readonly';
 const CLASSROOM_COURSEWORK_ME = 'https://www.googleapis.com/auth/classroom.coursework.me';
 const CLASSROOM_COURSEWORK = 'https://www.googleapis.com/auth/classroom.coursework.students';
+const CLOUD_RESOURCE_MANAGER_RO = 'https://www.googleapis.com/auth/cloudresourcemanager.read-only';
+
+/**
+ * Google OAuth scope-implication map: when a client holds the KEY scope, it
+ * also holds every listed implied scope (broader write/admin scopes satisfy
+ * the narrower read scopes they cover). Used by OAuthManager so a preset like
+ * workspace-rw or gcp-platform-read satisfies read tools that declare
+ * `.readonly` variants instead of failing with a false SCOPE_DENIED.
+ */
+export const SCOPE_IMPLICATIONS: Readonly<Record<string, readonly string[]>> = {
+  [CLOUD_PLATFORM]: [
+    CLOUD_PLATFORM_READ,
+    BQ_READ,
+    GCS_READ,
+    LOGGING_READ,
+    MONITORING_READ,
+    PUBSUB_READ,
+    CLOUD_RESOURCE_MANAGER_RO,
+  ],
+  [CLOUD_PLATFORM_READ]: [
+    BQ_READ,
+    GCS_READ,
+    LOGGING_READ,
+    MONITORING_READ,
+    PUBSUB_READ,
+    CLOUD_RESOURCE_MANAGER_RO,
+  ],
+  [FIREBASE]: [FIREBASE_READ, FIREBASE_DATABASE, FIREBASE_DATABASE_RO],
+  [FIREBASE_DATABASE]: [FIREBASE_DATABASE_RO],
+  [GMAIL_MODIFY]: [GMAIL_READ],
+  [DOCS_WRITE]: [DOCS_READ],
+  [SHEETS_WRITE]: [SHEETS_READ],
+  [SLIDES_WRITE]: [SLIDES_READ],
+  [CAL_EVENTS]: [CAL_READ],
+  [TASKS_WRITE]: [TASKS_READ],
+  [KEEP_WRITE]: [KEEP_READ],
+  [DRIVE_FULL]: [DRIVE_READ, DRIVE_FILE],
+};
+
+/**
+ * True when a granted scope set satisfies the required scope — either the
+ * exact scope is held, or one of the held scopes implies it.
+ */
+export function scopeSatisfiedBy(required: string, granted: ReadonlySet<string>): boolean {
+  if (granted.has(required)) return true;
+  for (const scope of granted) {
+    if (SCOPE_IMPLICATIONS[scope]?.includes(required)) return true;
+  }
+  return false;
+}
 
 export const SCOPE_PRESETS: Record<string, ScopePreset> = {
   'drive-file': {
@@ -165,7 +216,7 @@ export const SCOPE_PRESETS: Record<string, ScopePreset> = {
   'everything-ro': {
     id: 'everything-ro',
     description:
-      'All read-only scopes this server supports across Workspace, Cloud, Firebase and YouTube (includes restricted scopes).',
+      'All read-only scopes this server supports across Workspace, Cloud, Firebase and YouTube — incl. cloud-platform.read-only so the Cloud modules (Run, Compute, GKE, Functions, Spanner, Bigtable, KMS, Vertex AI, Firestore) pass their scope checks (includes restricted scopes).',
     scopes: [
       GMAIL_READ,
       DRIVE_READ,
@@ -192,6 +243,7 @@ export const SCOPE_PRESETS: Record<string, ScopePreset> = {
       LOGGING_READ,
       MONITORING_READ,
       PUBSUB_READ,
+      CLOUD_PLATFORM_READ,
       FIREBASE_READ,
       FIREBASE_DATABASE_READ,
     ],

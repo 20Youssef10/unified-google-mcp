@@ -5,6 +5,7 @@ import type { ExecutionEngine } from '../engine/execution-engine.js';
 import type { ToolRegistry } from '../registry/tool-registry.js';
 import type { OAuthManager } from '../auth/oauth-manager.js';
 import { McpPlatformError } from '../engine/errors.js';
+import { getRequestAccount } from './request-context.js';
 
 /**
  * MCP resource layer: exposes Google ecosystem entities as browsable MCP
@@ -48,34 +49,58 @@ function describeError(err: unknown): never {
   throw err instanceof Error ? err : new Error(String(err));
 }
 
+interface SessionSubscription {
+  accountId: string;
+  uris: Set<string>;
+}
+
+/** Per-session cap on subscribed URIs and total cap across sessions (bounded memory). */
+const MAX_URIS_PER_SESSION = 50;
+const MAX_SESSIONS = 5_000;
+
 export class ResourceSubscriptionTracker {
-  private readonly subscriptions = new Map<string, Set<string>>();
+  private readonly subscriptions = new Map<string, SessionSubscription>();
 
   constructor(private readonly server: McpServer) {}
 
-  subscribe(sessionKey: string, uri: string): void {
-    let set = this.subscriptions.get(sessionKey);
-    if (!set) {
-      set = new Set();
-      this.subscriptions.set(sessionKey, set);
+  subscribe(sessionKey: string, uri: string, accountId: string): void {
+    let entry = this.subscriptions.get(sessionKey);
+    if (!entry) {
+      if (this.subscriptions.size >= MAX_SESSIONS) {
+        // Drop the oldest-tracked session before adding a new one.
+        const oldest = this.subscriptions.keys().next().value;
+        if (oldest !== undefined) this.subscriptions.delete(oldest);
+      }
+      entry = { accountId, uris: new Set() };
+      this.subscriptions.set(sessionKey, entry);
     }
-    set.add(uri);
+    if (entry.uris.size < MAX_URIS_PER_SESSION) entry.uris.add(uri);
   }
 
   unsubscribe(sessionKey: string, uri: string): void {
-    this.subscriptions.get(sessionKey)?.delete(uri);
-    if (this.subscriptions.get(sessionKey)?.size === 0) {
+    this.subscriptions.get(sessionKey)?.uris.delete(uri);
+    if (this.subscriptions.get(sessionKey)?.uris.size === 0) {
       this.subscriptions.delete(sessionKey);
     }
   }
 
-  /** URIs subscribed across all sessions matching a service prefix. */
-  urisForService(service: string): string[] {
+  /** Drop every subscription of one session (transports call this on disconnect). */
+  clearSession(sessionKey: string): void {
+    this.subscriptions.delete(sessionKey);
+  }
+
+  /**
+   * URIs subscribed for a service, scoped to one account when given: a
+   * mutation by alice only broadcasts resource updates to alice's
+   * subscriptions — bob's URIs (or vice versa) are never disclosed.
+   */
+  urisForService(service: string, accountId?: string): string[] {
     const prefixes = SERVICE_URI_PREFIXES[service] ?? [];
     if (prefixes.length === 0) return [];
     const uris: string[] = [];
-    for (const set of this.subscriptions.values()) {
-      for (const uri of set) {
+    for (const entry of this.subscriptions.values()) {
+      if (accountId !== undefined && entry.accountId !== accountId) continue;
+      for (const uri of entry.uris) {
         if (prefixes.some((p) => uri.startsWith(p))) uris.push(uri);
       }
     }
@@ -102,7 +127,9 @@ export class ResourceSubscriptionTracker {
       'resources/subscribe',
       { params },
       async (req: { uri: string }, ctx: ServerContext) => {
-        this.subscribe(ctx.sessionId ?? 'stateless', req.uri);
+        // Subscriptions are bound to the requesting account so broadcast
+        // invalidation never crosses accounts.
+        this.subscribe(ctx.sessionId ?? 'stateless', req.uri, getRequestAccount() ?? 'default');
         return {};
       },
     );
@@ -118,7 +145,7 @@ export class ResourceSubscriptionTracker {
 }
 
 export function registerMcpResources(server: McpServer, deps: ResourceDeps): ResourceSubscriptionTracker {
-  const { engine, oauthManager, registry } = deps;
+  const { engine, registry } = deps;
 
   const executeRead = async (toolName: string, rawArgs: Record<string, unknown>): Promise<unknown> => {
     try {
@@ -329,6 +356,5 @@ export function registerMcpResources(server: McpServer, deps: ResourceDeps): Res
   const tracker = new ResourceSubscriptionTracker(server);
   tracker.registerRequestHandlers();
 
-  void oauthManager;
   return tracker;
 }

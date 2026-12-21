@@ -237,7 +237,16 @@ export async function startHttpServer(config: AppConfig, logger: AppLogger) {
   await registerApprovedDiscoveryTools(shared, config);
 
   const normalizedHost = config.HOST.includes(':') && !config.HOST.startsWith('[') ? `[${config.HOST}]` : config.HOST;
-  const serverBaseUrl = config.MCP_HTTP_PUBLIC_URL ?? `http://${normalizedHost}:${config.PORT}`;
+  // Normalised deployment base URL (trailing slashes stripped once) — every
+  // derived path (/oauth/*, /.well-known/*) is built from this so a trailing
+  // slash can never produce //oauth/callback/google-style URLs.
+  const serverBaseUrl = (config.MCP_HTTP_PUBLIC_URL ?? `http://${normalizedHost}:${config.PORT}`).replace(/\/+$/, '');
+  // The protected-resource identifier: the MCP endpoint itself (…/mcp).
+  const mcpResourceUrl = (() => {
+    if (!config.MCP_HTTP_PUBLIC_URL) return `http://${normalizedHost}:${config.PORT}/mcp`;
+    const asUrl = new URL(serverBaseUrl);
+    return asUrl.pathname.replace(/\/+$/, '').endsWith('/mcp') ? asUrl.toString() : `${serverBaseUrl}/mcp`;
+  })();
 
   let oauthServer: OAuthAuthorizationServer | undefined;
   if (config.MCP_HTTP_OAUTH_SERVER_ENABLED) {
@@ -376,7 +385,7 @@ export async function startHttpServer(config: AppConfig, logger: AppLogger) {
   };
 
   const resourceMetadata = () => ({
-    resource: config.MCP_HTTP_PUBLIC_URL ?? `http://${normalizedHost}:${config.PORT}/mcp`,
+    resource: mcpResourceUrl,
     ...(config.MCP_HTTP_DOCUMENTATION_URL ? { resource_documentation: config.MCP_HTTP_DOCUMENTATION_URL } : {}),
     scopes_required: ['mcp:google-ecosystem'],
     ...(oauthServer
@@ -420,7 +429,40 @@ export async function startHttpServer(config: AppConfig, logger: AppLogger) {
 
     // OAuth 2.1 authorization-server surface (RFC 8414 / RFC 7591 / RFC 7592
     // / RFC 6749 + RFC 7636 / RFC 7009) — only when explicitly enabled.
+    // Rate limiting and Origin checks apply to this surface too: registration
+    // and token endpoints must not be reachable unthrottled/unfiltered while
+    // /mcp sits behind rateLimiter + isOriginAllowed.
     if (oauthServer) {
+      const oauthPath = url.pathname;
+      // Browser-redirect endpoints are exempt from the Origin check (the
+      // navigation carrying the code back comes from Google's consent page).
+      const isBrowserRedirectRoute = oauthPath === '/oauth/authorize' || oauthPath === '/oauth/callback/google';
+      const isOauthRoute = oauthPath.startsWith('/oauth/') || oauthPath.startsWith('/.well-known/oauth-');
+      if (isOauthRoute && !isBrowserRedirectRoute && !isOriginAllowed(req.headers.origin, config.MCP_ALLOWED_ORIGINS)) {
+        sendJson(res, 403, { error: 'Origin not allowed' });
+        return;
+      }
+      // IP-keyed rate limit ahead of the OAuth mutation endpoints — even
+      // before authentication resolves a subject.
+      const isOauthMutationRoute =
+        oauthPath === '/oauth/register' ||
+        oauthPath.startsWith('/oauth/register/') ||
+        oauthPath === '/oauth/client-metadata' ||
+        oauthPath === '/oauth/authorize' ||
+        oauthPath === '/oauth/token' ||
+        oauthPath === '/oauth/revoke';
+      if (isOauthMutationRoute && rateLimiter.enabled) {
+        const { allowed, retryAfterSeconds } = rateLimiter.consume(clientSubject(req));
+        if (!allowed) {
+          sendJson(
+            res,
+            429,
+            { error: 'Too Many Requests', retryAfterSeconds },
+            { 'retry-after': String(retryAfterSeconds) },
+          );
+          return;
+        }
+      }
       let oauthResponse: OAuthRouteResponse | undefined;
       try {
         oauthResponse = await handleOAuthAuthorizationServerRoutes(oauthServer, url, req, config);
@@ -546,8 +588,11 @@ export async function startHttpServer(config: AppConfig, logger: AppLogger) {
     'Unified Google Ecosystem MCP Server listening',
   );
 
-  const shutdown = () => {
+  const shutdown = async () => {
     logger.info('Shutting down HTTP server');
+    // Flush any debounced OAuth AS state so the last 250ms of registrations/
+    // token issuances survive the restart (BUG-002).
+    await oauthServer?.flush().catch((err) => logger.warn({ err }, 'OAuth state flush failed'));
     // Workspace 2027 disconnect rule: purge every cached Google read on disconnect.
     shared.responseCache.clear();
     const forceTimer = setTimeout(() => {
@@ -555,10 +600,10 @@ export async function startHttpServer(config: AppConfig, logger: AppLogger) {
       process.exit(1);
     }, 5_000);
     forceTimer.unref();
-    void mcpFetchHandler
+    await mcpFetchHandler
       .close()
       .catch((err) => logger.warn({ err }, 'Error closing MCP handler'))
-      .finally(() => {
+      .then(() => {
         server.closeIdleConnections?.();
         server.close(() => {
           clearTimeout(forceTimer);
@@ -567,8 +612,8 @@ export async function startHttpServer(config: AppConfig, logger: AppLogger) {
         });
       });
   };
-  process.once('SIGTERM', shutdown);
-  process.once('SIGINT', shutdown);
+  process.once('SIGTERM', () => void shutdown());
+  process.once('SIGINT', () => void shutdown());
 
   return server;
 }

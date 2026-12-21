@@ -78,7 +78,6 @@ export const WORKSPACE_DATA_SERVICES: ReadonlySet<string> = new Set([
   'forms',
   'keep',
   'meet',
-  'script',
   'apps_script',
   'groups',
   'tasks',

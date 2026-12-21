@@ -9,6 +9,38 @@ const FIREBASE_DATABASE_RO = 'https://www.googleapis.com/auth/firebase.database.
 
 const MAX_RTDB_INLINE_BYTES = 4 * 1024 * 1024;
 
+/** Firebase RTDB instance hosts: <instance>.firebaseio.com (us-central1) or <instance>[.<region>].firebasedatabase.app. */
+const RTDB_HOST_PATTERN = /^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:firebaseio\.com|firebasedatabase\.app)$/i;
+
+/**
+ * Validate a caller-supplied databaseUrl against the Firebase RTDB trust
+ * boundary: https only, no userinfo/query/fragment, and a hostname that is a
+ * genuine Firebase Realtime Database instance. Rejecting anything else stops
+ * SSRF (and live OAuth bearer exfiltration to attacker hosts) before a token
+ * is minted or a fetch is attempted.
+ */
+export function assertSafeRtdbUrl(databaseUrl: string): URL {
+  let parsed: URL;
+  try {
+    parsed = new URL(databaseUrl);
+  } catch {
+    throw new McpPlatformError('INVALID_ARGUMENT', 'databaseUrl must be a valid URL (e.g. https://mydb-default-rtdb.firebaseio.com).');
+  }
+  if (parsed.protocol !== 'https:') {
+    throw new McpPlatformError('INVALID_ARGUMENT', 'databaseUrl must use the https: protocol.');
+  }
+  if (parsed.username || parsed.password || parsed.search || parsed.hash) {
+    throw new McpPlatformError('INVALID_ARGUMENT', 'databaseUrl must not carry credentials, query parameters or a fragment.');
+  }
+  if (!RTDB_HOST_PATTERN.test(parsed.hostname)) {
+    throw new McpPlatformError(
+      'INVALID_ARGUMENT',
+      'databaseUrl hostname must be <instance>.firebaseio.com or <instance>[.<region>].firebasedatabase.app (only genuine Firebase RTDB hosts are accepted).',
+    );
+  }
+  return parsed;
+}
+
 /**
  * Firebase Realtime Database. Instance inventory goes through the
  * Firebasedatabase API; data access uses the RTDB REST endpoints
@@ -50,16 +82,17 @@ export const firebaseRealtimeDbModule: IntegrationModule = {
       title: 'Read Realtime Database Data',
       description: 'Read JSON data at a path in a Realtime Database instance via the REST API. Content is untrusted external input.',
       inputSchema: z.object({
-        databaseUrl: z.string().url().describe('Instance URL, e.g. https://mydb-default-rtdb.firebaseio.com'),
+        databaseUrl: z.string().url().describe('Instance URL, e.g. https://mydb-default-rtdb.firebaseio.com (https, *.firebaseio.com or *.firebasedatabase.app only)'),
         path: z.string().regex(/^[A-Za-z0-9_\-./]*$/).default('/').describe('Path to read, e.g. /users/alice'),
       }),
       requiredScopes: [FIREBASE_DATABASE_RO],
       riskLevel: 'read',
       tier: 'extended',
       async handler(input, ctx) {
+        const base = assertSafeRtdbUrl(input.databaseUrl); // fail before minting any token
         const auth = await ctx.getAuthClient([FIREBASE_DATABASE_RO]);
         const token = await getAccessToken(auth);
-        const url = buildRtdbUrl(input.databaseUrl, input.path);
+        const url = buildRtdbUrl(base, input.path);
         const res = await fetchJson(url, { method: 'GET', headers: { authorization: `Bearer ${token}` } }, ctx.abortSignal);
         return { path: input.path || '/', data: res };
       },
@@ -78,13 +111,14 @@ export const firebaseRealtimeDbModule: IntegrationModule = {
       riskLevel: 'write',
       tier: 'extended',
       async handler(input, ctx) {
+        const base = assertSafeRtdbUrl(input.databaseUrl); // fail before minting any token
         const auth = await ctx.getAuthClient([FIREBASE_DATABASE]);
         const token = await getAccessToken(auth);
         const body = JSON.stringify(input.value);
         if (body.length > MAX_RTDB_INLINE_BYTES) {
           throw new McpPlatformError('INVALID_ARGUMENT', `Value too large to inline (${body.length} bytes > 4 MB).`);
         }
-        const url = buildRtdbUrl(input.databaseUrl, input.path);
+        const url = buildRtdbUrl(base, input.path);
         const res = await fetchJson(url, {
           method: 'PUT',
           headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
@@ -106,9 +140,10 @@ export const firebaseRealtimeDbModule: IntegrationModule = {
       riskLevel: 'destructive',
       tier: 'extended',
       async handler(input, ctx) {
+        const base = assertSafeRtdbUrl(input.databaseUrl); // fail before minting any token
         const auth = await ctx.getAuthClient([FIREBASE_DATABASE]);
         const token = await getAccessToken(auth);
-        const url = buildRtdbUrl(input.databaseUrl, input.path);
+        const url = buildRtdbUrl(base, input.path);
         const res = await fetchJson(url, { method: 'DELETE', headers: { authorization: `Bearer ${token}` } }, ctx.abortSignal);
         return { deleted: true, path: input.path, result: res };
       },
@@ -116,13 +151,12 @@ export const firebaseRealtimeDbModule: IntegrationModule = {
   ],
 };
 
-function buildRtdbUrl(databaseUrl: string, path: string): string {
-  const cleanBase = databaseUrl.replace(/\/+$/, '');
+function buildRtdbUrl(base: URL, path: string): string {
   const cleanPath = (path || '/').replace(/^\/+|\/+$/g, '');
   if (cleanPath.split('/').some((segment) => segment === '.' || segment === '..')) {
     throw new McpPlatformError('INVALID_ARGUMENT', 'Realtime Database paths must not contain "." or ".." segments.');
   }
-  return cleanPath.length === 0 ? `${cleanBase}/.json` : `${cleanBase}/${cleanPath}/.json`;
+  return cleanPath.length === 0 ? `${base.origin}/.json` : `${base.origin}/${cleanPath}/.json`;
 }
 
 async function getAccessToken(authClient: unknown): Promise<string> {
@@ -138,7 +172,9 @@ async function getAccessToken(authClient: unknown): Promise<string> {
 }
 
 async function fetchJson(url: string, init: RequestInit, signal?: AbortSignal): Promise<unknown> {
-  const res = await fetch(url, { ...init, signal });
+  // redirect: 'error' — the target is a validated Firebase RTDB origin, so any
+  // redirect response is an attempt to bounce the bearer token elsewhere.
+  const res = await fetch(url, { ...init, redirect: 'error', signal });
   const text = await res.text();
   if (!res.ok) {
     throw new McpPlatformError(

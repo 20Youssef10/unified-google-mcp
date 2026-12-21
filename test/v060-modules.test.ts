@@ -698,7 +698,9 @@ describe('v0.6.0 — OAuth AS state persistence (FileOAuthStateStore)', () => {
       const second = makeAS({ stateStore: new FileOAuthStateStore(statePath, 'a-very-strong-master-key-1234', logger) });
       await second.server.init();
       const resolved = second.server.authenticate(accessToken);
-      expect(resolved).toMatchObject({ accountAlias: 'oauth-example-mcp-client', clientId });
+      // v0.7.0: aliases derive from the unique client_id (hash-prefixed), and
+      // persisted token maps are keyed by SHA-256 digests of the raw tokens.
+      expect(resolved).toMatchObject({ accountAlias: expect.stringMatching(/^oauth-[0-9a-f]{12}$/), clientId });
 
       // Authorizing again on the restored client works without re-registration.
       const code2 = await driveToCode(second.server, clientId);
@@ -871,10 +873,24 @@ describe('v0.6.0 — revocation purges cached account data', () => {
     const tokenResponse = exchangeCode(server, clientId, code);
     const accessToken = (tokenResponse.json as Record<string, string>).access_token;
 
-    expect(server.authenticate(accessToken)).toMatchObject({ accountAlias: 'oauth-example-mcp-client' });
+    expect(server.authenticate(accessToken)).toMatchObject({ accountAlias: expect.stringMatching(/^oauth-[0-9a-f]{12}$/) });
     const revoked = server.revoke({ token: accessToken }, { clientId, clientSecret: undefined });
     expect(revoked.status).toBe(200);
-    expect(purged).toContain('oauth-example-mcp-client');
+    expect(purged).toEqual([expect.stringMatching(/^oauth-[0-9a-f]{12}$/)]);
     expect(server.authenticate(accessToken)).toBeUndefined();
+  });
+
+  it('purges cached account data when an authorization code is replayed (RFC 6749 4.1.2)', async () => {
+    const purged: string[] = [];
+    const { server } = makeAS({ onTokensRevoked: (alias) => purged.push(alias) });
+    const { clientId } = registerDcrClient(server);
+    const code = await driveToCode(server, clientId);
+    const first = exchangeCode(server, clientId, code);
+    expect(first.status).toBe(200);
+
+    const replay = exchangeCode(server, clientId, code);
+    expect((replay.json as Record<string, string>).error).toBe('invalid_grant');
+    // v0.7.0: the code-replay revocation path now also purges cached data.
+    expect(purged).toEqual([expect.stringMatching(/^oauth-[0-9a-f]{12}$/)]);
   });
 });

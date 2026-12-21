@@ -1,4 +1,5 @@
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { resolve as pathResolve, sep as pathSep } from 'node:path';
 import { z } from 'zod';
 import { McpPlatformError } from '../engine/errors.js';
 import type { IntegrationModule } from '../integrations/types.js';
@@ -6,10 +7,48 @@ import type { IntegrationModule } from '../integrations/types.js';
 export const DISCOVERY_DIRECTORY_URL = 'https://discovery.googleapis.com/discovery/v1/apis';
 export const DISCOVERY_DOC_URL = 'https://{api}.googleapis.com/$discovery/rest?version={version}';
 
+/** Discovery API names are lowercase slugs (e.g. gmail, customsearch, dataproc). */
+export const DISCOVERY_API_NAME_PATTERN = /^[a-z0-9-]+$/;
+/** Discovery versions (v1, v2, v1beta, v2.0-beta). */
+export const DISCOVERY_VERSION_PATTERN = /^[a-z0-9._-]+$/;
+
+/**
+ * Build (and validate) the Discovery document URL for one API/version.
+ * apiName and version must pass strict character allowlists and are
+ * percent-encoded — a crafted name (host redirects, path traversal, #
+ * fragments) can never steer the request away from *.googleapis.com.
+ */
+export function buildDiscoveryDocUrl(apiName: string, version: string): string {
+  if (!DISCOVERY_API_NAME_PATTERN.test(apiName)) {
+    throw new McpPlatformError('INVALID_ARGUMENT', `apiName "${apiName}" must match /^[a-z0-9-]+$/ (e.g. gmail, bigquery).`);
+  }
+  if (!DISCOVERY_VERSION_PATTERN.test(version)) {
+    throw new McpPlatformError('INVALID_ARGUMENT', `version "${version}" must match /^[a-z0-9._-]+$/ (e.g. v1, v1beta).`);
+  }
+  const url = new URL(`https://${apiName}.googleapis.com/$discovery/rest`);
+  url.searchParams.set('version', version);
+  if (url.hostname !== `${apiName}.googleapis.com` || url.protocol !== 'https:') {
+    throw new McpPlatformError('INVALID_ARGUMENT', 'Constructed Discovery URL failed the *.googleapis.com origin assertion.');
+  }
+  return url.toString();
+}
+
+/** Contained cache path for one Discovery document (never traverses outside cacheDir). */
+function cachedDocumentPath(cacheDir: string, apiName: string, version: string): string {
+  const safeApi = apiName.replace(/[^a-z0-9._-]/gi, '_');
+  const safeVersion = version.replace(/[^a-z0-9._-]/gi, '_');
+  const root = pathResolve(cacheDir);
+  const file = pathResolve(root, `${safeApi}-${safeVersion}.json`);
+  if (file !== root && !file.startsWith(root + pathSep)) {
+    throw new McpPlatformError('INVALID_ARGUMENT', 'Discovery cache path escaped the cache directory.');
+  }
+  return file;
+}
+
 export const ApprovedDiscoveryEntrySchema = z.object({
   toolName: z.string().regex(/^google_[a-z0-9_]+$/),
-  apiName: z.string().min(1),
-  version: z.string().min(1),
+  apiName: z.string().regex(DISCOVERY_API_NAME_PATTERN, 'apiName must be [a-z0-9-] (the Discovery API slug)'),
+  version: z.string().regex(DISCOVERY_VERSION_PATTERN, 'version must be [a-z0-9._-]'),
   methodId: z.string().min(1),
   httpMethod: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']),
   rootUrl: z.string().url().refine((u) => { const p = new URL(u); return p.protocol === 'https:' && p.hostname.endsWith('.googleapis.com'); }, 'Must use https://*.googleapis.com'),
@@ -89,7 +128,12 @@ async function readCachedDocument(
   ttlMs: number,
 ): Promise<DiscoveryDocument | undefined> {
   if (!cacheDir) return undefined;
-  const file = `${cacheDir.replace(/\/+$/, '')}/${apiName.replace(/[^a-z0-9._-]/gi, '_')}-${version}.json`;
+  let file: string;
+  try {
+    file = cachedDocumentPath(cacheDir, apiName, version);
+  } catch {
+    return undefined;
+  }
   try {
     const info = await stat(file);
     if (Date.now() - info.mtimeMs > ttlMs) return undefined;
@@ -104,7 +148,7 @@ async function writeCachedDocument(cacheDir: string | undefined, apiName: string
   if (!cacheDir) return;
   try {
     await mkdir(cacheDir, { recursive: true });
-    const file = `${cacheDir.replace(/\/+$/, '')}/${apiName.replace(/[^a-z0-9._-]/gi, '_')}-${version}.json`;
+    const file = cachedDocumentPath(cacheDir, apiName, version);
     await writeFile(file, JSON.stringify(doc), { mode: 0o600 });
   } catch {
     // cache write failures are non-fatal
@@ -196,8 +240,8 @@ export function createDiscoveryMetaModule(options: DiscoveryMetaOptions = {}): I
         description:
           'Fetch (and cache) the Discovery REST document of any Google API: resources, methods, HTTP verbs, paths, scopes and OAuth scope descriptions. Read-only discovery — no execution.',
         inputSchema: z.object({
-          apiName: z.string().min(1).max(100).describe('API name, e.g. gmail, calendar, bigquery, translate.'),
-          version: z.string().min(1).max(30).describe('API version, e.g. v1, v2, v1beta.'),
+          apiName: z.string().regex(DISCOVERY_API_NAME_PATTERN).max(100).describe('API name, e.g. gmail, calendar, bigquery, translate.'),
+          version: z.string().regex(DISCOVERY_VERSION_PATTERN).max(30).describe('API version, e.g. v1, v2, v1beta.'),
           maxMethods: z.number().int().min(1).max(500).default(80),
         }),
         requiredScopes: [],
@@ -206,7 +250,7 @@ export function createDiscoveryMetaModule(options: DiscoveryMetaOptions = {}): I
         async handler(input) {
           const cached = await readCachedDocument(cacheDir, input.apiName, input.version, cacheTtlMs);
           const doc = cached ?? (await (async () => {
-            const url = DISCOVERY_DOC_URL.replace('{api}', input.apiName).replace('{version}', input.version);
+            const url = buildDiscoveryDocUrl(input.apiName, input.version); // validates before fetch
             const res = await fetchFn(url);
             if (!res.ok) {
               throw new McpPlatformError('UPSTREAM_ERROR', `Discovery document HTTP ${res.status} for ${input.apiName}/${input.version}`, {
