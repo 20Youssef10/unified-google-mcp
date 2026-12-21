@@ -1,0 +1,76 @@
+import { z } from 'zod';
+
+const BooleanStringSchema = z
+  .enum(['true', 'false', '1', '0'])
+  .transform((value) => value === 'true' || value === '1');
+
+const CommaListSchema = z
+  .string()
+  .transform((raw) =>
+    raw
+      .split(',')
+      .map((item) => item.trim())
+      .filter((item) => item.length > 0),
+  );
+
+export const DEFAULT_ENABLED_MODULES = [
+  'workspace:gmail',
+  'workspace:drive',
+  'workspace:docs',
+  'workspace:sheets',
+  'workspace:calendar',
+  'workspace:slides',
+  'workspace:tasks',
+  'workspace:chat',
+  'workspace:people',
+  'cloud:storage',
+  'cloud:bigquery',
+  'cloud:logging',
+  'maps:platform',
+  'media:youtube',
+  'developer:knowledge',
+  'discovery',
+  'workflow:workspace',
+] as const;
+
+export const EnvConfigSchema = z.object({
+  MCP_TRANSPORT: z.enum(['stdio', 'http']).default('stdio'),
+  LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
+
+  HOST: z.string().min(1).default('127.0.0.1'),
+  PORT: z.coerce.number().int().min(1).max(65535).default(8080),
+  MCP_HTTP_BEARER_TOKEN: z.string().min(16, 'MCP_HTTP_BEARER_TOKEN must be at least 16 characters').optional(),
+  ALLOW_UNAUTHENTICATED_LOOPBACK: BooleanStringSchema.default(false),
+  MCP_ALLOWED_ORIGINS: CommaListSchema.default([]),
+  MCP_MAX_BODY_BYTES: z.coerce.number().int().min(1024).max(10 * 1024 * 1024).default(1_048_576),
+
+  READ_ONLY: BooleanStringSchema.default(true),
+  REQUIRE_CONFIRMATION: BooleanStringSchema.default(true),
+  ENABLED_MODULES: CommaListSchema.default([...DEFAULT_ENABLED_MODULES]),
+
+  GOOGLE_MCP_MASTER_KEY: z.string().min(16, 'GOOGLE_MCP_MASTER_KEY must be at least 16 characters').optional(),
+  GOOGLE_MCP_TOKEN_STORE_PATH: z.string().min(1).default('./.data/tokens.enc.json'),
+
+  GOOGLE_OAUTH_CLIENT_ID: z.string().optional(),
+  GOOGLE_OAUTH_CLIENT_SECRET: z.string().optional(),
+  GOOGLE_OAUTH_REDIRECT_URI: z.string().url().default('http://127.0.0.1:0/callback'),
+
+  GOOGLE_CLOUD_PROJECT: z.string().optional(),
+  GOOGLE_APPLICATION_CREDENTIALS: z.string().optional(),
+  GOOGLE_API_KEY: z.string().optional(),
+
+  DISCOVERY_CACHE_DIR: z.string().min(1).default('./.data/discovery-cache'),
+  DISCOVERY_APPROVED_MANIFEST: z.string().min(1).default('./config/discovery-approved.json'),
+});
+
+export type AppConfig = z.infer<typeof EnvConfigSchema>;
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
+  const cleaned: Record<string, string> = {};
+  for (const [key, value] of Object.entries(env)) {
+    if (value !== undefined && value !== '') {
+      cleaned[key] = value;
+    }
+  }
+  return EnvConfigSchema.parse(cleaned);
+}

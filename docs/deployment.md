@@ -1,0 +1,23 @@
+# Deployment Guide
+
+## 1. Local Execution (STDIO)
+Use `MCP_TRANSPORT=stdio` and configure your local MCP client to launch `node dist/index.js` with environment variables injected securely (avoid embedding raw secrets inside shared config files).
+
+## 2. Self-Hosted Container (Streamable HTTP)
+The included multi-stage `Dockerfile` builds on `node:26.15.1-alpine` and runs as a non-root user.
+
+```bash
+docker build -t google-ecosystem-mcp .
+docker run --rm -p 127.0.0.1:8080:8080 \
+  --env-file .env \
+  -e MCP_TRANSPORT=http \
+  -e HOST=0.0.0.0 \
+  -v $(pwd)/.data:/app/.data \
+  google-ecosystem-mcp
+```
+
+### Hardening Checklist
+- Terminate TLS at a reverse proxy (Caddy, Nginx, Cloudflare Tunnel, or Cloud Run) in front of port `8080`.
+- Set a strong `MCP_HTTP_BEARER_TOKEN` and explicit `MCP_ALLOWED_ORIGINS`.
+- Mount `.data/` on an encrypted persistent volume or swap `TokenStore` for Secret Manager / PostgreSQL in production.
+- Verify `GET /healthz` reports `26.15.1` (or newer patched LTS) to confirm CVE-2026-143945 remediation.

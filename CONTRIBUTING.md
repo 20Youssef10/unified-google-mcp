@@ -1,0 +1,15 @@
+# Contributing
+
+Thank you for contributing to the Unified Google Ecosystem MCP Server.
+
+## Standards
+1. **Runtime:** Node.js `>=26.15.1` LTS (see `.nvmrc`).
+2. **TypeScript:** Strict mode; zero `any` in public interfaces; include `"types": ["node"]` in `tsconfig.json`.
+3. **Zero frameworks:** Keep HTTP transport on `node:http` + `@modelcontextprotocol/node`. Justify every new dependency.
+4. **Security & secrets:** Never commit API keys, OAuth secrets, refresh tokens, or real user data. Run `npm audit` when updating dependencies.
+5. **Testing:** Every new integration module requires unit tests, Zod schema validation tests, mocked API error tests, and permission/confirmation tests. Never claim live API verification when only mocks were run.
+
+## Workflow
+1. Check `docs/implementation-roadmap.md` and `docs/integration-catalog.md` before starting a module.
+2. Add or update documentation alongside code changes.
+3. Run type checking, linting, and tests before opening a pull request.

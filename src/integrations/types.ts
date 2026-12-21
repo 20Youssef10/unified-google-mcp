@@ -1,0 +1,69 @@
+import type { z } from 'zod';
+import type { AppLogger } from '../logging/logger.js';
+
+export type RiskLevel = 'read' | 'write' | 'destructive' | 'external_send';
+
+export type ExposureTier = 'core' | 'extended' | 'generated';
+
+export type IntegrationMode = 'official_mcp' | 'direct_rest' | 'hybrid' | 'generated';
+
+export interface ExecutionContext {
+  accountId: string;
+  requestId: string;
+  logger: AppLogger;
+  confirmed: boolean;
+  abortSignal: AbortSignal;
+  getAuthClient: (requiredScopes: readonly string[]) => Promise<unknown>;
+  apiKey?: string;
+}
+
+export interface ToolDefinition<TInput extends z.ZodTypeAny = z.ZodTypeAny> {
+  name: string;
+  service: string;
+  title: string;
+  description: string;
+  inputSchema: TInput;
+  requiredScopes: readonly string[];
+  riskLevel: RiskLevel;
+  tier: ExposureTier;
+  handler: (input: z.infer<TInput>, ctx: ExecutionContext) => Promise<unknown>;
+}
+
+export interface IntegrationModule {
+  id: string;
+  category: 'workspace' | 'cloud' | 'maps' | 'media' | 'developer' | 'meta' | 'workflow';
+  displayName: string;
+  mode: IntegrationMode;
+  requiredScopes: readonly string[];
+  tools: readonly ToolDefinition<any>[];
+  healthCheck?: () => Promise<{ ok: boolean; detail?: string }>;
+}
+
+export interface NormalisedToolResult {
+  ok: true;
+  service: string;
+  tool: string;
+  data: unknown;
+  untrustedContent?: boolean;
+  pagination?: {
+    nextPageToken?: string;
+    hasMore: boolean;
+  };
+}
+
+export interface NormalisedToolError {
+  ok: false;
+  code:
+    | 'AUTH_REQUIRED'
+    | 'SCOPE_DENIED'
+    | 'RATE_LIMITED'
+    | 'INVALID_ARGUMENT'
+    | 'NOT_FOUND'
+    | 'TIMEOUT'
+    | 'CONFIRMATION_REQUIRED'
+    | 'POLICY_DENIED'
+    | 'UPSTREAM_ERROR';
+  message: string;
+  retryable: boolean;
+  details?: unknown;
+}

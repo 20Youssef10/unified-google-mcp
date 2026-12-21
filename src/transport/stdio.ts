@@ -1,0 +1,34 @@
+import { serveStdio } from '@modelcontextprotocol/server/stdio';
+import type { AppConfig } from '../config/env.js';
+import type { AppLogger } from '../logging/logger.js';
+import { buildMcpServer, createSharedPlatform } from '../server/create-server.js';
+
+export function startStdioServer(config: AppConfig, logger: AppLogger): { close: () => Promise<void> } {
+  const shared = createSharedPlatform({ config, logger });
+  logger.info(
+    { transport: 'stdio', tools: shared.registry.listTools().length, readOnly: config.READ_ONLY },
+    'Starting Unified Google Ecosystem MCP Server (STDIO)',
+  );
+
+  const handle = serveStdio(() => buildMcpServer(shared), {
+    onerror: (err: unknown) => logger.error({ err }, 'STDIO transport error'),
+  });
+
+  const shutdown = () => {
+    logger.info('Shutting down STDIO server');
+    const forceTimer = setTimeout(() => {
+      logger.flush();
+      process.exit(1);
+    }, 5_000);
+    forceTimer.unref();
+    void handle.close().finally(() => {
+      clearTimeout(forceTimer);
+      logger.flush();
+      process.exit(0);
+    });
+  };
+  process.once('SIGTERM', shutdown);
+  process.once('SIGINT', shutdown);
+
+  return handle;
+}

@@ -1,0 +1,178 @@
+import { CodeChallengeMethod, OAuth2Client } from 'google-auth-library';
+import { McpPlatformError, normaliseError } from '../engine/errors.js';
+import type { StoredTokenBundle, TokenStore } from './types.js';
+
+export interface OAuthManagerOptions {
+  clientId?: string;
+  clientSecret?: string;
+  redirectUri: string;
+  tokenStore?: TokenStore;
+}
+
+/**
+ * Multi-account Google OAuth 2.0 manager with PKCE generation
+ * and single-flight token refresh to prevent concurrent refresh races.
+ */
+export class OAuthManager {
+  private readonly clientId?: string;
+  private readonly clientSecret?: string;
+  private readonly redirectUri: string;
+  private readonly tokenStore?: TokenStore;
+  private readonly inFlightRefreshes = new Map<string, Promise<StoredTokenBundle>>();
+
+  constructor(options: OAuthManagerOptions) {
+    this.clientId = options.clientId;
+    this.clientSecret = options.clientSecret;
+    this.redirectUri = options.redirectUri;
+    this.tokenStore = options.tokenStore;
+  }
+
+  createBaseClient(): OAuth2Client {
+    if (!this.clientId || !this.clientSecret) {
+      throw new McpPlatformError(
+        'AUTH_REQUIRED',
+        'GOOGLE_OAUTH_CLIENT_ID and GOOGLE_OAUTH_CLIENT_SECRET are not configured.',
+      );
+    }
+    return new OAuth2Client({
+      clientId: this.clientId,
+      clientSecret: this.clientSecret,
+      redirectUri: this.redirectUri,
+    });
+  }
+
+  async createAuthorizationUrl(scopes: readonly string[], state: string): Promise<{
+    url: string;
+    codeVerifier: string;
+  }> {
+    if (!state || state.length < 16) {
+      throw new McpPlatformError('INVALID_ARGUMENT', 'OAuth state parameter must be at least 16 characters.');
+    }
+    const client = this.createBaseClient();
+    const { codeVerifier, codeChallenge } = await client.generateCodeVerifierAsync();
+    const url = client.generateAuthUrl({
+      access_type: 'offline',
+      prompt: 'consent',
+      scope: [...scopes],
+      state,
+      code_challenge: codeChallenge,
+      code_challenge_method: CodeChallengeMethod.S256,
+    });
+    return { url, codeVerifier };
+  }
+
+  async exchangeCode(
+    accountId: string,
+    code: string,
+    codeVerifier: string,
+    requestedScopes: readonly string[],
+  ): Promise<StoredTokenBundle> {
+    if (!this.tokenStore) {
+      throw new McpPlatformError('AUTH_REQUIRED', 'TokenStore is not configured (set GOOGLE_MCP_MASTER_KEY).');
+    }
+    const client = this.createBaseClient();
+    let tokens;
+    try {
+      const res = await client.getToken({ code, codeVerifier });
+      tokens = res.tokens;
+    } catch (err) {
+      throw normaliseError(err);
+    }
+    if (!tokens.access_token) {
+      throw new McpPlatformError('AUTH_REQUIRED', 'Google did not return an access token.');
+    }
+    const grantedScopes = tokens.scope ? tokens.scope.split(/\s+/).filter(Boolean) : [...requestedScopes];
+    const bundle: StoredTokenBundle = {
+      accountId,
+      accessToken: tokens.access_token,
+      refreshToken: tokens.refresh_token ?? undefined,
+      expiryDate: tokens.expiry_date ?? undefined,
+      scopes: grantedScopes,
+      tokenType: tokens.token_type ?? 'Bearer',
+      updatedAt: new Date().toISOString(),
+    };
+    await this.tokenStore.set(accountId, bundle);
+    return bundle;
+  }
+
+  async getAuthenticatedClient(
+    accountId: string,
+    requiredScopes: readonly string[],
+  ): Promise<OAuth2Client> {
+    if (!this.tokenStore) {
+      throw new McpPlatformError('AUTH_REQUIRED', 'TokenStore is not configured (set GOOGLE_MCP_MASTER_KEY).');
+    }
+    let bundle = await this.tokenStore.get(accountId);
+    if (!bundle) {
+      throw new McpPlatformError(
+        'AUTH_REQUIRED',
+        `No stored credentials for account "${accountId}". Run the auth login CLI first.`,
+      );
+    }
+
+    const missingScopes = requiredScopes.filter((scope) => !bundle!.scopes.includes(scope));
+    if (missingScopes.length > 0 && requiredScopes.length > 0) {
+      throw new McpPlatformError(
+        'SCOPE_DENIED',
+        `Account "${accountId}" is missing required OAuth scope(s): ${missingScopes.join(', ')}`,
+      );
+    }
+
+    const expiresSoon = bundle.expiryDate !== undefined && bundle.expiryDate - Date.now() < 60_000;
+    if (expiresSoon) {
+      if (!bundle.refreshToken) {
+        throw new McpPlatformError(
+          'AUTH_REQUIRED',
+          `Access token for account "${accountId}" has expired and no refresh token is stored.`,
+        );
+      }
+      bundle = await this.refreshWithSingleFlight(accountId, bundle);
+    }
+
+    const client = this.createBaseClient();
+    client.setCredentials({
+      access_token: bundle.accessToken,
+      refresh_token: bundle.refreshToken,
+      expiry_date: bundle.expiryDate,
+      token_type: bundle.tokenType ?? 'Bearer',
+      scope: bundle.scopes.join(' '),
+    });
+    return client;
+  }
+
+  private async refreshWithSingleFlight(
+    accountId: string,
+    bundle: StoredTokenBundle,
+  ): Promise<StoredTokenBundle> {
+    const existing = this.inFlightRefreshes.get(accountId);
+    if (existing) {
+      return existing;
+    }
+
+    const promise = (async () => {
+      try {
+        const client = this.createBaseClient();
+        client.setCredentials({ refresh_token: bundle.refreshToken });
+        const { credentials } = await client.refreshAccessToken();
+        if (!credentials.access_token) {
+          throw new McpPlatformError('AUTH_REQUIRED', 'Token refresh returned no access token.');
+        }
+        const updated: StoredTokenBundle = {
+          ...bundle,
+          accessToken: credentials.access_token,
+          refreshToken: credentials.refresh_token ?? bundle.refreshToken,
+          expiryDate: credentials.expiry_date ?? undefined,
+          scopes: credentials.scope ? credentials.scope.split(/\s+/).filter(Boolean) : bundle.scopes,
+          updatedAt: new Date().toISOString(),
+        };
+        await this.tokenStore!.set(accountId, updated);
+        return updated;
+      } finally {
+        this.inFlightRefreshes.delete(accountId);
+      }
+    })();
+
+    this.inFlightRefreshes.set(accountId, promise);
+    return promise;
+  }
+}
