@@ -1,4 +1,5 @@
 import type { AppLogger } from '../logging/logger.js';
+import type { OAuthStateSnapshot, OAuthStateStore } from './oauth-state-store.js';
 export interface RegisteredClient {
     clientId: string;
     clientName?: string;
@@ -9,6 +10,10 @@ export interface RegisteredClient {
     clientSecretHash?: Buffer;
     registrationAccessToken: string;
     createdAt: number;
+    /** How the client was onboarded: RFC 7591 DCR (legacy) or a 2026-07-28 CIMD metadata document. */
+    origin?: 'dcr' | 'cimd';
+    /** CIMD clients created from a signed software statement may only be updated by another signed statement. */
+    softwareStatementBound?: boolean;
 }
 export interface LocalAccessToken {
     accountAlias: string;
@@ -50,6 +55,14 @@ export interface AuthorizationServerOptions {
     logger: AppLogger;
     clock?: () => number;
     googleRelay: GoogleRelay;
+    /**
+     * Optional persistence backend for the authorization-server state (clients,
+     * pending codes, issued tokens). When set, state survives restarts and can
+     * be shared by replicas behind a common store; default remains in-memory.
+     */
+    stateStore?: OAuthStateStore;
+    /** Fired after a successful token revocation / client deletion — wired by the HTTP transport to purge cached account data. */
+    onTokensRevoked?: (accountAlias: string) => void;
 }
 export declare class OAuthAuthorizationServer {
     private readonly baseUrl;
@@ -58,13 +71,35 @@ export declare class OAuthAuthorizationServer {
     private readonly logger;
     private readonly clock;
     private readonly googleRelay;
+    private readonly stateStore?;
+    private readonly onTokensRevoked?;
+    private persistTimer?;
     private readonly clients;
     private readonly pending;
     private readonly codes;
     private readonly accessTokens;
     private readonly refreshTokens;
     constructor(options: AuthorizationServerOptions);
+    /** Load persisted state (call once, before serving requests). */
+    init(): Promise<void>;
+    /** Serialise the durable part of the state (pending browser flows are deliberately not persisted). */
+    snapshot(): OAuthStateSnapshot;
+    private restore;
+    /** Debounced persistence after any state mutation. */
+    private schedulePersist;
     metadata(): Record<string, unknown>;
+    /**
+     * Client ID Metadata Document onboarding: the client self-asserts its
+     * identity via a metadata document (optionally a JWS-signed software
+     * statement verified against the supplied JWKS). Unlike RFC 7591 DCR the
+     * client_id is caller-chosen, no registration access token is issued, and
+     * clients authenticate at runtime with PKCE only. Re-posting the document
+     * updates the client when it was created via CIMD; DCR-created clients are
+     * rejected here to prevent cross-protocol hijacks.
+     */
+    registerClientMetadata(body: unknown): OAuthRouteResponse;
+    /** Read back the stored CIMD metadata document for one client. */
+    clientMetadataDocument(clientId: string): OAuthRouteResponse;
     registerClient(body: unknown): OAuthRouteResponse;
     manageClient(clientId: string, method: 'GET' | 'PUT' | 'DELETE', bearer: string | undefined, body: unknown): OAuthRouteResponse;
     private registerClientUpdate;

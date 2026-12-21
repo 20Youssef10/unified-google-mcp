@@ -36,6 +36,23 @@ export interface StreamChunkEvent {
   cumulativeChars: number;
 }
 
+/**
+ * Durable MCP Task handle returned by tools that kick off long-running Google
+ * operations (Vertex batch prediction / tuning jobs, Document AI batches...).
+ * Poll with `google_task_get`, list with `google_task_list`, cancel with
+ * `google_task_cancel`.
+ */
+export interface TaskHandleSummary {
+  taskId: string;
+  status: 'running' | 'completed' | 'failed' | 'cancelled';
+  /** Operation/resource name of the underlying Google operation. */
+  operation?: string;
+  /** Tool to poll the operation with (already wired into google_task_get). */
+  pollTool?: string;
+  cancelTool?: string;
+  createdAt: string;
+}
+
 export interface ToolDefinition<TInput extends z.ZodTypeAny = z.ZodTypeAny> {
   name: string;
   service: string;
@@ -68,6 +85,8 @@ export interface NormalisedToolResult {
     nextPageToken?: string;
     hasMore: boolean;
   };
+  /** Present when the tool started a tracked long-running operation. */
+  task?: TaskHandleSummary;
 }
 
 export interface NormalisedToolError {

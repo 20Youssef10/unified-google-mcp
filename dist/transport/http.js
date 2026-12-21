@@ -6,6 +6,7 @@ import { RateLimiter } from '../security/rate-limiter.js';
 import { runWithAccountScope } from '../server/request-context.js';
 import { buildMcpServer, createSharedPlatform, registerApprovedDiscoveryTools } from '../server/create-server.js';
 import { OAuthAuthorizationServer } from '../auth/authorization-server.js';
+import { FileOAuthStateStore } from '../auth/oauth-state-store.js';
 import { SCOPE_PRESETS } from '../auth/types.js';
 function sendJson(res, statusCode, body, extraHeaders = {}) {
     const payload = JSON.stringify(body);
@@ -96,7 +97,9 @@ async function sendOAuthResponse(res, route) {
 /**
  * OAuth 2.1 authorization-server routes:
  * - `/.well-known/oauth-authorization-server[.json|/mcp]` — RFC 8414 metadata
- * - `POST /oauth/register` — RFC 7591 dynamic client registration
+ * - `POST /oauth/client-metadata` — 2026-07-28 CIMD client onboarding (the preferred path)
+ * - `GET /oauth/client-metadata/{client_id}` — read back one CIMD document
+ * - `POST /oauth/register` — RFC 7591 dynamic client registration (deprecated legacy path)
  * - `GET|PUT|DELETE /oauth/register/{client_id}` — RFC 7592 client management
  * - `GET /oauth/authorize` — authorization-code + PKCE flow (relayed to Google)
  * - `GET /oauth/callback/google` — Google OAuth relay callback
@@ -111,6 +114,18 @@ async function handleOAuthAuthorizationServerRoutes(oauthServer, url, req, confi
             return { status: 405, json: { error: 'method_not_allowed' }, headers: { allow: 'GET' } };
         }
         return { status: 200, json: oauthServer.metadata(), headers: { 'cache-control': 'no-store' } };
+    }
+    // CIMD (2026-07-28) — client-id metadata document onboarding.
+    if (path === '/oauth/client-metadata') {
+        if (req.method !== 'POST') {
+            return { status: 405, json: { error: 'method_not_allowed' }, headers: { allow: 'POST' } };
+        }
+        const body = await readJsonBody(req, config.MCP_MAX_BODY_BYTES);
+        return oauthServer.registerClientMetadata(body);
+    }
+    if (path.startsWith('/oauth/client-metadata/') && req.method === 'GET') {
+        const clientId = decodeURIComponent(path.slice('/oauth/client-metadata/'.length));
+        return oauthServer.clientMetadataDocument(clientId);
     }
     if (path === '/oauth/authorize' && req.method === 'GET') {
         return oauthServer.authorize(url.searchParams);
@@ -190,13 +205,27 @@ export async function startHttpServer(config, logger) {
                 createAuthorizationUrl: (scopes, state) => shared.oauthManager.createAuthorizationUrl(scopes, state),
                 exchangeCode: (accountId, code, codeVerifier, scopes) => shared.oauthManager.exchangeCode(accountId, code, codeVerifier, scopes),
             },
+            // Pluggable state persistence (multi-replica deployments / restarts).
+            ...(config.MCP_HTTP_OAUTH_STATE_PATH
+                ? {
+                    stateStore: new FileOAuthStateStore(config.MCP_HTTP_OAUTH_STATE_PATH, config.GOOGLE_MCP_MASTER_KEY, logger),
+                }
+                : {}),
+            // Workspace 2027 hooks: revoke/delete purges that account's cached Google data.
+            onTokensRevoked: (accountAlias) => {
+                const purged = shared.responseCache.purgeAccount(accountAlias);
+                if (purged > 0) {
+                    logger.info({ event: 'cache_purge', accountAlias, purged }, 'Purged cached reads for revoked session');
+                }
+            },
         });
+        await oauthServer.init();
         const expectedGoogleRedirect = `${serverBaseUrl}/oauth/callback/google`;
         if (config.GOOGLE_OAUTH_REDIRECT_URI !== expectedGoogleRedirect) {
             logger.warn({ configured: config.GOOGLE_OAUTH_REDIRECT_URI, expected: expectedGoogleRedirect }, 'GOOGLE_OAUTH_REDIRECT_URI does not match the authorization-server callback URL; set it (and register it in the Google Cloud console) so the relayed authorization-code flow completes.');
         }
     }
-    const mcpFetchHandler = createMcpHandler(() => buildMcpServer(shared), {
+    const mcpFetchHandler = createMcpHandler(() => buildMcpServer(shared, { deferredTools: config.MCP_DEFERRED_TOOLS }), {
         maxRequestBodySize: config.MCP_MAX_BODY_BYTES,
         onerror: (err) => logger.error({ err }, 'MCP handler error'),
     });
@@ -324,7 +353,14 @@ export async function startHttpServer(config, logger) {
             }
         }
         try {
-            await runWithAccountScope({ accountAlias: auth.accountAlias ?? 'default', authSubject: auth.authSubject ?? clientSubject(req) }, () => nodeMcpHandler(req, res));
+            await runWithAccountScope({
+                accountAlias: auth.accountAlias ?? 'default',
+                authSubject: auth.authSubject ?? clientSubject(req),
+                // W3C Trace Context (SEP-414) capture for tool-audit correlation.
+                traceparent: typeof req.headers.traceparent === 'string' ? req.headers.traceparent : undefined,
+                tracestate: typeof req.headers.tracestate === 'string' ? req.headers.tracestate : undefined,
+                baggage: typeof req.headers.baggage === 'string' ? req.headers.baggage : undefined,
+            }, () => nodeMcpHandler(req, res));
         }
         catch (error) {
             logger.error({ err: error }, 'Unhandled MCP HTTP error');
@@ -356,6 +392,8 @@ export async function startHttpServer(config, logger) {
     }, 'Unified Google Ecosystem MCP Server listening');
     const shutdown = () => {
         logger.info('Shutting down HTTP server');
+        // Workspace 2027 disconnect rule: purge every cached Google read on disconnect.
+        shared.responseCache.clear();
         const forceTimer = setTimeout(() => {
             logger.flush();
             process.exit(1);

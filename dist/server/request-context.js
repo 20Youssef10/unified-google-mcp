@@ -9,4 +9,9 @@ export function getRequestAccount() {
 export function getRequestAuthSubject() {
     return storage.getStore()?.authSubject;
 }
+/** W3C trace context of the current request, for audit-log correlation. */
+export function getRequestTraceContext() {
+    const store = storage.getStore();
+    return store ? { traceparent: store.traceparent, tracestate: store.tracestate, baggage: store.baggage } : {};
+}
 //# sourceMappingURL=request-context.js.map

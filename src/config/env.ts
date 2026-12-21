@@ -121,6 +121,12 @@ export const EnvConfigSchema = z.object({
   MCP_HTTP_OAUTH_SERVER_ENABLED: BooleanStringSchema.default(false),
   /** Access-token lifetime for tokens issued by the built-in authorization server. */
   MCP_HTTP_OAUTH_TOKEN_TTL_SECONDS: z.coerce.number().int().min(60).max(86_400).default(3600),
+  /**
+   * Optional path for persisting authorization-server state (registered clients,
+   * pending codes, issued tokens) — AES-256-GCM encrypted under
+   * GOOGLE_MCP_MASTER_KEY so OAuth sessions survive restarts/replicas.
+   */
+  MCP_HTTP_OAUTH_STATE_PATH: z.string().min(1).optional(),
   /** Google scope preset requested during the relayed Google authorization (validated against SCOPE_PRESETS at startup). */
   MCP_HTTP_OAUTH_GOOGLE_PRESET: z.string().default('everything-ro'),
   /** Optional comma-separated Google scope list that overrides MCP_HTTP_OAUTH_GOOGLE_PRESET. */
@@ -137,6 +143,13 @@ export const EnvConfigSchema = z.object({
   MCP_READ_CACHE_MAX_ENTRIES: z.coerce.number().int().min(1).max(10_000).default(128),
   /** Enable the official Google remote MCP proxy module (google_proxy_* tools). */
   MCP_PROXY_ENABLED: BooleanStringSchema.default(true),
+  /**
+   * Progressive tool discovery: expose only the meta discovery surface over MCP
+   * (google_meta_search_tools / google_meta_get_tool_schema / google_meta_invoke_tool
+   * / tasks). Cuts the tools/list schema footprint from hundreds of tools to a
+   * handful while keeping the full surface reachable through the invoke facade.
+   */
+  MCP_DEFERRED_TOOLS: BooleanStringSchema.default(false),
 
   READ_ONLY: BooleanStringSchema.default(true),
   REQUIRE_CONFIRMATION: BooleanStringSchema.default(true),

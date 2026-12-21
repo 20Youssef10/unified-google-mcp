@@ -98,6 +98,14 @@ console.log('HAS_V040_PROTOCOL_TOOLS:', [
   'google_meta_inspect_api',
   'google_cloud_run_scale_service',
 ].every((n) => toolNames.includes(n)));
+console.log('HAS_V060_META_TOOLS:', [
+  'google_meta_search_tools',
+  'google_meta_get_tool_schema',
+  'google_meta_invoke_tool',
+  'google_task_list',
+  'google_task_get',
+  'google_task_cancel',
+].every((n) => toolNames.includes(n)));
 
 const capabilities = client.getServerCapabilities?.() ?? null;
 console.log('CAPABILITIES_RESOURCES:', Boolean(capabilities?.resources));
@@ -112,6 +120,22 @@ console.log('HAS_META_HEALTH_RESOURCE:', resources.resources.some((r) => r.uri =
 const templates = await client.listResourceTemplates();
 console.log('RESOURCE_TEMPLATE_COUNT:', templates.resourceTemplates.length);
 console.log('HAS_GMAIL_THREAD_TEMPLATE:', templates.resourceTemplates.some((t) => t.uriTemplate === 'gmail://threads/{threadId}'));
+console.log('HAS_CALENDAR_SCOPED_TEMPLATE:', templates.resourceTemplates.some((t) => t.uriTemplate === 'calendar://calendars/{calendarId}/events/{eventId}'));
+
+const search = await client.callTool({
+  name: 'google_meta_search_tools',
+  arguments: { query: 'gmail label', limit: 5 },
+});
+const searchPayload = JSON.parse(search.content[0].text);
+console.log('META_SEARCH_GMAIL_LABEL_COUNT:', searchPayload.data.count);
+console.log('META_SEARCH_MATCHES_GMAIL:', searchPayload.data.tools.every((t) => t.name.includes('gmail')));
+const schema = await client.callTool({
+  name: 'google_meta_get_tool_schema',
+  arguments: { tool: 'google_gmail_search_messages' },
+});
+const schemaPayload = JSON.parse(schema.content[0].text);
+console.log('META_SCHEMA_TYPE:', schemaPayload.data.inputSchema.type);
+console.log('META_SCHEMA_HAS_QUERY:', Object.keys(schemaPayload.data.inputSchema.properties ?? {}).includes('query'));
 
 const prompts = await client.listPrompts();
 console.log('PROMPT_COUNT:', prompts.prompts.length);

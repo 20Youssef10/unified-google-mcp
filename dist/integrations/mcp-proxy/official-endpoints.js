@@ -45,16 +45,20 @@ export const OFFICIAL_GOOGLE_MCP_ENDPOINTS = {
 };
 /** Cloud MCP endpoints usable through this server's proxy connector (googleapis.com hosts only). */
 export const PROXYABLE_CLOUD_ENDPOINTS = [
+    { key: 'agentRegistry', label: 'Agent Registry' },
+    { key: 'alloydb', label: 'AlloyDB' },
+    { key: 'apiKeys', label: 'API Keys' },
     { key: 'bigquery', label: 'BigQuery' },
-    { key: 'cloudStorage', label: 'Cloud Storage' },
+    { key: 'bigtable', label: 'Bigtable' },
+    { key: 'cloudBilling', label: 'Cloud Billing' },
     { key: 'cloudLogging', label: 'Cloud Logging' },
     { key: 'cloudMonitoring', label: 'Cloud Monitoring' },
     { key: 'cloudRun', label: 'Cloud Run' },
-    { key: 'compute', label: 'Compute Engine' },
-    { key: 'firestore', label: 'Firestore' },
-    { key: 'bigtable', label: 'Bigtable' },
     { key: 'cloudSql', label: 'Cloud SQL' },
+    { key: 'cloudStorage', label: 'Cloud Storage' },
     { key: 'cloudTrace', label: 'Cloud Trace' },
+    { key: 'compute', label: 'Compute Engine' },
     { key: 'errorReporting', label: 'Error Reporting' },
+    { key: 'firestore', label: 'Firestore' },
 ];
 //# sourceMappingURL=official-endpoints.js.map

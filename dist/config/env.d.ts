@@ -27,6 +27,7 @@ export declare const EnvConfigSchema: z.ZodObject<{
         true: "true";
     }>, z.ZodTransform<boolean, "0" | "1" | "false" | "true">>>;
     MCP_HTTP_OAUTH_TOKEN_TTL_SECONDS: z.ZodDefault<z.ZodCoercedNumber<unknown>>;
+    MCP_HTTP_OAUTH_STATE_PATH: z.ZodOptional<z.ZodString>;
     MCP_HTTP_OAUTH_GOOGLE_PRESET: z.ZodDefault<z.ZodString>;
     MCP_HTTP_OAUTH_GOOGLE_SCOPES: z.ZodOptional<z.ZodPipe<z.ZodString, z.ZodTransform<string[], string>>>;
     ALLOW_UNAUTHENTICATED_LOOPBACK: z.ZodDefault<z.ZodPipe<z.ZodEnum<{
@@ -42,6 +43,12 @@ export declare const EnvConfigSchema: z.ZodObject<{
     MCP_READ_CACHE_TTL_MS: z.ZodDefault<z.ZodCoercedNumber<unknown>>;
     MCP_READ_CACHE_MAX_ENTRIES: z.ZodDefault<z.ZodCoercedNumber<unknown>>;
     MCP_PROXY_ENABLED: z.ZodDefault<z.ZodPipe<z.ZodEnum<{
+        0: "0";
+        1: "1";
+        false: "false";
+        true: "true";
+    }>, z.ZodTransform<boolean, "0" | "1" | "false" | "true">>>;
+    MCP_DEFERRED_TOOLS: z.ZodDefault<z.ZodPipe<z.ZodEnum<{
         0: "0";
         1: "1";
         false: "false";

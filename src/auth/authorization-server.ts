@@ -1,6 +1,7 @@
-import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { createHash, createPublicKey, createVerify, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import type { AppLogger } from '../logging/logger.js';
 import { assertValidAccountId } from './encrypted-token-store.js';
+import type { OAuthStateSnapshot, OAuthStateStore } from './oauth-state-store.js';
 
 /**
  * OAuth 2.1 Authorization Server for the Streamable HTTP transport.
@@ -47,6 +48,10 @@ export interface RegisteredClient {
   clientSecretHash?: Buffer;
   registrationAccessToken: string;
   createdAt: number;
+  /** How the client was onboarded: RFC 7591 DCR (legacy) or a 2026-07-28 CIMD metadata document. */
+  origin?: 'dcr' | 'cimd';
+  /** CIMD clients created from a signed software statement may only be updated by another signed statement. */
+  softwareStatementBound?: boolean;
 }
 
 interface PendingAuthorization {
@@ -119,6 +124,14 @@ export interface AuthorizationServerOptions {
   logger: AppLogger;
   clock?: () => number;
   googleRelay: GoogleRelay;
+  /**
+   * Optional persistence backend for the authorization-server state (clients,
+   * pending codes, issued tokens). When set, state survives restarts and can
+   * be shared by replicas behind a common store; default remains in-memory.
+   */
+  stateStore?: OAuthStateStore;
+  /** Fired after a successful token revocation / client deletion — wired by the HTTP transport to purge cached account data. */
+  onTokensRevoked?: (accountAlias: string) => void;
 }
 
 function base64url(input: Buffer): string {
@@ -202,6 +215,78 @@ function sanitizeAlias(raw: string): string {
   }
 }
 
+/**
+ * Verify a JWS (compact) software statement from a CIMD client metadata
+ * document against the supplied JWKS. RS256 (RSA) and ES256 (EC P-256/P-384)
+ * are supported; `exp`/`nbf` claims are enforced when present.
+ */
+function verifySoftwareStatement(
+  token: string,
+  jwks: unknown,
+): { ok: true; payload: Record<string, unknown> } | { ok: false; error: string } {
+  const parts = token.split('.');
+  if (parts.length !== 3 || parts.some((part) => part.length === 0)) {
+    return { ok: false, error: 'The software_statement must be a three-part JWS compact serialization.' };
+  }
+  const [head = '', payloadPart = '', signaturePart = ''] = parts;
+  let header: { alg?: string };
+  try {
+    header = JSON.parse(Buffer.from(head, 'base64url').toString('utf8')) as { alg?: string };
+  } catch {
+    return { ok: false, error: 'The software_statement header is not valid JSON.' };
+  }
+  if (header.alg !== 'RS256' && header.alg !== 'ES256') {
+    return { ok: false, error: 'Only RS256 and ES256 software statements are supported.' };
+  }
+  const keys = Array.isArray((jwks as { keys?: unknown[] } | null)?.keys) ? ((jwks as { keys: unknown[] }).keys) : [];
+  if (keys.length === 0) {
+    return { ok: false, error: 'A jwks (with keys) must accompany a signed software statement.' };
+  }
+  const wantedKty = header.alg === 'RS256' ? 'RSA' : 'EC';
+  const candidates = keys.filter((k) => (k as { kty?: string } | null)?.kty === wantedKty);
+  if (candidates.length === 0) {
+    return { ok: false, error: `The jwks contains no ${wantedKty} key for the ${header.alg} statement.` };
+  }
+
+  const data = Buffer.from(`${head}.${payloadPart}`);
+  const signature = Buffer.from(signaturePart, 'base64url');
+  let verified = false;
+  for (const candidate of candidates) {
+    try {
+      const publicKey = createPublicKey({ key: candidate as never, format: 'jwk' });
+      if (header.alg === 'RS256') {
+        const verifier = createVerify('RSA-SHA256');
+        verifier.update(data);
+        verified = verifier.verify(publicKey, signature) || verified;
+      } else {
+        const verifier = createVerify('SHA256');
+        verifier.update(data);
+        verified = verifier.verify({ key: publicKey, dsaEncoding: 'ieee-p1363' }, signature) || verified;
+      }
+    } catch {
+      // try the next candidate key
+    }
+  }
+  if (!verified) {
+    return { ok: false, error: 'The software statement signature could not be verified against the supplied jwks.' };
+  }
+
+  let payload: Record<string, unknown>;
+  try {
+    payload = JSON.parse(Buffer.from(payloadPart, 'base64url').toString('utf8')) as Record<string, unknown>;
+  } catch {
+    return { ok: false, error: 'The software statement payload is not valid JSON.' };
+  }
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (typeof payload.exp === 'number' && payload.exp < nowSec) {
+    return { ok: false, error: 'The software statement has expired (exp).' };
+  }
+  if (typeof payload.nbf === 'number' && payload.nbf > nowSec + 60) {
+    return { ok: false, error: 'The software statement is not yet valid (nbf).' };
+  }
+  return { ok: true, payload };
+}
+
 export class OAuthAuthorizationServer {
   private readonly baseUrl: string;
   private readonly googleScopes: readonly string[];
@@ -209,6 +294,9 @@ export class OAuthAuthorizationServer {
   private readonly logger: AppLogger;
   private readonly clock: () => number;
   private readonly googleRelay: GoogleRelay;
+  private readonly stateStore?: OAuthStateStore;
+  private readonly onTokensRevoked?: (accountAlias: string) => void;
+  private persistTimer?: ReturnType<typeof setTimeout>;
 
   private readonly clients = new Map<string, RegisteredClient>();
   private readonly pending = new Map<string, PendingAuthorization>();
@@ -223,6 +311,83 @@ export class OAuthAuthorizationServer {
     this.logger = options.logger;
     this.clock = options.clock ?? Date.now;
     this.googleRelay = options.googleRelay;
+    this.stateStore = options.stateStore;
+    this.onTokensRevoked = options.onTokensRevoked;
+  }
+
+  /** Load persisted state (call once, before serving requests). */
+  async init(): Promise<void> {
+    if (!this.stateStore) return;
+    try {
+      const snapshot = await this.stateStore.load();
+      if (snapshot) this.restore(snapshot);
+      this.logger.info(
+        { event: 'oauth_as', clients: this.clients.size, accessTokens: this.accessTokens.size, refreshTokens: this.refreshTokens.size },
+        'OAuth AS state restored from persistence',
+      );
+    } catch (err) {
+      this.logger.warn({ err, event: 'oauth_as' }, 'OAuth AS state restore failed; starting from empty state');
+    }
+  }
+
+  /** Serialise the durable part of the state (pending browser flows are deliberately not persisted). */
+  snapshot(): OAuthStateSnapshot {
+    return {
+      v: 1,
+      savedAt: this.clock(),
+      clients: [...this.clients.values()].map((c) => ({
+        ...c,
+        clientSecretHash: c.clientSecretHash ? c.clientSecretHash.toString('base64') : undefined,
+      })) as unknown as Array<Record<string, unknown>>,
+      codes: [...this.codes.entries()].map(([token, record]) => [token, { ...record }]) as unknown as Array<
+        [string, Record<string, unknown>]
+      >,
+      accessTokens: [...this.accessTokens.entries()].map(([token, record]) => [token, { ...record }]) as unknown as Array<
+        [string, Record<string, unknown>]
+      >,
+      refreshTokens: [...this.refreshTokens.entries()].map(([token, record]) => [token, { ...record }]) as unknown as Array<
+        [string, Record<string, unknown>]
+      >,
+    };
+  }
+
+  private restore(snapshot: OAuthStateSnapshot): void {
+    const now = this.clock();
+    for (const raw of snapshot.clients ?? []) {
+      const client = { ...raw } as unknown as RegisteredClient;
+      if (typeof raw.clientSecretHash === 'string') {
+        client.clientSecretHash = Buffer.from(raw.clientSecretHash, 'base64');
+      } else {
+        client.clientSecretHash = undefined;
+      }
+      if (client.clientId && Array.isArray(client.redirectUris)) this.clients.set(client.clientId, client);
+    }
+    for (const [token, raw] of snapshot.accessTokens ?? []) {
+      const record = raw as unknown as LocalAccessToken;
+      if (record.expiresAt > now) this.accessTokens.set(token, record);
+    }
+    for (const [token, raw] of snapshot.refreshTokens ?? []) {
+      const record = raw as unknown as RefreshTokenRecord;
+      if (!record.revoked && record.expiresAt > now) this.refreshTokens.set(token, record);
+    }
+    for (const [token, raw] of snapshot.codes ?? []) {
+      const record = raw as unknown as AuthorizationCodeRecord;
+      if (!record.used && record.expiresAt > now) this.codes.set(token, record);
+    }
+  }
+
+  /** Debounced persistence after any state mutation. */
+  private schedulePersist(): void {
+    if (!this.stateStore) return;
+    if (this.persistTimer !== undefined) return;
+    this.persistTimer = setTimeout(() => {
+      this.persistTimer = undefined;
+      const snap = this.snapshot();
+      void this.stateStore?.save(snap).catch((err) => {
+        this.logger.warn({ err, event: 'oauth_as' }, 'OAuth AS state persist failed');
+      });
+    }, 250);
+    this.persistTimer.unref?.();
   }
 
   // ---------------------------------------------------------------- RFC 8414
@@ -232,6 +397,9 @@ export class OAuthAuthorizationServer {
       issuer: this.baseUrl,
       authorization_endpoint: `${this.baseUrl}/oauth/authorize`,
       token_endpoint: `${this.baseUrl}/oauth/token`,
+      // 2026-07-28 CIMD: metadata-document client onboarding (the preferred path).
+      client_metadata_endpoint: `${this.baseUrl}/oauth/client-metadata`,
+      // RFC 7591 dynamic registration (deprecated in 2026-07-28; kept for legacy clients).
       registration_endpoint: `${this.baseUrl}/oauth/register`,
       revocation_endpoint: `${this.baseUrl}/oauth/revoke`,
       scopes_supported: [DEFAULT_SCOPE],
@@ -243,6 +411,138 @@ export class OAuthAuthorizationServer {
       service_documentation: 'https://github.com/unified-google-mcp#readme',
       authorization_response_iss_parameter_supported: true,
     };
+  }
+
+  // ---------------------------------------------------- CIMD (2026-07-28)
+
+  /**
+   * Client ID Metadata Document onboarding: the client self-asserts its
+   * identity via a metadata document (optionally a JWS-signed software
+   * statement verified against the supplied JWKS). Unlike RFC 7591 DCR the
+   * client_id is caller-chosen, no registration access token is issued, and
+   * clients authenticate at runtime with PKCE only. Re-posting the document
+   * updates the client when it was created via CIMD; DCR-created clients are
+   * rejected here to prevent cross-protocol hijacks.
+   */
+  registerClientMetadata(body: unknown): OAuthRouteResponse {
+    if (body === null || typeof body !== 'object' || Array.isArray(body)) {
+      return errorJson(400, 'invalid_client_metadata', 'The client metadata document must be a JSON object.');
+    }
+    const doc = { ...(body as Record<string, unknown>) };
+
+    // Optional signed software statement — its claims override the outer document.
+    const softwareStatement = typeof doc.software_statement === 'string' ? doc.software_statement : undefined;
+    let statementPayload: Record<string, unknown> | undefined;
+    if (softwareStatement) {
+      const verified = verifySoftwareStatement(softwareStatement, doc.jwks);
+      if (!verified.ok) {
+        return errorJson(400, 'invalid_software_statement', verified.error ?? 'The software statement could not be verified.');
+      }
+      statementPayload = verified.payload;
+      if (statementPayload.redirect_uris) doc.redirect_uris = statementPayload.redirect_uris;
+      if (statementPayload.client_name) doc.client_name = statementPayload.client_name;
+      if (statementPayload.grant_types) doc.grant_types = statementPayload.grant_types;
+    }
+
+    const clientIdRaw = doc.client_id;
+    if (typeof clientIdRaw !== 'string' || !/^[A-Za-z0-9._-]{8,100}$/.test(clientIdRaw)) {
+      return errorJson(400, 'invalid_client_metadata', 'client_id must be 8-100 characters of [A-Za-z0-9._-].');
+    }
+
+    const authMethodRaw = doc.token_endpoint_auth_method ?? 'none';
+    if (authMethodRaw !== 'none') {
+      return errorJson(
+        400,
+        'invalid_client_metadata',
+        'CIMD onboarding supports token_endpoint_auth_method "none" (PKCE public clients); confidential clients should use dynamic registration.',
+      );
+    }
+
+    const redirectUrisRaw = doc.redirect_uris;
+    if (!Array.isArray(redirectUrisRaw) || redirectUrisRaw.length === 0 || redirectUrisRaw.length > 8) {
+      return errorJson(400, 'invalid_redirect_uri', 'redirect_uris must be a non-empty array (max 8 entries).');
+    }
+    const redirectUris: string[] = [];
+    for (const raw of redirectUrisRaw) {
+      if (typeof raw !== 'string' || !isValidRedirectUri(raw)) {
+        return errorJson(400, 'invalid_redirect_uri', 'redirect_uris must be https or loopback http URLs.');
+      }
+      redirectUris.push(raw);
+    }
+
+    const grantTypesRaw = doc.grant_types ?? ['authorization_code', 'refresh_token'];
+    if (
+      !Array.isArray(grantTypesRaw) ||
+      grantTypesRaw.length === 0 ||
+      grantTypesRaw.some((g) => g !== 'authorization_code' && g !== 'refresh_token')
+    ) {
+      return errorJson(400, 'invalid_client_metadata', 'Only the authorization_code and refresh_token grant types are supported.');
+    }
+
+    const clientNameRaw = doc.client_name;
+    const clientName =
+      clientNameRaw === undefined ? undefined : typeof clientNameRaw === 'string' ? clientNameRaw.slice(0, CLIENT_NAME_MAX) : null;
+    if (clientName === null) {
+      return errorJson(400, 'invalid_client_metadata', 'client_name must be a string.');
+    }
+
+    const existing = this.clients.get(clientIdRaw);
+    if (existing && existing.origin !== 'cimd') {
+      return errorJson(
+        400,
+        'invalid_client_metadata',
+        'client_id is already registered via dynamic registration; manage it through /oauth/register/{client_id} instead.',
+      );
+    }
+    if (existing && existing.softwareStatementBound && !softwareStatement) {
+      return errorJson(400, 'invalid_client_metadata', 'This client is bound to a signed software statement; updates must carry another signed statement.');
+    }
+
+    const client: RegisteredClient = {
+      clientId: clientIdRaw,
+      clientName,
+      redirectUris,
+      grantTypes: [...new Set(grantTypesRaw as string[])],
+      tokenEndpointAuthMethod: 'none',
+      registrationAccessToken: existing?.registrationAccessToken ?? base64url(randomBytes(32)),
+      createdAt: existing?.createdAt ?? this.clock(),
+      origin: 'cimd',
+      softwareStatementBound: Boolean(softwareStatement),
+    };
+    this.clients.set(client.clientId, client);
+    this.logger.info(
+      { event: 'oauth_as', clientId: client.clientId, cimd: true, signed: Boolean(softwareStatement) },
+      'OAuth client onboarded via client metadata document (CIMD)',
+    );
+    this.schedulePersist();
+
+    const response: Record<string, unknown> = {
+      client_id: client.clientId,
+      redirect_uris: client.redirectUris,
+      grant_types: client.grantTypes,
+      token_endpoint_auth_method: client.tokenEndpointAuthMethod,
+      client_metadata_uri: `${this.baseUrl}/oauth/client-metadata/${encodeURIComponent(client.clientId)}`,
+      onboarding: 'cimd',
+      ...(softwareStatement ? { software_statement_verified: true } : {}),
+    };
+    if (client.clientName !== undefined) response.client_name = client.clientName;
+    return { status: existing ? 200 : 201, json: response, headers: { 'cache-control': 'no-store' } };
+  }
+
+  /** Read back the stored CIMD metadata document for one client. */
+  clientMetadataDocument(clientId: string): OAuthRouteResponse {
+    const client = this.clients.get(clientId);
+    if (!client || client.origin !== 'cimd') {
+      return errorJson(404, 'not_found', 'No client metadata document for this client id.');
+    }
+    const response: Record<string, unknown> = {
+      client_id: client.clientId,
+      redirect_uris: client.redirectUris,
+      grant_types: client.grantTypes,
+      token_endpoint_auth_method: client.tokenEndpointAuthMethod,
+    };
+    if (client.clientName !== undefined) response.client_name = client.clientName;
+    return { status: 200, json: response, headers: { 'cache-control': 'no-store' } };
   }
 
   // ------------------------------------------------------- RFC 7591 / 7592
@@ -309,6 +609,7 @@ export class OAuthAuthorizationServer {
     }
     this.clients.set(client.clientId, client);
     this.logger.info({ event: 'oauth_as', clientId: client.clientId, authMethod }, 'OAuth client registered');
+    this.schedulePersist();
 
     const response: Record<string, unknown> = {
       client_id: client.clientId,
@@ -347,13 +648,22 @@ export class OAuthAuthorizationServer {
     }
     if (method === 'DELETE') {
       this.clients.delete(clientId);
+      const revokedAliases = new Set<string>();
       for (const [token, record] of this.refreshTokens) {
-        if (record.clientId === clientId) record.revoked = true;
+        if (record.clientId === clientId) {
+          record.revoked = true;
+          revokedAliases.add(record.accountAlias);
+        }
       }
       for (const [token, record] of this.accessTokens) {
-        if (record.clientId === clientId) this.accessTokens.delete(token);
+        if (record.clientId === clientId) {
+          this.accessTokens.delete(token);
+          revokedAliases.add(record.accountAlias);
+        }
       }
       this.logger.info({ event: 'oauth_as', clientId }, 'OAuth client deleted');
+      this.schedulePersist();
+      for (const alias of revokedAliases) this.onTokensRevoked?.(alias);
       return { status: 204, headers: { 'cache-control': 'no-store' } };
     }
     // PUT — full replacement of the editable metadata (RFC 7592).
@@ -383,6 +693,7 @@ export class OAuthAuthorizationServer {
     }
     client.redirectUris = redirectUris;
     client.clientName = clientName;
+    this.schedulePersist();
     const response: Record<string, unknown> = {
       client_id: client.clientId,
       client_id_expires_at: 0,
@@ -492,6 +803,7 @@ export class OAuthAuthorizationServer {
       used: false,
     });
     this.logger.info({ event: 'oauth_as', clientId: record.clientId, accountAlias: record.accountAlias }, 'Authorization code issued');
+    this.schedulePersist();
     return this.redirectToClient(record.redirectUri, record.originalState, { code });
   }
 
@@ -583,6 +895,7 @@ export class OAuthAuthorizationServer {
       revoked: false,
     });
     this.logger.info({ event: 'oauth_as', clientId: record.clientId, accountAlias: record.accountAlias }, 'Access token issued');
+    this.schedulePersist();
     return {
       status: 200,
       json: {
@@ -617,6 +930,7 @@ export class OAuthAuthorizationServer {
       expiresAt: this.clock() + this.accessTokenTtlSeconds * 1000,
     });
     this.logger.info({ event: 'oauth_as', clientId: record.clientId, accountAlias: record.accountAlias }, 'Access token refreshed');
+    this.schedulePersist();
     return {
       status: 200,
       json: {
@@ -642,9 +956,21 @@ export class OAuthAuthorizationServer {
     const token = form.token;
     if (token) {
       const access = timingSafeLookup(this.accessTokens, token);
-      if (access && access.entry.clientId === credentials.clientId) this.accessTokens.delete(access.token);
       const refresh = timingSafeLookup(this.refreshTokens, token);
-      if (refresh && refresh.entry.clientId === credentials.clientId) refresh.entry.revoked = true;
+      const revokedAliases = new Set<string>();
+      if (access && access.entry.clientId === credentials.clientId) {
+        this.accessTokens.delete(access.token);
+        revokedAliases.add(access.entry.accountAlias);
+      }
+      if (refresh && refresh.entry.clientId === credentials.clientId) {
+        refresh.entry.revoked = true;
+        revokedAliases.add(refresh.entry.accountAlias);
+      }
+      if (revokedAliases.size > 0) {
+        this.schedulePersist();
+        // Workspace 2027 hooks: revoked sessions must not keep cached Google data.
+        for (const alias of revokedAliases) this.onTokensRevoked?.(alias);
+      }
     }
     return { status: 200, json: {}, headers: { 'cache-control': 'no-store' } };
   }
@@ -682,6 +1008,7 @@ export class OAuthAuthorizationServer {
     for (const record of this.refreshTokens.values()) {
       if (record.clientId === clientId && record.accountAlias === accountAlias) record.revoked = true;
     }
+    this.schedulePersist();
   }
 
   private redirectToClient(redirectUri: string, state: string | null, params: Record<string, string>): OAuthRouteResponse {

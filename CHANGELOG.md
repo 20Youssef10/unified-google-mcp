@@ -2,6 +2,47 @@
 
 All notable changes to this project are documented in this file. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.6.0] — 2026-12-20
+
+The **review-response release**: scoped meta-parameter schemas, accurate `idempotentHint`, per-(account, service) cache invalidation, progressive tool discovery, MCP Tasks for long-running operations, `outputSchema` declarations, OAuth authorization-server state persistence, CIMD onboarding, and the Workspace 2027 purge hooks. The curated tool surface grows from 357 to **363 tools across 67 modules** (230 exposed in the default READ_ONLY posture, **389 total registered including the 26 approval-gated Discovery tools**).
+
+### Fixed — P0 audit fixes
+- **Scoped meta-parameter schemas:** `_confirm` now only exists on mutating tools (reads never need it) and `_stream` only on the two streaming tools (`google_gemini_generate_stream`, `google_vertex_generate_content_stream`); `_account` stays global with a one-line description. Read-only tools no longer carry confirmation/streaming description tokens on every `tools/list` turn.
+- **Calendar resource template bug:** `calendar://calendars/{calendarId}/events/{eventId}` is now a registered template (any calendar addressable as a resource); the old `calendar://events/{eventId}` shorthand is fixed to always resolve to the primary calendar instead of reading a `calendarId` the URI never carried.
+- **Scoped cache invalidation:** a successful mutating call now clears only the cached reads of the **same service for the same account** (`ResponseCache.invalidateService`) instead of nuking every cached response for every user and service.
+- **`idempotentHint` accuracy:** reads and genuinely idempotent writes (`update_*`, `set_*`, `put`, `move`, `rename`, `archive`, `trash`, `delete`, `cancel`, `rsvp`, ...) are hinted idempotent; `create`/`insert`/`add`/`send`/`upload`/`generate`/`submit`/`start` are not.
+- **Streaming after elicitation:** the confirmation-retry execution re-attaches `notifyStreamChunk`, so `_stream: true` tools keep delivering chunks when the call follows an approved confirmation form.
+- **Changelog honesty:** the v0.4.0 "server now requests LLM sampling" claim is corrected — sampling was never wired up; only elicitation is.
+
+### Added — Progressive tool discovery (context-window scaling)
+- **`google_meta_search_tools`:** keyword search across tool names, services, titles and descriptions returning compact descriptors (no schemas).
+- **`google_meta_get_tool_schema`:** the exact JSON Schema input contract of one tool, on demand.
+- **`google_meta_invoke_tool`:** executes any registered tool by name through the exact same policy-gated pipeline (the target tool's risk level, scopes, confirmation gates and audit apply; READ_ONLY postures only reach `[read]` targets; confirmation flows through `ctx.confirmed`).
+- **`MCP_DEFERRED_TOOLS=true`** exposes only the meta discovery surface over MCP — `tools/list` drops from hundreds of schemas to a handful while the full 363-tool surface stays reachable through the invoke facade.
+
+### Added — MCP Tasks (2026-07-28) for long-running operations
+- Vertex batch prediction and supervised tuning job creation tools now return a durable **`task` handle** in their result; **`google_task_get`** polls the underlying Google operation through the standard read-tool pipeline (folding the observed state — and failures — into the task record), **`google_task_list`** lists handles with status filters, and **`google_task_cancel`** maps to the service's cancel tool before marking the handle cancelled.
+
+### Added — MCP `2026-07-28` parity
+- **`outputSchema`** is declared on every tool (the normalised result/error envelope: `ok/service/tool/data`, `pagination`, `task`, `cache`), so clients can validate structured responses up front.
+- **Cache metadata:** cache hits return `cache: {hit, ttlMs, scope}` in the structured result (`ttlMs` is the effective TTL after the 30-day clamp).
+- **Non-deprecated stream channel:** `_stream` chunks are emitted on **both** the legacy `notifications/message` channel (compatibility) and a structured vendor notification **`google/tool_chunk`**.
+- **W3C Trace Context (SEP-414):** `traceparent`/`tracestate`/`baggage` HTTP headers are captured per request and correlated into every tool audit log entry.
+- **CIMD (Client ID Metadata Documents):** `POST /oauth/client-metadata` onboards clients from a self-asserted metadata document (caller-chosen `client_id`, PKCE public clients), optionally carrying an **RS256/ES256-signed software statement** verified against the supplied `jwks`; RFC 8414 metadata advertises `client_metadata_endpoint`, and RFC 7591 dynamic registration remains available as the deprecated legacy path. DCR-registered client ids cannot be hijacked through CIMD, and statement-bound clients only accept signed updates.
+
+### Added — OAuth AS state persistence & Workspace 2027 compliance
+- **`MCP_HTTP_OAUTH_STATE_PATH`** persists authorization-server state (registered clients, pending codes, issued tokens) through a pluggable `OAuthStateStore`; the bundled `FileOAuthStateStore` is AES-256-GCM encrypted under `GOOGLE_MCP_MASTER_KEY` with 0600 perms and atomic writes — OAuth sessions now survive restarts and can be shared across replicas. Implement Redis/Firestore/Secret-Manager backends against the same interface.
+- **Workspace 2027 external-agent hooks:** no cached entry can outlive 30 days (`WORKSPACE_DATA_MAX_AGE_MS` clamp); `purgeWorkspace`/`purgeAccount` run on token revocation, client deletion and HTTP shutdown (disconnect).
+
+### Changed
+- **Proxy catalogue completeness:** `PROXYABLE_CLOUD_ENDPOINTS` now wires the Agent Registry, AlloyDB, API Keys and Cloud Billing endpoints that were listed but unreachable through `google_proxy_list_servers`/`call_tool`.
+- Server version bumped to 0.6.0; server instructions updated for search-first discovery, task handles and the dual stream channel.
+- Response cache entries are scoped (`accountId` + `service`) with `purgeAccount`/`purgeWorkspace` support exposed for transports and the OAuth AS.
+
+### Project & Docs
+- 23 new tests (169 total): schema scoping, idempotent hints, outputSchema, calendar templates (scoped + primary), scoped invalidation/purges/30-day clamp, search/schema/invoke facade incl. confirmation pass-through and deferred mode, the full LRO task lifecycle (create → poll → complete → cancel, poll failures, non-LRO ignore), cache-hit metadata, dual-channel stream notifications, OAuth AS persistence round-trip (incl. wrong-master-key refusal), CIMD onboarding (unsigned, RS256 + ES256 signed statements, tampered signatures, DCR-hijack rejection) and revocation purge hooks.
+- Smoke scripts assert the v0.6.0 surfaces: meta search/schema over STDIO, the `calendar://calendars/...` template, and the new tool set; README, roadmap and this changelog updated (363 curated / 230 read-only / 389 incl. discovery).
+
 ## [0.5.0] — 2026-12-20
 
 The **M11** release — streaming tool results, the full OAuth 2.1 authorization-server flow on the HTTP transport, and the remaining deferred API surface. The curated tool surface grows from 335 to **357 tools across 66 modules** (225 exposed in the default READ_ONLY posture, **383 total including the 26 approval-gated Discovery tools**).
@@ -48,7 +89,7 @@ The MCP-protocol and API-completeness release. The curated tool surface grows fr
 - **Completions:** prompt argument autocompletion (`completable()`) for account aliases backed by the encrypted token store, plus resource-template variable completion for Gmail thread ids and Drive file ids.
 - **Logging & progress:** MCP logging stream notifications from tool execution (debug on success, warning on failure, respecting the client's `logging/setLevel`), and `notifications/progress` wired end-to-end — the engine emits validation/auth/execution checkpoints whenever the client supplies a `progressToken`.
 - **Subscriptions & listChanged:** `resources/subscribe`/`resources/unsubscribe` request handlers track per-session subscriptions; successful mutating tools now emit `notifications/resources/updated` for affected subscribed URIs. Dynamic Discovery tool registration publishes `tools/list_changed` through the modern `subscriptions/listen` change-event bus.
-- **Sampling & elicitation:** the server now requests LLM sampling and elicitation when clients support it. Destructive/`external_send` confirmation attempts an **interactive elicitation form** (approve/decline with the tool's redacted arguments) before falling back to the `_confirm: true` flag protocol.
+- **Elicitation:** the server requests elicitation when clients support it. Destructive/`external_send` confirmation attempts an **interactive elicitation form** (approve/decline with the tool's redacted arguments) before falling back to the `_confirm: true` flag protocol. *(Sampling was never wired up despite an earlier draft of this entry claiming it — corrected in 0.6.0.)*
 - **HTTP OAuth 2.1 resource metadata:** `/.well-known/oauth-protected-resource` (RFC 9728) endpoint; `401` responses carry `WWW-Authenticate` with the metadata URL so OAuth-capable MCP clients can discover the resource.
 - **Multi-user HTTP auth:** `MCP_HTTP_BEARER_TOKENS` maps per-user tokens to stored Google account aliases; each request is bound to that alias (tools/resources/prompts all resolve the request-scoped account without `_account`).
 

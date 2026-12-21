@@ -269,13 +269,26 @@ export function registerMcpResources(server: McpServer, deps: ResourceDeps): Res
   );
 
   // --- Calendar events -----------------------------------------------------------
+  // Two shapes are addressable: the calendar-scoped URI (any calendar) and the
+  // shorthand primary-calendar URI. The old template only exposed the shorthand
+  // while reading v.calendarId — which the URI never carried — so non-primary
+  // calendars were unreachable; the calendar-scoped template fixes that.
   server.registerResource(
     'calendar-event',
-    new ResourceTemplate('calendar://events/{eventId}', { list: undefined }),
-    { title: 'Calendar Event', description: 'Google Calendar event (primary calendar, JSON).' },
+    new ResourceTemplate('calendar://calendars/{calendarId}/events/{eventId}', { list: undefined }),
+    { title: 'Calendar Event', description: 'Google Calendar event on a specific calendar (JSON).' },
     readThrough({
       toolName: 'google_calendar_get_event',
       toArgs: (v) => ({ calendarId: v.calendarId ?? 'primary', eventId: v.eventId ?? '' }),
+    }),
+  );
+  server.registerResource(
+    'calendar-primary-event',
+    new ResourceTemplate('calendar://events/{eventId}', { list: undefined }),
+    { title: 'Calendar Event (primary)', description: 'Google Calendar event on the primary calendar (JSON).' },
+    readThrough({
+      toolName: 'google_calendar_get_event',
+      toArgs: (v) => ({ calendarId: 'primary', eventId: v.eventId ?? '' }),
     }),
   );
 

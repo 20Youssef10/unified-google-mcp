@@ -1,0 +1,253 @@
+import { randomBytes } from 'node:crypto';
+import { z } from 'zod';
+/** Creation tools whose results are genuine long-running Google operations. */
+const LRO_TOOLS = {
+    google_vertex_create_batch_prediction_job: {
+        resultKey: 'job',
+        pollTool: 'google_vertex_get_batch_prediction_job',
+        cancelTool: 'google_vertex_cancel_batch_prediction_job',
+        pollArgs: (operation) => ({ name: operation }),
+    },
+    google_vertex_create_tuning_job: {
+        resultKey: 'tuningJob',
+        pollTool: 'google_vertex_get_tuning_job',
+        cancelTool: 'google_vertex_cancel_tuning_job',
+        pollArgs: (operation) => ({ name: operation }),
+    },
+};
+const TASK_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+/** Terminal states across the Vertex/Document AI LRO state machines. */
+function isTerminalState(data) {
+    if (data && typeof data === 'object') {
+        const record = data;
+        if (record.done === true) {
+            const err = typeof record.error === 'object' && record.error !== null
+                ? JSON.stringify(record.error)
+                : typeof record.error === 'string'
+                    ? record.error
+                    : undefined;
+            return { done: true, failed: Boolean(err), error: err };
+        }
+        const state = typeof record.state === 'string' ? record.state : '';
+        if (state.endsWith('SUCCEEDED'))
+            return { done: true, failed: false };
+        if (state.endsWith('FAILED') || state.endsWith('ERROR')) {
+            const err = typeof record.error === 'string' ? record.error : undefined;
+            return { done: true, failed: true, error: err ?? `Operation ended in ${state}` };
+        }
+        if (state.endsWith('CANCELLED'))
+            return { done: true, failed: true, error: 'Operation was cancelled' };
+    }
+    return { done: false };
+}
+export class McpTaskManager {
+    tasks = new Map();
+    logger;
+    seq = 0;
+    constructor(logger) {
+        this.logger = logger;
+    }
+    /**
+     * Called after a successful tool execution; creates a durable task handle
+     * when the tool is a tracked LRO creation tool. Returns the handle summary
+     * to embed in the tool result (or undefined).
+     */
+    onCreateResult(tool, accountId, data) {
+        const config = LRO_TOOLS[tool.name];
+        if (!config || !data || typeof data !== 'object')
+            return undefined;
+        const operation = data[config.resultKey];
+        if (typeof operation !== 'string' || operation.length === 0)
+            return undefined;
+        const id = `task-${Date.now().toString(36)}-${(this.seq += 1)}-${randomBytes(3).toString('hex')}`;
+        const now = Date.now();
+        const record = {
+            taskId: id,
+            status: 'running',
+            operation,
+            pollTool: config.pollTool,
+            cancelTool: config.cancelTool,
+            createdAt: new Date(now).toISOString(),
+            updatedAt: now,
+            accountId,
+            tool: tool.name,
+            submitted: data,
+            pollArgs: config.pollArgs(operation),
+        };
+        this.tasks.set(id, record);
+        this.pruneExpired();
+        this.logger?.info({ event: 'mcp_task', taskId: id, tool: tool.name, operation }, 'LRO task tracked');
+        return this.toSummary(record);
+    }
+    list() {
+        this.pruneExpired();
+        const tasks = [...this.tasks.values()].sort((a, b) => b.updatedAt - a.updatedAt);
+        return { count: tasks.length, tasks };
+    }
+    get(taskId) {
+        return this.tasks.get(taskId);
+    }
+    /**
+     * Poll a task: when the task is still running and has a poll tool, execute
+     * that tool through the standard engine pipeline and fold the observation
+     * into the task's status.
+     */
+    async poll(taskId, engine) {
+        const record = this.tasks.get(taskId);
+        if (!record)
+            return undefined;
+        if (record.status !== 'running' || !record.pollTool || !record.pollArgs) {
+            return { ...record };
+        }
+        try {
+            const observed = await engine.execute({
+                toolName: record.pollTool,
+                rawArgs: { ...record.pollArgs },
+                accountId: record.accountId,
+            });
+            const verdict = isTerminalState(observed.data);
+            record.updatedAt = Date.now();
+            record.result = observed.data; // kept as the latest (and final) observation
+            if (verdict.done) {
+                record.status = verdict.failed ? 'failed' : 'completed';
+                record.error = verdict.error;
+            }
+            return { ...record };
+        }
+        catch (err) {
+            // Polling failures surface as part of the task snapshot, not tool errors:
+            // the task stays running and can be retried.
+            record.updatedAt = Date.now();
+            record.error = err instanceof Error ? err.message : String(err);
+            return { ...record };
+        }
+    }
+    /** Cancel a task via the service's cancel tool when wired; always marks the local handle. */
+    async cancel(taskId, engine) {
+        const record = this.tasks.get(taskId);
+        if (!record)
+            return undefined;
+        let upstream;
+        let error;
+        if (record.status === 'running' && record.cancelTool && record.operation) {
+            try {
+                upstream = await engine.execute({
+                    toolName: record.cancelTool,
+                    rawArgs: { name: record.operation },
+                    accountId: record.accountId,
+                });
+            }
+            catch (err) {
+                error = err instanceof Error ? err.message : String(err);
+            }
+        }
+        record.status = 'cancelled';
+        record.updatedAt = Date.now();
+        record.error = error;
+        this.logger?.info({ event: 'mcp_task', taskId, cancelled: true }, 'LRO task cancelled');
+        return { ...record, result: upstream ? upstream.data ?? upstream : undefined };
+    }
+    /** Hook for transports: purge on disconnect. */
+    clear() {
+        this.tasks.clear();
+    }
+    toSummary(record) {
+        return {
+            taskId: record.taskId,
+            status: record.status,
+            operation: record.operation,
+            pollTool: record.pollTool,
+            cancelTool: record.cancelTool,
+            createdAt: record.createdAt,
+        };
+    }
+    pruneExpired() {
+        const now = Date.now();
+        for (const [id, record] of this.tasks) {
+            if (now - record.updatedAt > TASK_MAX_AGE_MS)
+                this.tasks.delete(id);
+        }
+    }
+}
+export function createTasksModule(deps) {
+    const { tasks, getEngine } = deps;
+    const taskRecordView = (record) => ({
+        taskId: record.taskId,
+        status: record.status,
+        tool: record.tool,
+        operation: record.operation,
+        accountId: record.accountId,
+        createdAt: record.createdAt,
+        updatedAt: new Date(record.updatedAt).toISOString(),
+        ...(record.error !== undefined ? { error: record.error } : {}),
+    });
+    return {
+        id: 'meta:tasks',
+        category: 'meta',
+        displayName: 'MCP Tasks (long-running operations)',
+        mode: 'direct_rest',
+        requiredScopes: [],
+        tools: [
+            {
+                name: 'google_task_list',
+                service: 'meta',
+                title: 'List MCP Tasks',
+                description: 'List tracked long-running operation task handles (Vertex batch prediction / tuning jobs) with their current status.',
+                inputSchema: z.object({
+                    status: z.enum(['running', 'completed', 'failed', 'cancelled']).optional().describe('Only tasks in this status.'),
+                }),
+                requiredScopes: [],
+                riskLevel: 'read',
+                tier: 'core',
+                async handler(input) {
+                    const { count, tasks: all } = tasks.list();
+                    const filtered = input.status ? all.filter((t) => t.status === input.status) : all;
+                    return { count: filtered.length, tasks: filtered.map(taskRecordView) };
+                },
+            },
+            {
+                name: 'google_task_get',
+                service: 'meta',
+                title: 'Get / Poll an MCP Task',
+                description: 'Fetch one task by id; if it is still running, polls the underlying Google operation (through the read-tool pipeline) and folds the observed state into the task record before returning it.',
+                inputSchema: z.object({
+                    taskId: z.string().min(1).describe('Task id from the tool result\'s task handle, e.g. task-...'),
+                }),
+                requiredScopes: [],
+                riskLevel: 'read',
+                tier: 'core',
+                async handler(input) {
+                    const record = await tasks.poll(input.taskId, getEngine());
+                    if (!record) {
+                        return { error: 'NOT_FOUND', message: `Unknown task id: ${input.taskId}` };
+                    }
+                    return { ...taskRecordView(record), ...(record.result !== undefined ? { lastObservation: record.result } : {}) };
+                },
+            },
+            {
+                name: 'google_task_cancel',
+                service: 'meta',
+                title: 'Cancel an MCP Task',
+                description: 'Cancel a running task: calls the service\'s cancel tool (e.g. Vertex job cancel) when wired, then marks the local task handle cancelled. Completed tasks cannot be cancelled.',
+                inputSchema: z.object({
+                    taskId: z.string().min(1),
+                }),
+                requiredScopes: [],
+                riskLevel: 'write',
+                tier: 'core',
+                async handler(input) {
+                    const existing = tasks.get(input.taskId);
+                    if (!existing) {
+                        return { error: 'NOT_FOUND', message: `Unknown task id: ${input.taskId}` };
+                    }
+                    if (existing.status !== 'running') {
+                        return { cancelled: false, reason: `Task already ${existing.status}` };
+                    }
+                    const record = await tasks.cancel(input.taskId, getEngine());
+                    return { cancelled: true, ...(record ? taskRecordView(record) : {}) };
+                },
+            },
+        ],
+    };
+}
+//# sourceMappingURL=tasks.js.map
