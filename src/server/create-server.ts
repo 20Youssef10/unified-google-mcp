@@ -12,8 +12,34 @@ import { gmailModule } from '../integrations/workspace/gmail.js';
 import { driveModule } from '../integrations/workspace/drive.js';
 import { calendarModule, docsModule, sheetsModule } from '../integrations/workspace/docs-sheets-calendar.js';
 import { chatModule, formsModule, peopleModule, slidesModule, tasksModule } from '../integrations/workspace/extended.js';
+import { keepModule } from '../integrations/workspace/keep.js';
+import { meetModule } from '../integrations/workspace/meet.js';
+import { appsScriptModule } from '../integrations/workspace/script.js';
+import { groupsModule } from '../integrations/workspace/groups.js';
 import { bigqueryModule, cloudLoggingModule, cloudStorageModule } from '../integrations/cloud/gcp.js';
 import { cloudPlatformModule } from '../integrations/cloud/gcp-extended.js';
+import {
+  artifactRegistryModule,
+  bigtableModule,
+  cloudBuildModule,
+  cloudDnsModule,
+  cloudFunctionsModule,
+  cloudKmsModule,
+  cloudSchedulerModule,
+  cloudTasksModule,
+  gkeModule,
+  spannerModule,
+  vertexAiModule,
+} from '../integrations/cloud/gcp-suite.js';
+import { firebaseManagementModule } from '../integrations/firebase/management.js';
+import { firebaseFirestoreModule } from '../integrations/firebase/firestore.js';
+import { firebaseRealtimeDbModule } from '../integrations/firebase/rtdb.js';
+import { firebaseAuthAdminModule } from '../integrations/firebase/auth.js';
+import { firebaseRemoteConfigModule } from '../integrations/firebase/remoteconfig.js';
+import { firebaseMessagingModule } from '../integrations/firebase/messaging.js';
+import { firebaseHostingModule } from '../integrations/firebase/hosting.js';
+import { firebaseRulesModule } from '../integrations/firebase/rules.js';
+import { firebaseAppDistributionModule } from '../integrations/firebase/appdistribution.js';
 import { createMapsModule } from '../integrations/maps/maps.js';
 import { youtubeModule } from '../integrations/media/youtube.js';
 import { createGeminiModule } from '../integrations/ai/gemini.js';
@@ -23,6 +49,7 @@ import { createDiscoveryMetaModule, loadApprovedManifest } from '../discovery/di
 import { buildApprovedDiscoveryTool } from '../discovery/rest-adapter.js';
 import { createMetaModule } from './meta-module.js';
 import { createWorkflowModule } from '../workflows/workspace-report.js';
+import { createCloudInventoryWorkflowModule } from '../workflows/cloud-inventory.js';
 
 export interface SharedPlatform {
   registry: ToolRegistry;
@@ -118,16 +145,41 @@ export function createSharedPlatform(options: CreatePlatformOptions): SharedPlat
   registry.registerModule(chatModule);
   registry.registerModule(peopleModule);
   registry.registerModule(formsModule);
+  registry.registerModule(keepModule);
+  registry.registerModule(meetModule);
+  registry.registerModule(appsScriptModule);
+  registry.registerModule(groupsModule);
   registry.registerModule(cloudStorageModule);
   registry.registerModule(bigqueryModule);
   registry.registerModule(cloudLoggingModule);
   registry.registerModule(cloudPlatformModule);
+  registry.registerModule(cloudFunctionsModule);
+  registry.registerModule(cloudSchedulerModule);
+  registry.registerModule(cloudTasksModule);
+  registry.registerModule(cloudKmsModule);
+  registry.registerModule(gkeModule);
+  registry.registerModule(artifactRegistryModule);
+  registry.registerModule(cloudBuildModule);
+  registry.registerModule(cloudDnsModule);
+  registry.registerModule(spannerModule);
+  registry.registerModule(bigtableModule);
+  registry.registerModule(vertexAiModule);
+  registry.registerModule(firebaseManagementModule);
+  registry.registerModule(firebaseFirestoreModule);
+  registry.registerModule(firebaseRealtimeDbModule);
+  registry.registerModule(firebaseAuthAdminModule);
+  registry.registerModule(firebaseRemoteConfigModule);
+  registry.registerModule(firebaseMessagingModule);
+  registry.registerModule(firebaseHostingModule);
+  registry.registerModule(firebaseRulesModule);
+  registry.registerModule(firebaseAppDistributionModule);
   registry.registerModule(createMapsModule(options.fetchFn));
   registry.registerModule(youtubeModule);
   registry.registerModule(createGeminiModule(options.fetchFn, config.GOOGLE_GEMINI_API_KEY));
   registry.registerModule(createServicesModule({ fetchFn: options.fetchFn, cseKey: config.GOOGLE_CSE_KEY }));
   registry.registerModule(developerKnowledgeModule);
   registry.registerModule(createWorkflowModule(() => engineRef));
+  registry.registerModule(createCloudInventoryWorkflowModule(() => engineRef));
 
   return { registry, engine: engineRef, oauthManager, adcManager };
 }
@@ -136,7 +188,7 @@ export function buildMcpServer(shared: SharedPlatform): McpServer {
   const server = new McpServer(
     {
       name: 'unified-google-ecosystem-mcp',
-      version: '0.2.0',
+      version: '0.3.0',
     },
     {
       capabilities: { tools: {} },

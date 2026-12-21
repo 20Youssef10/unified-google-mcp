@@ -1,0 +1,27 @@
+import { serveStdio } from '@modelcontextprotocol/server/stdio';
+import { buildMcpServer, createSharedPlatform, registerApprovedDiscoveryTools } from '../server/create-server.js';
+export async function startStdioServer(config, logger) {
+    const shared = createSharedPlatform({ config, logger });
+    const discoveryCount = await registerApprovedDiscoveryTools(shared, config);
+    logger.info({ transport: 'stdio', tools: shared.registry.listTools().length, discoveryTools: discoveryCount, readOnly: config.READ_ONLY }, 'Starting Unified Google Ecosystem MCP Server (STDIO)');
+    const handle = serveStdio(() => buildMcpServer(shared), {
+        onerror: (err) => logger.error({ err }, 'STDIO transport error'),
+    });
+    const shutdown = () => {
+        logger.info('Shutting down STDIO server');
+        const forceTimer = setTimeout(() => {
+            logger.flush();
+            process.exit(1);
+        }, 5_000);
+        forceTimer.unref();
+        void handle.close().finally(() => {
+            clearTimeout(forceTimer);
+            logger.flush();
+            process.exit(0);
+        });
+    };
+    process.once('SIGTERM', shutdown);
+    process.once('SIGINT', shutdown);
+    return handle;
+}
+//# sourceMappingURL=stdio.js.map

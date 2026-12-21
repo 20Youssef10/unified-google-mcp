@@ -39,8 +39,9 @@ flowchart TB
     end
 
     subgraph Google["Google Ecosystem"]
-        GWS["Workspace APIs & MCP"]
-        GCP["Google Cloud APIs & MCP"]
+        GWS["Workspace APIs & MCP\n(Gmail · Drive · Docs · Sheets · Calendar ·\nSlides · Tasks · Chat · People · Forms ·\nKeep · Meet · Apps Script · Groups)"]
+        GCP["Google Cloud APIs & MCP\n(Storage · BigQuery · Logging · Run · Compute · IAM ·\nSecret Manager · Firestore · Monitoring · SQL · Billing ·\nFunctions · Scheduler · Tasks · KMS · GKE · Artifact Registry ·\nCloud Build · DNS · Spanner · Bigtable · Vertex AI)"]
+        FBS["Firebase APIs\n(Management · Firestore · Realtime DB ·\nAuth · Remote Config · FCM · Hosting ·\nRules · App Distribution)"]
         Maps["Maps Platform & MCP"]
         YT["YouTube Data & Dev APIs"]
         Disc["Discovery Service v1"]
@@ -56,7 +57,7 @@ flowchart TB
     OAuth --> Tokens
     Creds --> Tokens
     Exec --> Official --> GWS & GCP & Maps
-    Exec --> Direct --> GWS & YT & Maps
+    Exec --> Direct --> GWS & YT & Maps & FBS
     Exec --> Discovery --> Disc
     Workflow --> Exec
 ```
@@ -79,11 +80,11 @@ flowchart TB
 
 5. **Hybrid Integration Layer (`src/integrations/`)**
    - **Official MCP Connectors:** Lightweight client wrappers using `@modelcontextprotocol/client` v2.6.0 to proxy official Google remote MCP servers (Workspace, Cloud, Maps, Developer Knowledge) where beneficial.
-   - **Direct REST Adapters:** Curated TypeScript modules built on `googleapis` v191.0.0 for deterministic, AI-friendly tools, batching, and APIs without official MCP servers.
+   - **Direct REST Adapters:** Curated TypeScript modules built on `googleapis` v191.0.0 for deterministic, AI-friendly tools, batching, and APIs without official MCP servers — now spanning 14 Workspace services, 15 Cloud modules, and 9 Firebase modules (Remote Config is served by a hand-rolled direct REST adapter because `googleapis` ships no client).
    - **Approval-Gated Discovery Engine:** Fetches Discovery API v1 metadata, compiles candidate tool definitions with mapped scopes, and requires explicit allowlist approval before exposure.
 
 6. **Workflow Engine (`src/workflows/`)**
-   - Coordinates multi-service operations (e.g., `google_workspace_prepare_project_report`) with strict per-step permission checks, explicit partial-failure reporting, and idempotency hints.
+   - Coordinates multi-service operations (`google_workspace_prepare_project_report`, `google_workspace_daily_digest`, `google_cloud_project_inventory`) with strict per-step permission checks, explicit partial-failure reporting, and idempotency hints. Every step delegates through the Execution Engine, so policy, scopes, retries and audit logging are never bypassed.
 
 ## 3. Data Flow Diagram (Tool Invocation)
 
@@ -146,3 +147,5 @@ sequenceDiagram
 | **ADR-03** | **Node.js `>=26.15.1` LTS** | Active LTS through Apr 2029 with CVE-2026-143945 patched. |
 | **ADR-04** | **Hybrid MCP + REST + gated Discovery** | Leverages Google's 50+ managed MCP servers whilst keeping unified OAuth, YouTube/custom workflows, and strict security over Discovery APIs. |
 | **ADR-05** | **File-backed AES-256-GCM token store (interface-abstracted)** | Zero infrastructure required for local/self-hosted v1; cleanly swappable for DB/Secret Manager later. |
+| **ADR-06** | **Firebase as a first-class integration family** | Firebase admin surfaces (Management, Firestore, RTDB, Auth admin, Remote Config, FCM, Hosting, Rules, App Distribution) share the same registry/policy/audit pipeline; service accounts via ADC are the recommended credential. Dynamic Links is excluded (service shut down 2025-08-25). |
+| **ADR-07** | **Read-only-first posture for new families** | Meet, Apps Script, Groups, KMS and the Firebase admin surfaces ship read-only inventory tools by default; every write/destructive/external_send addition must justify itself against the confirmation-gate policy. |

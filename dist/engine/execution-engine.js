@@ -1,0 +1,161 @@
+import { randomUUID } from 'node:crypto';
+import { z } from 'zod';
+import { enforceToolPolicy } from '../security/policy.js';
+import { McpPlatformError, normaliseError } from './errors.js';
+function raceWithAbort(promise, signal) {
+    if (signal.aborted) {
+        return Promise.reject(new McpPlatformError('TIMEOUT', 'Request aborted or timed out.', { retryable: true }));
+    }
+    return new Promise((resolve, reject) => {
+        const onAbort = () => {
+            reject(new McpPlatformError('TIMEOUT', 'Upstream request timed out.', { retryable: true }));
+        };
+        signal.addEventListener('abort', onAbort, { once: true });
+        promise.then((value) => {
+            signal.removeEventListener('abort', onAbort);
+            resolve(value);
+        }, (err) => {
+            signal.removeEventListener('abort', onAbort);
+            reject(err);
+        });
+    });
+}
+export class ExecutionEngine {
+    registry;
+    logger;
+    getAuthClient;
+    apiKey;
+    cseCx;
+    defaultAccountId;
+    timeoutMs;
+    maxRetries;
+    baseRetryDelayMs;
+    maxBackoffMs;
+    constructor(options) {
+        this.registry = options.registry;
+        this.logger = options.logger;
+        this.getAuthClient = options.getAuthClient;
+        this.apiKey = options.apiKey;
+        this.cseCx = options.cseCx;
+        this.defaultAccountId = options.defaultAccountId ?? 'default';
+        this.timeoutMs = options.timeoutMs && options.timeoutMs > 0 ? options.timeoutMs : 20_000;
+        this.maxRetries = options.maxRetries !== undefined && options.maxRetries >= 0 ? options.maxRetries : 2;
+        this.baseRetryDelayMs = options.baseRetryDelayMs && options.baseRetryDelayMs > 0 ? options.baseRetryDelayMs : 150;
+        this.maxBackoffMs = options.maxBackoffMs && options.maxBackoffMs > 0 ? options.maxBackoffMs : 10_000;
+    }
+    async execute(req) {
+        const requestId = req.requestId ?? randomUUID();
+        const accountId = req.accountId ?? this.defaultAccountId;
+        const startedAt = Date.now();
+        const tool = this.registry.getTool(req.toolName);
+        const childLogger = this.logger.child({
+            requestId,
+            toolName: req.toolName,
+            service: tool?.service ?? 'unknown',
+            accountId,
+        });
+        if (!tool) {
+            childLogger.warn({ event: 'tool_audit', status: 'error', code: 'NOT_FOUND' }, 'Unknown or disabled tool');
+            throw new McpPlatformError('NOT_FOUND', `Unknown or disabled tool: ${req.toolName}`);
+        }
+        const safeRawArgs = req.rawArgs && typeof req.rawArgs === 'object' ? req.rawArgs : {};
+        const explicitConfirm = req.confirmed === true || safeRawArgs._confirm === true;
+        const cleanArgs = { ...safeRawArgs };
+        delete cleanArgs._confirm;
+        delete cleanArgs._account;
+        try {
+            const parsedArgs = this.validateArgs(tool, cleanArgs);
+            enforceToolPolicy(tool, parsedArgs && typeof parsedArgs === 'object' ? parsedArgs : cleanArgs, this.registry.getPolicy(), explicitConfirm);
+            const data = await this.runWithRetry(tool, parsedArgs, {
+                accountId,
+                requestId,
+                logger: childLogger,
+                confirmed: explicitConfirm,
+                getAuthClient: (scopes) => this.getAuthClient(accountId, scopes),
+                apiKey: this.apiKey,
+                cseCx: this.cseCx,
+            }, req.abortSignal);
+            const durationMs = Date.now() - startedAt;
+            childLogger.info({ event: 'tool_audit', riskLevel: tool.riskLevel, confirmed: explicitConfirm, durationMs, status: 'ok' }, 'Tool executed');
+            return {
+                ok: true,
+                service: tool.service,
+                tool: tool.name,
+                data,
+                untrustedContent: tool.riskLevel === 'read' && tool.service !== 'meta',
+            };
+        }
+        catch (error) {
+            const normalised = normaliseError(error);
+            const durationMs = Date.now() - startedAt;
+            childLogger.warn({
+                event: 'tool_audit',
+                riskLevel: tool.riskLevel,
+                confirmed: explicitConfirm,
+                durationMs,
+                status: 'error',
+                code: normalised.code,
+            }, 'Tool execution failed');
+            throw normalised;
+        }
+    }
+    validateArgs(tool, args) {
+        const result = tool.inputSchema.safeParse(args);
+        if (!result.success) {
+            throw new McpPlatformError('INVALID_ARGUMENT', `Invalid arguments for "${tool.name}"`, {
+                details: z.prettifyError ? z.prettifyError(result.error) : result.error.issues,
+            });
+        }
+        return result.data;
+    }
+    async runWithRetry(tool, parsedArgs, ctxBase, callerSignal) {
+        let attempt = 0;
+        while (true) {
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+            const onCallerAbort = () => controller.abort();
+            if (callerSignal) {
+                if (callerSignal.aborted) {
+                    clearTimeout(timer);
+                    throw new McpPlatformError('TIMEOUT', 'Execution cancelled by caller.', { retryable: false });
+                }
+                callerSignal.addEventListener('abort', onCallerAbort, { once: true });
+            }
+            try {
+                return await raceWithAbort(tool.handler(parsedArgs, {
+                    ...ctxBase,
+                    abortSignal: controller.signal,
+                }), controller.signal);
+            }
+            catch (error) {
+                const normalised = normaliseError(error);
+                const safeToRetry = !callerSignal?.aborted &&
+                    normalised.retryable &&
+                    (tool.riskLevel === 'read' || normalised.code === 'RATE_LIMITED');
+                if (!safeToRetry || attempt >= this.maxRetries) {
+                    throw normalised;
+                }
+                attempt += 1;
+                const uncapped = this.baseRetryDelayMs * 2 ** (attempt - 1);
+                const capped = Math.min(uncapped, this.maxBackoffMs);
+                const jitter = Math.floor(Math.random() * Math.max(10, Math.floor(capped * 0.2)));
+                await new Promise((resolve) => {
+                    const sleepTimer = setTimeout(resolve, capped + jitter);
+                    if (callerSignal) {
+                        callerSignal.addEventListener('abort', () => {
+                            clearTimeout(sleepTimer);
+                            resolve();
+                        }, { once: true });
+                    }
+                });
+            }
+            finally {
+                clearTimeout(timer);
+                if (callerSignal) {
+                    callerSignal.removeEventListener('abort', onCallerAbort);
+                }
+            }
+        }
+    }
+}
+//# sourceMappingURL=execution-engine.js.map

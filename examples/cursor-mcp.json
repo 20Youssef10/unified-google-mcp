@@ -9,7 +9,7 @@
         "GOOGLE_OAUTH_CLIENT_ID": "<client-id>",
         "GOOGLE_OAUTH_CLIENT_SECRET": "<client-secret>",
         "GOOGLE_API_KEY": "<api-key>",
-        "ENABLED_MODULES": "workspace:gmail,workspace:drive,workspace:calendar,maps:platform,ai:gemini,media:youtube"
+        "ENABLED_MODULES": "workspace:gmail,workspace:drive,workspace:calendar,workspace:keep,workspace:meet,maps:platform,ai:gemini,media:youtube,firebase:management,firebase:firestore"
       }
     }
   }

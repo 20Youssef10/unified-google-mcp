@@ -26,6 +26,17 @@ console.log('HAS_META_HEALTH:', toolNames.includes('google_meta_health'));
 console.log('HAS_GEMINI:', toolNames.includes('google_gemini_generate'));
 console.log('HAS_DIRECTIONS:', toolNames.includes('google_maps_get_directions'));
 console.log('HAS_DISCOVERY_PAGESPEED:', toolNames.includes('google_pagespeed_run_audit'));
+console.log('HAS_KEEP:', toolNames.includes('google_keep_list_notes'));
+console.log('HAS_MEET:', toolNames.includes('google_meet_list_conference_records'));
+console.log('HAS_SCRIPT:', toolNames.includes('google_script_get_project_content'));
+console.log('HAS_GKE:', toolNames.includes('google_cloud_gke_list_clusters'));
+console.log('HAS_VERTEX:', toolNames.includes('google_vertex_generate_content'));
+console.log('HAS_FIREBASE_PROJECTS:', toolNames.includes('google_firebase_list_projects'));
+console.log('HAS_FIRESTORE_QUERY:', toolNames.includes('google_firestore_run_query'));
+console.log('HAS_RTDB_READ:', toolNames.includes('google_firebase_rtdb_get_data'));
+console.log('HAS_REMOTECONFIG:', toolNames.includes('google_firebase_remoteconfig_get_template'));
+console.log('HAS_FCM:', toolNames.includes('google_firebase_send_message'));
+console.log('HAS_CLOUD_INVENTORY:', toolNames.includes('google_cloud_project_inventory'));
 
 const health = await client.callTool({ name: 'google_meta_health', arguments: {} });
 const healthStructured = health.structuredContent;

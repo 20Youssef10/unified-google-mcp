@@ -13,3 +13,6 @@ Thank you for contributing to the Unified Google Ecosystem MCP Server.
 1. Check `docs/implementation-roadmap.md` and `docs/integration-catalog.md` before starting a module.
 2. Add or update documentation alongside code changes.
 3. Run type checking, linting, and tests before opening a pull request.
+
+## Adding integrations
+Follow the v0.3.0 recipe in `docs/development.md`: module file → registration in `create-server.ts` → `DEFAULT_ENABLED_MODULES` → scopes/presets → tests (chain-recording `googleapis` proxy or mocked fetch for direct REST) → catalogue + changelog entries. Read-only inventory tools are the default posture; writes need justification against the confirmation-gate policy. Never integrate retired services (e.g., Firebase Dynamic Links, shut down 2025-08-25) — check service lifecycle before adding an API.

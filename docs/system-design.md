@@ -11,7 +11,7 @@
 │   ├── index.ts                   # Entrypoint selector (stdio / http / cli)
 │   ├── config/                    # Env + JSON config loader & Zod schema
 │   ├── logging/                   # Pino structured logger with redaction rules
-│   ├── server/                    # MCP v2 server assembly, resources, prompts
+│   ├── server/                    # MCP v2 server assembly (create-server, meta module)
 │   ├── transport/                 # stdio runner & node:http Streamable HTTP runner
 │   ├── registry/                  # Unified Tool Registry, tiers, namespaces
 │   ├── engine/                    # Execution Engine, retry, rate limit, error normalisation
@@ -20,15 +20,20 @@
 │   ├── integrations/
 │   │   ├── types.ts               # IntegrationModule & ToolDefinition contracts
 │   │   ├── mcp-proxy/             # Official Google remote MCP client adapter
-│   │   ├── workspace/             # Gmail, Drive, Docs, Sheets, Slides, Calendar, Chat, Tasks, People
-│   │   ├── cloud/                 # Storage, BigQuery, Cloud Run, GCE, Secret Manager (MCP + REST)
+│   │   ├── workspace/             # gmail, drive, docs-sheets-calendar, extended (Slides/Tasks/Chat/People/Forms), keep, meet, script, groups
+│   │   ├── cloud/                 # gcp (Storage/BigQuery/Logging), gcp-extended (Platform), gcp-suite (Functions/Scheduler/Tasks/KMS/GKE/Artifact Registry/Build/DNS/Spanner/Bigtable/Vertex)
+│   │   ├── firebase/              # management, firestore, rtdb, auth, remoteconfig, messaging, hosting, rules, appdistribution
 │   │   ├── maps/                  # Maps, Places, Routes, Geocoding
 │   │   ├── media/                 # YouTube Data API v3
-│   │   └── developer/             # Developer Knowledge MCP, Firebase, Play Developer API
+│   │   ├── ai/                    # Gemini API (Interactions, API key)
+│   │   ├── services/              # Translate, Programmable Search, Books
+│   │   └── developer/             # Developer Knowledge MCP proxy
 │   ├── discovery/                 # Discovery v1 fetcher, parser, schema generator, approval store
-│   ├── workflows/                 # Cross-service workflow definitions & runner
-│   └── cli/                       # Auth, module, discovery-approval, and health commands
+│   ├── workflows/                 # workspace-report + cloud-inventory cross-service workflows
+│   └── cli/                       # Auth, presets, and account commands
 ├── test/                          # Unit, protocol, security, and mocked integration suites
+├── scripts/                       # smoke-stdio, smoke-http, count-modes
+├── examples/                       # Claude Desktop / VS Code / Cursor client configs
 ├── .env.example
 ├── .nvmrc
 ├── Dockerfile

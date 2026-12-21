@@ -21,3 +21,5 @@ docker run --rm -p 127.0.0.1:8080:8080 \
 - Set a strong `MCP_HTTP_BEARER_TOKEN` and explicit `MCP_ALLOWED_ORIGINS`.
 - Mount `.data/` on an encrypted persistent volume or swap `TokenStore` for Secret Manager / PostgreSQL in production.
 - Verify `GET /healthz` reports `26.15.1` (or newer patched LTS) to confirm CVE-2026-143945 remediation.
+- For Firebase admin and the full GCP suite, prefer a dedicated service account with ADC (`GOOGLE_APPLICATION_CREDENTIALS`) over human OAuth tokens; grant it the narrowest per-product IAM roles you actually use.
+- Keep `READ_ONLY=true` unless a workflow genuinely requires writes; destructive tools (`google_keep_delete_note`, `google_firestore_delete_document`, `google_firebase_rtdb_delete_data`, …) remain `_confirm`-gated even then.

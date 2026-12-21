@@ -6,9 +6,10 @@
 ## 1. Confirmed Requirements
 
 ### A. Project Scope
-- **R-SCOPE-01 (Incremental rollout):** Start with a solid foundation and core **Google Workspace** integrations (Gmail, Drive, Docs, Sheets, Calendar), then expand incrementally through Dynamic API Discovery, Google Cloud, Maps Platform, YouTube, Developer APIs, and cross-service workflows.
+- **R-SCOPE-01 (Incremental rollout):** Start with a solid foundation and core **Google Workspace** integrations (Gmail, Drive, Docs, Sheets, Calendar), then expand incrementally through Dynamic API Discovery, Google Cloud, Maps Platform, YouTube, Developer APIs, and cross-service workflows. **As of v0.3.0 the expansion target is met:** full Workspace (14 services incl. Keep, Meet, Apps Script, Google Groups), full Google Cloud Platform (15 modules incl. Functions, Scheduler, Tasks, KMS, GKE, Artifact Registry, Cloud Build, DNS, Spanner, Bigtable, Vertex AI), and full Firebase (9 modules: Management, Firestore, Realtime Database, Auth admin, Remote Config, Cloud Messaging, Hosting, Rules, App Distribution) — 170 curated tools across 47 modules.
 - **R-SCOPE-02 (Unapproved APIs):** APIs discovered via Google API Discovery Service `v1` that are not approved remain **hidden from `tools/list`** and disabled for execution. They may be inspected via a read-only meta-discovery tool (`google_meta_discover_apis`).
 - **R-SCOPE-03 (Ecosystem boundary):** Scope strictly covers the Google ecosystem; upstream MCP adapter interfaces remain clean enough to support future extensions without broadening v1 scope.
+- **R-SCOPE-04 (Excluded by lifecycle):** Firebase Dynamic Links (shut down 2025-08-25) and other retired services must not be integrated; Crashlytics/Test Lab/Extensions surfaces are out of scope (covered by BigQuery tooling or gcloud).
 
 ### B. Architecture & Protocol
 - **R-ARCH-01 (MCP SDK v2):** Build on the official MCP TypeScript SDK **v2** (`@modelcontextprotocol/server` `2.6.0`, `@modelcontextprotocol/client` `2.6.0`, targeting the `2026-07-28` MCP specification with per-era wire compatibility where provided by the SDK).
@@ -21,7 +22,7 @@
 
 ### C. Authentication & Identity
 - **R-AUTH-01 (Account model):** Single-user with **multi-account support** in v1 (e.g., personal + work Google accounts), built on an account-keyed storage interface so multi-user support can be added later without redesign.
-- **R-AUTH-02 (Credential providers):** Pluggable `CredentialProvider` supporting **OAuth 2.0** (user-delegated, local loopback / OOB-safe PKCE flow) first, and **Service Account / Application Default Credentials (ADC)** for Google Cloud modules.
+- **R-AUTH-02 (Credential providers):** Pluggable `CredentialProvider` supporting **OAuth 2.0** (user-delegated, local loopback / OOB-safe PKCE flow) first, and **Service Account / Application Default Credentials (ADC)** for Google Cloud and Firebase admin modules — with scope presets `firebase-read` / `firebase-admin` alongside the Workspace and GCP presets.
 - **R-AUTH-03 (Domain-wide delegation):** Deferred beyond v1 unless Workspace organisation administration is later required.
 - **R-AUTH-04 (Verification posture):** Self-hosted / user-owned GCP project (Internal or External-Testing mode; up to 100 test users for unverified restricted scopes).
 - **R-AUTH-05 (Token storage):** Encrypted local file-backed token store for v1 (AES-256-GCM via Node.js `node:crypto`), behind a swappable `TokenStore` interface ready for SQLite/PostgreSQL/Secret Manager.

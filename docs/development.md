@@ -6,14 +6,25 @@
 - Zero web frameworks: HTTP server uses `node:http` + `@modelcontextprotocol/node`.
 - Validate all external inputs and tool outputs with **Zod v4**.
 - Never write logs to `stdout` when running in `stdio` mode—Pino must target `stderr`.
+- Every tool: a Zod `inputSchema`, explicit `requiredScopes`, an honest `riskLevel` (`read` / `write` / `destructive` / `external_send`), a `tier`, and a handler that resolves credentials via `ctx.getAuthClient` and passes `ctx.abortSignal` into every upstream call.
 
-## Planned Scripts (Added in M1)
+## Scripts
 - `npm run build` — compile TypeScript to `dist/`
 - `npm run typecheck` — `tsc --noEmit`
-- `npm run test` — run Vitest test suite
-- `npm run lint` — lint source and tests
-- `npm run dev:stdio` / `npm run dev:http` — local development runners
+- `npm run test` / `npm run test:watch` — Vitest suite (57 tests: protocol, policy, registry, transports, and per-module handler assertions via a chain-recording `googleapis` proxy plus mocked-fetch direct-REST tests)
+- `npm run auth` — account login/list/revoke/presets CLI
+- `npm start` / `npm run start:stdio` / `npm run start:http` — run the built server
+- `node scripts/smoke-stdio.mjs` / `node scripts/smoke-http.mjs` — end-to-end smoke against `dist/`
+- `node scripts/count-modes.mjs` — tool counts for READ_ONLY=true / false
+
+## Adding a module (the v0.3.0 recipe)
+1. Create `src/integrations/<family>/<service>.ts` exporting an `IntegrationModule` (see `firebase/rules.ts` for a minimal example, `firebase/firestore.ts` for a larger one).
+2. Register it in `src/server/create-server.ts` and add its id to `DEFAULT_ENABLED_MODULES` in `src/config/env.ts` (and `.env.example`).
+3. Declare scopes as constants at the top of the file; add presets in `src/auth/types.ts` when a new service family arrives.
+4. Prefer read-only inventory tools; any `write` / `destructive` / `external_send` tool must justify itself against the confirmation-gate policy.
+5. Add tests to `test/firebase-and-v03-modules.test.ts` (or a sibling file) using the chain-recording `googleapis` proxy pattern, plus registration assertions.
+6. Update `docs/integration-catalog.md`, `CHANGELOG.md`, and the README coverage table.
 
 ## Testing Strategy
-- **Mocked by default:** Unit, schema, security, policy, and Google API integration tests run offline with mocked responses.
+- **Mocked by default:** Unit, schema, security, policy, and Google API integration tests run offline with mocked responses — `googleapis` is replaced by a Proxy that records every client/method/params chain, and direct-REST modules (Remote Config, Realtime Database) are tested with `vi.stubGlobal('fetch', …)`.
 - **Live smoke tests:** Opt-in only using local credentials; never run in public CI.

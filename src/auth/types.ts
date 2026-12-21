@@ -51,6 +51,17 @@ const LOGGING_READ = 'https://www.googleapis.com/auth/logging.read';
 const MONITORING_READ = 'https://www.googleapis.com/auth/monitoring.read';
 const PUBSUB_READ = 'https://www.googleapis.com/auth/pubsub.readonly';
 const CLOUD_PLATFORM_READ = 'https://www.googleapis.com/auth/cloud-platform.read-only';
+const KEEP_READ = 'https://www.googleapis.com/auth/keep.readonly';
+const KEEP_WRITE = 'https://www.googleapis.com/auth/keep';
+const MEET_SPACE_READ = 'https://www.googleapis.com/auth/meetings.space.readonly';
+const SCRIPT_READ = 'https://www.googleapis.com/auth/script.readonly';
+const CLOUD_IDENTITY_GROUPS_READ = 'https://www.googleapis.com/auth/cloud-identity.groups.readonly';
+const FIREBASE = 'https://www.googleapis.com/auth/firebase';
+const FIREBASE_READ = 'https://www.googleapis.com/auth/firebase.readonly';
+const FIREBASE_DATABASE = 'https://www.googleapis.com/auth/firebase.database';
+const FIREBASE_DATABASE_READ = 'https://www.googleapis.com/auth/firebase.database.readonly';
+const FIREBASE_MESSAGING = 'https://www.googleapis.com/auth/firebase.messaging';
+const CLOUD_PLATFORM = 'https://www.googleapis.com/auth/cloud-platform';
 
 export const SCOPE_PRESETS: Record<string, ScopePreset> = {
   'drive-file': {
@@ -67,7 +78,8 @@ export const SCOPE_PRESETS: Record<string, ScopePreset> = {
   },
   'workspace-read': {
     id: 'workspace-read',
-    description: 'Read-only Gmail, Drive, Docs, Sheets, Slides, Calendar, Tasks, Chat, People and Forms access (includes restricted scopes).',
+    description:
+      'Read-only Gmail, Drive, Docs, Sheets, Slides, Calendar, Tasks, Chat, People, Forms, Keep, Meet, Apps Script and Google Groups access (includes restricted scopes).',
     scopes: [
       GMAIL_READ,
       DRIVE_READ,
@@ -81,12 +93,17 @@ export const SCOPE_PRESETS: Record<string, ScopePreset> = {
       CONTACTS_READ,
       FORMS_READ,
       FORMS_RESP_READ,
+      KEEP_READ,
+      MEET_SPACE_READ,
+      SCRIPT_READ,
+      CLOUD_IDENTITY_GROUPS_READ,
     ],
     containsRestrictedScopes: true,
   },
   'workspace-rw': {
     id: 'workspace-rw',
-    description: 'Read/write Gmail, Drive, Docs, Sheets, Slides, Calendar, Tasks, Chat and People access (includes restricted scopes).',
+    description:
+      'Read/write Gmail, Drive, Docs, Sheets, Slides, Calendar, Tasks, Chat, People, Keep, Meet and Apps Script access (includes restricted scopes).',
     scopes: [
       GMAIL_READ,
       GMAIL_COMPOSE,
@@ -99,6 +116,10 @@ export const SCOPE_PRESETS: Record<string, ScopePreset> = {
       TASKS_WRITE,
       CHAT_MESSAGES_CREATE,
       CONTACTS_READ,
+      KEEP_READ,
+      KEEP_WRITE,
+      MEET_SPACE_READ,
+      SCRIPT_READ,
     ],
     containsRestrictedScopes: true,
   },
@@ -116,13 +137,28 @@ export const SCOPE_PRESETS: Record<string, ScopePreset> = {
   },
   'gcp-platform-read': {
     id: 'gcp-platform-read',
-    description: 'Broad read-only Google Cloud platform access (Cloud Run, Compute, IAM, Secret Manager, Firestore).',
+    description: 'Broad read-only Google Cloud platform access (all cloud:* modules incl. Run, Compute, GKE, Functions, Spanner, Bigtable, KMS, Vertex AI and Firestore).',
     scopes: [CLOUD_PLATFORM_READ],
+    containsRestrictedScopes: false,
+  },
+  'firebase-read': {
+    id: 'firebase-read',
+    description:
+      'Read-only Firebase access: project/app inventory, Firestore, Realtime Database, Hosting, Rules, Remote Config templates and Auth project config.',
+    scopes: [FIREBASE_READ, FIREBASE_DATABASE_READ, CLOUD_PLATFORM_READ],
+    containsRestrictedScopes: false,
+  },
+  'firebase-admin': {
+    id: 'firebase-admin',
+    description:
+      'Full Firebase administration incl. Firestore writes, Realtime Database writes, Remote Config publishing, FCM sends and Firebase Management.',
+    scopes: [FIREBASE, FIREBASE_DATABASE, FIREBASE_MESSAGING, CLOUD_PLATFORM],
     containsRestrictedScopes: false,
   },
   'everything-ro': {
     id: 'everything-ro',
-    description: 'All read-only scopes this server supports across Workspace, Cloud and YouTube (includes restricted scopes).',
+    description:
+      'All read-only scopes this server supports across Workspace, Cloud, Firebase and YouTube (includes restricted scopes).',
     scopes: [
       GMAIL_READ,
       DRIVE_READ,
@@ -136,12 +172,18 @@ export const SCOPE_PRESETS: Record<string, ScopePreset> = {
       CONTACTS_READ,
       FORMS_READ,
       FORMS_RESP_READ,
+      KEEP_READ,
+      MEET_SPACE_READ,
+      SCRIPT_READ,
+      CLOUD_IDENTITY_GROUPS_READ,
       YOUTUBE_READ,
       BQ_READ,
       GCS_READ,
       LOGGING_READ,
       MONITORING_READ,
       PUBSUB_READ,
+      FIREBASE_READ,
+      FIREBASE_DATABASE_READ,
     ],
     containsRestrictedScopes: true,
   },

@@ -1,6 +1,6 @@
 # Implementation Roadmap
 
-Milestones are sequential where dependencies exist and carry explicit acceptance criteria and complexity estimates (no speculative calendar dates).
+Milestones are sequential where dependencies exist and carry explicit acceptance criteria and complexity estimates (no speculative calendar dates). Status: **M1–M9 delivered** (v0.3.0).
 
 ## M1 — Project Foundation (`Complexity: Low`)
 - **Objectives:** Initialise Node.js `>=26.15.1`, strict TypeScript `7.1.2`, linting/formatting, Zod config loader, Pino redacted logger, and Vitest `5.1.2`.
@@ -50,7 +50,19 @@ Milestones are sequential where dependencies exist and carry explicit acceptance
 - **Acceptance criteria:** Partial failure returns completed steps plus structured failed-step details; no workflow bypasses per-tool risk/confirmation policies.
 
 ## M8 — Production Readiness (`Complexity: Medium`)
+- **Status:** Delivered in v0.2.0.
 - **Objectives:** Security audit, container hardening, documentation completion, release verification.
 - **Tasks:** Audit dependencies (`npm audit`), verify Docker build on `node:26.15.1-alpine`, run full CI suite, finalise live-test checklist distinguishing mocked vs. live-verified integrations.
 - **Dependencies:** M1–M7.
 - **Completion conditions:** All tests, typecheck, and lint green; container health check passes; final status report accurately categorises implemented vs. mocked vs. planned features.
+
+## M9 — Full Workspace / Cloud / Firebase Expansion (`Complexity: High`) — **v0.3.0, delivered**
+- **Objectives:** Complete the three headline families: every major Google Workspace service, the broader Google Cloud Platform surface, and the full Firebase admin suite.
+- **Delivered:**
+  - Workspace: Keep (v1), Meet (v2, read-only), Apps Script (v1), Google Groups (Cloud Identity v1).
+  - Cloud: Functions (v2), Scheduler (v1), Tasks (v2 queues), KMS (v1, metadata only), GKE (v1), Artifact Registry (v1), Cloud Build (v1), Cloud DNS (v2), Spanner (v1), Bigtable (v2), Vertex AI (v1 incl. Gemini `generateContent` on publisher models).
+  - Firebase: Management (v1beta1), Firestore (v1 queries + document CRUD), Realtime Database (v1beta instances + REST data access), Authentication admin (Identity Toolkit v2, PII-free), Remote Config (direct REST v1, ETag-conditional), Cloud Messaging (FCM v1, confirmation-gated), Hosting (v1beta1), Rules (v1), App Distribution (v1).
+  - Workflows: `google_cloud_project_inventory` (9-service sweep with partial-failure reporting).
+  - Auth: `firebase-read` / `firebase-admin` presets; Workspace presets extended; Firebase scopes in `everything-ro`.
+- **Acceptance criteria (met):** 57 tests green incl. 27 new (registration matrix, chain-recording `googleapis` assertions per handler, direct-REST Remote Config / RTDB mocks with bearer tokens, FCM confirmation gate, RTDB path-traversal rejection, cloud inventory workflow contract); smoke scripts assert the new tools; typecheck clean; tool counts verified (170 curated / 134 read-only / 137 incl. discovery tools).
+- **Follow-ups (M10 candidates):** Firestore aggregation queries (`runAggregationQuery`), Vertex AI streaming, GKE node-pool details, Firebase Rules `getRuleset` source payloads, Discovery manifest expansion beyond the three seed entries.

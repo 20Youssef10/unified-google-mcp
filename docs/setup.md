@@ -11,7 +11,10 @@
 
 ## 2. Google Cloud & OAuth Setup
 1. Create or select a project in the Google Cloud Console.
-2. Enable only the APIs you intend to use (e.g., Gmail, Drive, Docs, Sheets, Calendar, YouTube Data API v3).
+2. Enable only the APIs you intend to use. Typical sets:
+   - **Workspace:** Gmail, Drive, Docs, Sheets, Slides, Calendar, Tasks, Chat, People (People API), Forms, **Keep, Meet, Apps Script, Cloud Identity**.
+   - **Cloud:** Cloud Storage, BigQuery, Cloud Logging, Pub/Sub, Cloud Run, Compute Engine, IAM, Secret Manager, Cloud Firestore, Cloud Monitoring, Cloud SQL Admin, Cloud Billing, Service Usage, **Cloud Functions, Cloud Scheduler, Cloud Tasks, Cloud KMS, Kubernetes Engine, Artifact Registry, Cloud Build, Cloud DNS, Spanner, Bigtable Admin, Vertex AI**.
+   - **Firebase:** Firebase Management API, Cloud Firestore, Firebase Realtime Database, Identity Toolkit, Firebase Remote Config, Firebase Cloud Messaging API (v1), Firebase Hosting, Firebase Rules, Firebase App Distribution.
 3. Configure **Google Auth Platform > Branding**:
    - Choose **Internal** (Workspace org) or **External (Testing)** and add your Google account(s) under **Test users** (avoids restricted-scope verification for personal/internal use up to 100 test users).
 4. Create an **OAuth 2.0 Client ID** (Desktop app for local `stdio` loopback flow).
@@ -21,18 +24,29 @@
 - Start with `READ_ONLY=true` and non-sensitive scopes such as `drive.file` wherever per-file access suffices.
 - Treat `gmail.readonly`, `gmail.modify`, `gmail.compose`, `drive`, and `drive.readonly` as **restricted scopes**.
 
-## 4. Account Connection (Post-M3)
-Once M3 is implemented, authenticate accounts via the built-in CLI (e.g., personal and work aliases) using PKCE loopback login.
+## 4. Account Connection
+Authenticate accounts via the built-in CLI (e.g., personal and work aliases) using the PKCE loopback login:
+
+```bash
+npm run auth -- login --account work --preset workspace-read
+npm run auth -- login --account firebase --preset firebase-read
+npm run auth -- presets   # list all presets incl. firebase-admin / gcp-platform-read
+```
+
+Notes for specific families:
+- **Google Groups** listing requires a Workspace customer resource (`customers/{customer_id}` — find it in Admin console → Account settings); consumer accounts without an organisation cannot enumerate groups.
+- **Meet** tools are read-only over the `meetings.space.readonly` scope (conference records for spaces the user joined or created).
+- **Firebase Realtime Database** instance listing (`google_firebase_rtdb_list_instances`) needs the **numeric project number** in its `project` argument; data tools take the instance `databaseUrl` directly.
 
 
 ## 5. API Keys (optional but recommended)
 Set `GOOGLE_API_KEY` to power the API-key-authenticated families: Maps Platform, YouTube public search, Translate, Books, Developer Knowledge MCP, and Gemini (or a dedicated `GOOGLE_GEMINI_API_KEY`). For Programmable Search, also set `GOOGLE_CSE_CX` (your engine id) and optionally `GOOGLE_CSE_KEY`.
 
 ## 6. Service-account / headless mode
-Set `GOOGLE_APPLICATION_CREDENTIALS` to a service-account key file and (optionally) `GOOGLE_CLOUD_PROJECT`. When no interactive OAuth account is stored for the requested alias, the execution engine falls back to Application Default Credentials — ideal for Cloud tooling on servers and CI. OAuth accounts are always preferred when present.
+Set `GOOGLE_APPLICATION_CREDENTIALS` to a service-account key file and (optionally) `GOOGLE_CLOUD_PROJECT`. When no interactive OAuth account is stored for the requested alias, the execution engine falls back to Application Default Credentials — ideal for Cloud tooling, the Firebase admin surfaces (Management, Firestore, RTDB, Remote Config, FCM, Hosting, Rules, App Distribution), and CI. OAuth accounts are always preferred when present.
 
 ## 7. Verify your install
 ```bash
 npm run build && npm test && node scripts/smoke-stdio.mjs
 ```
-The smoke script boots the built server over STDIO, lists tools and asserts fail-closed behaviour (no credentials => AUTH_REQUIRED; destructive tool without `_confirm` => CONFIRMATION_REQUIRED).
+The smoke script boots the built server over STDIO, lists tools (173 with write enabled / 137 read-only + discovery tools) and asserts fail-closed behaviour (no credentials => AUTH_REQUIRED; destructive tool without `_confirm` => CONFIRMATION_REQUIRED), including the new Keep / Meet / Apps Script / GKE / Vertex / Firebase / FCM / inventory tools.

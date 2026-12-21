@@ -10,7 +10,7 @@ export interface WorkflowStepOutcome {
   error?: { code: string; message: string };
 }
 
-async function runSteps(
+export async function runSteps(
   engine: ExecutionEngine,
   accountId: string,
   requestId: string,
