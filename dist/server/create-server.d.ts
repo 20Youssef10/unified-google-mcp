@@ -6,7 +6,7 @@ import { AdcAuthManager } from '../auth/adc.js';
 import { ToolRegistry } from '../registry/tool-registry.js';
 import { ExecutionEngine } from '../engine/execution-engine.js';
 import { ResponseCache } from '../security/response-cache.js';
-export declare const SERVER_VERSION = "0.4.0";
+export declare const SERVER_VERSION = "0.5.0";
 /** Change-event notifier facade (modern subscriptions/listen bus on HTTP). */
 export interface PlatformChangeNotifier {
     toolsChanged(): void;

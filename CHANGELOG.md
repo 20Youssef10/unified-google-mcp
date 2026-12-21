@@ -2,6 +2,42 @@
 
 All notable changes to this project are documented in this file. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.5.0] — 2026-12-20
+
+The **M11** release — streaming tool results, the full OAuth 2.1 authorization-server flow on the HTTP transport, and the remaining deferred API surface. The curated tool surface grows from 335 to **357 tools across 66 modules** (225 exposed in the default READ_ONLY posture, **383 total including the 26 approval-gated Discovery tools**).
+
+### Added — Streaming tool results
+- **`_stream: true` chunked tool results:** streaming-capable tools (`google_gemini_generate_stream`, `google_vertex_generate_content_stream`) now deliver each upstream generation chunk **live as it arrives** — as MCP `notifications/message` stream events (`{streamEvent: 'tool_chunk', tool, index, delta, cumulativeChars}`, logger `tool-stream`) that ride the open SSE response on HTTP and JSON-RPC notifications on STDIO — while the aggregated result (with a `stream: {chunksDelivered, characters}` summary) is still returned as the final tool result. Without `_stream` the tools behave exactly as before (aggregation only). The engine's `ExecutionContext` gains a `notifyStreamChunk` reporter, the meta-argument is stripped server-side like `_account`/`_confirm`, and the server instructions document the flag.
+
+### Added — OAuth 2.1 authorization server (HTTP transport)
+- **RFC 8414 metadata:** `/.well-known/oauth-authorization-server` (plus the `/mcp` path-aware variant) advertising authorization/token/registration/revocation endpoints, PKCE S256 and the public/confidential client auth methods.
+- **RFC 7591 / RFC 7592 dynamic client registration:** `POST /oauth/register` for public (PKCE-only) and confidential (`client_secret_post`/`client_secret_basic`, secret hashed at rest) clients with loopback-redirect support for native MCP clients, plus GET/PUT/DELETE client management under `/oauth/register/{client_id}` guarded by the registration access token.
+- **Authorization-code + PKCE flow relayed to Google:** `GET /oauth/authorize` validates the client, exact-match redirect URI, response type, state and S256 code challenge, then redirects to Google's consent page with a server-side opaque pending id (the client's own state is never exposed to Google); the Google callback at `/oauth/callback/google` exchanges the code through the existing OAuthManager (PKCE, tokens persisted in the encrypted store under a per-client alias) and redirects back with a single-use 10-minute authorization code + RFC 9207 `iss`.
+- **Token + revocation endpoints:** `POST /oauth/token` serves `authorization_code` (PKCE-verified, replay revokes issued tokens) and `refresh_token` grants; `POST /oauth/revoke` implements RFC 7009. Issued bearer tokens authenticate `/mcp` requests and bind them to the authorized Google account (request-scoped), alongside the static token maps.
+- **Config:** `MCP_HTTP_OAUTH_SERVER_ENABLED` (default off, requires OAuth client credentials + master key), `MCP_HTTP_OAUTH_TOKEN_TTL_SECONDS` (default 3600), `MCP_HTTP_OAUTH_GOOGLE_PRESET` (default `everything-ro`) / `MCP_HTTP_OAUTH_GOOGLE_SCOPES` for the relayed Google consent, with a startup check that `GOOGLE_OAUTH_REDIRECT_URI` points at the `/oauth/callback/google` callback. RFC 9728 resource metadata now advertises the built-in authorization server when enabled.
+
+### Added — Google Cloud tools
+- **Document AI (5):** processor list/get, processor version inventory, synchronous inline document processing (base64), and batch processing over Cloud Storage (GCS prefix or individual documents, LRO response).
+- **Vertex AI jobs (8):** batch prediction job create (model + GCS input/output, optional dedicated resources)/list/get/cancel, and supervised tuning job create (base model + training/validation dataset URIs, epoch count, learning-rate multiplier, adapter size)/list/get/cancel.
+- **Cloud Trace (3):** trace queries via the Cloud Trace v1 read API (`traces.list` with filters/time windows/views, `traces.get` for full span trees — the deprecated-but-only query-capable REST surface) and span ingestion through the v2 `traces.batchWrite` API.
+
+### Added — Workspace tools
+- **Classroom (6):** coursework create/update (due dates, points, work type), student submission list/get, submission grading (draft/assigned grades with a derived update mask) and submission returning — completing the coursework/submission write paths behind the `classroom.coursework.me` / `classroom.coursework.students` scopes (added to the `workspace-rw` preset; classroom read scopes added to `everything-ro`).
+
+### Added — Prompts & Discovery
+- **New prompts (2):** `log-alerting-review` (triage recurring Cloud Logging errors, propose/create log-based metrics + alert policies with confirmation) and `cross-service-audit-digest` (Workspace admin audit activities + Cloud audit logs + IAM changes into one dated digest with anomalies) — 8 prompt recipes total.
+- **Discovery manifest expansion pack:** 20 new vetted read-only entries (26 total) verified against live Discovery documents — YouTube (playlists, playlist items, comment threads, channels, subscriptions, activities), Calendar (calendar list, events), Tasks (task lists, tasks), Gmail labels, Drive files, Sheets spreadsheet get, BigQuery datasets, Storage buckets, Compute aggregated instances, Analytics Admin account summaries, Books volume search, Gemini API model list and Civic Information divisions-by-address — mixing API-key and OAuth-scoped read-only execution.
+
+### Fixed / Changed
+- Google scope presets extended for the new Classroom write paths; `DEFAULT_ENABLED_MODULES` gains `cloud:documentai`, `cloud:vertex-jobs` and `cloud:trace`.
+- The 401 challenge on `/mcp` now distinguishes OAuth-authorization-server deployments from static-token deployments.
+- Server version/name bumped to 0.5.0; server instructions document `_stream` and the new prompts.
+
+### Project & Docs
+- 46 new tests (146 total): M11 registration matrix + READ_ONLY symmetry, chain-recording `googleapis` assertions for all 22 new handlers, streaming tool results (engine-level chunk ordering + cumulative counts, MCP `notifications/message` delivery over InMemory transport, quiet default without `_stream`), the complete OAuth authorization-server flow (metadata, DCR validation, Google relay with opaque pending ids, full code+PKCE exchange, replay revocation, refresh + revocation, confidential client secrets, RFC 7592 management, TTL expiry, cross-client token binding rejection), prompt rendering and Discovery manifest expansion execution with path substitution.
+- Smoke scripts assert the OAuth authorization-server endpoints over HTTP (metadata, DCR, authorize relay, token error handling) and the new tools/prompts over STDIO; tool counts verified (357 curated / 225 read-only / 383 incl. discovery).
+- README, integration catalogue, requirements, security architecture, setup, system design and roadmap docs updated for v0.5.0; `.env.example` documents the new OAuth server variables.
+
 ## [0.4.0] — 2026-12-20
 
 The MCP-protocol and API-completeness release. The curated tool surface grows from 170 to **335 tools across 63 modules** (219 exposed in the default READ_ONLY posture, 341 total including write-enabled and 6 approval-gated Discovery tools), and the server now speaks the **full MCP protocol surface** — resources, prompts, completions, logging, progress, subscriptions, and elicitation — while the platform gains multi-user HTTP auth, rate limiting, response caching and per-tool allowlists.

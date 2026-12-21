@@ -1,5 +1,5 @@
 import type { AppLogger } from '../logging/logger.js';
-import type { NormalisedToolResult } from '../integrations/types.js';
+import type { NormalisedToolResult, StreamChunkEvent } from '../integrations/types.js';
 import type { ToolRegistry } from '../registry/tool-registry.js';
 export interface ExecutionEngineOptions {
     registry: ToolRegistry;
@@ -22,6 +22,8 @@ export interface ExecuteRequest {
     abortSignal?: AbortSignal;
     /** Progress reporter for the originating MCP request (no-op when no progressToken was supplied). */
     notifyProgress?: (progress: number, total?: number) => void;
+    /** Streaming-channel reporter for chunked tool results (present only when the caller passed `_stream: true`). */
+    notifyStreamChunk?: (chunk: StreamChunkEvent) => void;
 }
 export declare class ExecutionEngine {
     private readonly registry;

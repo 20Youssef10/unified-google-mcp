@@ -12,6 +12,12 @@ const child = spawn(process.execPath, ['dist/index.js'], {
     HOST: '127.0.0.1',
     MCP_HTTP_BEARER_TOKENS: 'alice:smoke-token-alice-123456,bob:smoke-token-bob-654321',
     MCP_HTTP_PUBLIC_URL: 'http://127.0.0.1:0',
+    MCP_HTTP_OAUTH_SERVER_ENABLED: 'true',
+    GOOGLE_OAUTH_CLIENT_ID: 'smoke-oauth-client-id.apps.googleusercontent.com',
+    GOOGLE_OAUTH_CLIENT_SECRET: 'smoke-oauth-client-secret-0123456789',
+    GOOGLE_MCP_MASTER_KEY: 'smoke-master-key-0123456789abcdef',
+    GOOGLE_MCP_TOKEN_STORE_PATH: './.data/smoke-tokens.enc.json',
+    GOOGLE_OAUTH_REDIRECT_URI: 'http://127.0.0.1:0/oauth/callback/google',
     READ_ONLY: 'false',
     LOG_LEVEL: 'error',
   },
@@ -42,6 +48,33 @@ const metadata = await fetch(`${base}/.well-known/oauth-protected-resource`);
 const metadataBody = await metadata.json().catch(() => ({}));
 console.log('RESOURCE_METADATA_STATUS:', metadata.status);
 console.log('RESOURCE_METADATA_RESOURCE:', typeof metadataBody.resource === 'string');
+
+// OAuth 2.1 authorization-server surface (RFC 8414 + RFC 7591 + PKCE flow)
+const asMetadata = await fetch(`${base}/.well-known/oauth-authorization-server`);
+const asBody = await asMetadata.json().catch(() => ({}));
+console.log('AS_METADATA_STATUS:', asMetadata.status);
+console.log('AS_METADATA_ISSUER:', typeof asBody.issuer === 'string');
+console.log('AS_METADATA_PKCE_S256:', Array.isArray(asBody.code_challenge_methods_supported) && asBody.code_challenge_methods_supported.includes('S256'));
+
+const dcr = await fetch(`${base}/oauth/register`, {
+  method: 'POST',
+  headers: { 'content-type': 'application/json' },
+  body: JSON.stringify({ redirect_uris: ['https://mcp-client.example/callback'], client_name: 'Smoke MCP Client' }),
+});
+const dcrBody = await dcr.json().catch(() => ({}));
+console.log('DCR_STATUS:', dcr.status);
+console.log('DCR_CLIENT_ID:', typeof dcrBody.client_id === 'string' && dcrBody.client_id.startsWith('mcp-'));
+
+const authorize = await fetch(`${base}/oauth/authorize?client_id=${encodeURIComponent(dcrBody.client_id)}&redirect_uri=${encodeURIComponent('https://mcp-client.example/callback')}&response_type=code&state=smoke-state-123456&code_challenge=smoke-challenge-0123456789abcdef0123456789abcdef0123&code_challenge_method=S256`, { redirect: 'manual' });
+console.log('AUTHORIZE_STATUS:', authorize.status);
+console.log('AUTHORIZE_RELAYS_TO_GOOGLE:', String(authorize.headers.get('location') ?? '').startsWith('https://accounts.google.com/'));
+
+const tokenWrongGrant = await fetch(`${base}/oauth/token`, {
+  method: 'POST',
+  headers: { 'content-type': 'application/x-www-form-urlencoded' },
+  body: 'grant_type=client_credentials&client_id=x',
+});
+console.log('TOKEN_UNSUPPORTED_GRANT:', tokenWrongGrant.status, (await tokenWrongGrant.json().catch(() => ({}))).error);
 
 // Wrong per-user token must be rejected with 401
 const badToken = await fetch(`${base}/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer wrong-token-000000000' }, body: '{}' });

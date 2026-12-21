@@ -37,6 +37,11 @@ const FIREBASE_DATABASE = 'https://www.googleapis.com/auth/firebase.database';
 const FIREBASE_DATABASE_READ = 'https://www.googleapis.com/auth/firebase.database.readonly';
 const FIREBASE_MESSAGING = 'https://www.googleapis.com/auth/firebase.messaging';
 const CLOUD_PLATFORM = 'https://www.googleapis.com/auth/cloud-platform';
+const CLASSROOM_COURSES_READ = 'https://www.googleapis.com/auth/classroom.courses.readonly';
+const CLASSROOM_COURSEWORK_READ = 'https://www.googleapis.com/auth/classroom.coursework.students.readonly';
+const CLASSROOM_ANNOUNCEMENTS_READ = 'https://www.googleapis.com/auth/classroom.announcements.readonly';
+const CLASSROOM_COURSEWORK_ME = 'https://www.googleapis.com/auth/classroom.coursework.me';
+const CLASSROOM_COURSEWORK = 'https://www.googleapis.com/auth/classroom.coursework.students';
 export const SCOPE_PRESETS = {
     'drive-file': {
         id: 'drive-file',
@@ -75,7 +80,7 @@ export const SCOPE_PRESETS = {
     },
     'workspace-rw': {
         id: 'workspace-rw',
-        description: 'Read/write Gmail, Drive, Docs, Sheets, Slides, Calendar, Tasks, Chat, People, Keep, Meet and Apps Script access (includes restricted scopes).',
+        description: 'Read/write Gmail, Drive, Docs, Sheets, Slides, Calendar, Tasks, Chat, People, Keep, Meet, Apps Script and Classroom coursework access (includes restricted scopes).',
         scopes: [
             GMAIL_READ,
             GMAIL_COMPOSE,
@@ -92,6 +97,8 @@ export const SCOPE_PRESETS = {
             KEEP_WRITE,
             MEET_SPACE_READ,
             SCRIPT_READ,
+            CLASSROOM_COURSEWORK_ME,
+            CLASSROOM_COURSEWORK,
         ],
         containsRestrictedScopes: true,
     },
@@ -145,6 +152,9 @@ export const SCOPE_PRESETS = {
             MEET_SPACE_READ,
             SCRIPT_READ,
             CLOUD_IDENTITY_GROUPS_READ,
+            CLASSROOM_COURSES_READ,
+            CLASSROOM_COURSEWORK_READ,
+            CLASSROOM_ANNOUNCEMENTS_READ,
             YOUTUBE_READ,
             BQ_READ,
             GCS_READ,

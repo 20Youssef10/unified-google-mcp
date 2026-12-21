@@ -18,6 +18,22 @@ export interface ExecutionContext {
   cseCx?: string;
   /** Optional progress reporter wired to the MCP progressToken of the originating request. */
   notifyProgress?: (progress: number, total?: number) => void;
+  /**
+   * Optional streaming-channel reporter. Present only when the caller passed
+   * `_stream: true` for a stream-capable tool; each upstream chunk is
+   * delivered to the client as it arrives (MCP notifications/message stream
+   * events, which ride the open SSE response on HTTP) instead of only being
+   * aggregated into the final tool result.
+   */
+  notifyStreamChunk?: (chunk: StreamChunkEvent) => void;
+}
+
+/** One chunk emitted through the streaming tool-result channel. */
+export interface StreamChunkEvent {
+  tool: string;
+  index: number;
+  delta: string;
+  cumulativeChars: number;
 }
 
 export interface ToolDefinition<TInput extends z.ZodTypeAny = z.ZodTypeAny> {

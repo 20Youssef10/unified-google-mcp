@@ -44,6 +44,9 @@ export const DEFAULT_ENABLED_MODULES = [
     'cloud:spanner',
     'cloud:bigtable',
     'cloud:vertex',
+    'cloud:vertex-jobs',
+    'cloud:documentai',
+    'cloud:trace',
     'cloud:ops',
     'cloud:ai',
     'cloud:ops-extras',
@@ -105,6 +108,14 @@ export const EnvConfigSchema = z.object({
     MCP_HTTP_PUBLIC_URL: z.string().url().optional(),
     /** Optional authorization server issuer URL advertised for OAuth 2.1 clients. */
     MCP_HTTP_OAUTH_ISSUER: z.string().url().optional(),
+    /** Enable the built-in OAuth 2.1 authorization server (RFC 8414 metadata, RFC 7591/7592 dynamic client registration, authorization-code + PKCE flow relayed to Google, token + revocation endpoints). */
+    MCP_HTTP_OAUTH_SERVER_ENABLED: BooleanStringSchema.default(false),
+    /** Access-token lifetime for tokens issued by the built-in authorization server. */
+    MCP_HTTP_OAUTH_TOKEN_TTL_SECONDS: z.coerce.number().int().min(60).max(86_400).default(3600),
+    /** Google scope preset requested during the relayed Google authorization (validated against SCOPE_PRESETS at startup). */
+    MCP_HTTP_OAUTH_GOOGLE_PRESET: z.string().default('everything-ro'),
+    /** Optional comma-separated Google scope list that overrides MCP_HTTP_OAUTH_GOOGLE_PRESET. */
+    MCP_HTTP_OAUTH_GOOGLE_SCOPES: CommaListSchema.optional(),
     ALLOW_UNAUTHENTICATED_LOOPBACK: BooleanStringSchema.default(false),
     MCP_ALLOWED_ORIGINS: CommaListSchema.default([]),
     MCP_MAX_BODY_BYTES: z.coerce.number().int().min(1024).max(10 * 1024 * 1024).default(1_048_576),

@@ -14,14 +14,14 @@
 │   ├── server/                    # MCP v2 server assembly (create-server, meta module)
 │   ├── transport/                 # stdio runner & node:http Streamable HTTP runner
 │   ├── registry/                  # Unified Tool Registry, tiers, namespaces
-│   ├── engine/                    # Execution Engine, retry, rate limit, error normalisation
+│   ├── engine/                    # Execution Engine, retry, rate limit, error normalisation, streaming chunk reporter
 │   ├── security/                  # Policy enforcement, confirmation guard, prompt-injection helpers
-│   ├── auth/                      # OAuth 2.0 PKCE, multi-account manager, CredentialProvider, TokenStore
+│   ├── auth/                      # OAuth 2.0 PKCE, multi-account manager, CredentialProvider, TokenStore, OAuth 2.1 authorization server (RFC 8414/7591/7592/6749+PKCE/7009)
 │   ├── integrations/
 │   │   ├── types.ts               # IntegrationModule & ToolDefinition contracts
 │   │   ├── mcp-proxy/             # Official Google remote MCP client adapter
 │   │   ├── workspace/             # gmail, drive, docs-sheets-calendar, extended (Slides/Tasks/Chat/People/Forms), keep, meet, script, groups
-│   │   ├── cloud/                 # gcp (Storage/BigQuery/Logging), gcp-extended (Platform), gcp-suite (Functions/Scheduler/Tasks/KMS/GKE/Artifact Registry/Build/DNS/Spanner/Bigtable/Vertex)
+│   │   ├── cloud/                 # gcp (Storage/BigQuery/Logging), gcp-extended (Platform), gcp-suite (Functions/Scheduler/Tasks/KMS/GKE/Artifact Registry/Build/DNS/Spanner/Bigtable/Vertex), gcp-ops, cloud-ai, cloud-extras, documentai, vertex-jobs, cloud-trace
 │   │   ├── firebase/              # management, firestore, rtdb, auth, remoteconfig, messaging, hosting, rules, appdistribution
 │   │   ├── maps/                  # Maps, Places, Routes, Geocoding
 │   │   ├── media/                 # YouTube Data API v3

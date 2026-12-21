@@ -8,7 +8,8 @@ import type { IntegrationModule } from '../types.js';
  */
 export declare const workspaceAdminModule: IntegrationModule;
 /**
- * Google Classroom API (v1) — read-oriented course inventory for education
- * workflows. Requires an account with domain (faculty) access.
+ * Google Classroom API (v1) — course inventory plus the coursework and
+ * student-submission write paths (create/update coursework, list/get/grade/
+ * return submissions). Requires an account with domain (faculty) access.
  */
 export declare const classroomModule: IntegrationModule;

@@ -11,7 +11,7 @@
 ## Scripts
 - `npm run build` — compile TypeScript to `dist/`
 - `npm run typecheck` — `tsc --noEmit`
-- `npm run test` / `npm run test:watch` — Vitest suite (100 tests: protocol, policy, registry, transports, and per-module handler assertions via a chain-recording `googleapis` proxy plus mocked-fetch direct-REST tests)
+- `npm run test` / `npm run test:watch` — Vitest suite (146 tests: protocol, policy, registry, transports, streaming tool results, the OAuth 2.1 authorization-server flow, and per-module handler assertions via a chain-recording `googleapis` proxy plus mocked-fetch direct-REST tests)
 - `npm run auth` — account login/list/revoke/presets CLI
 - `npm run discovery -- …` — Discovery CLI (list/inspect APIs, manage the approval manifest)
 - `npm start` / `npm run start:stdio` / `npm run start:http` — run the built server

@@ -5,6 +5,8 @@ import { isOriginAllowed, verifyBearerTokenConstantTime } from '../security/poli
 import { RateLimiter } from '../security/rate-limiter.js';
 import { runWithAccountScope } from '../server/request-context.js';
 import { buildMcpServer, createSharedPlatform, registerApprovedDiscoveryTools } from '../server/create-server.js';
+import { OAuthAuthorizationServer } from '../auth/authorization-server.js';
+import { SCOPE_PRESETS } from '../auth/types.js';
 function sendJson(res, statusCode, body, extraHeaders = {}) {
     const payload = JSON.stringify(body);
     res.writeHead(statusCode, {
@@ -36,7 +38,127 @@ function clientSubject(req) {
  * binds requests to the stored Google account of that name. Unauthorized
  * requests receive a 401 with WWW-Authenticate so OAuth-capable MCP clients
  * can discover the resource metadata.
+ *
+ * With MCP_HTTP_OAUTH_SERVER_ENABLED=true the server additionally acts as a
+ * full OAuth 2.1 authorization server (RFC 8414 metadata, RFC 7591/7592
+ * dynamic client registration, authorization-code + PKCE flow relayed to
+ * Google, token and revocation endpoints); tokens it issues are accepted as
+ * bearer authentication on /mcp and bind to the Google account authorized by
+ * the user during that flow.
  */
+async function readBody(req, limitBytes) {
+    const chunks = [];
+    let received = 0;
+    for await (const chunk of req) {
+        received += chunk.length;
+        if (received > limitBytes)
+            throw new Error('Body too large.');
+        chunks.push(chunk);
+    }
+    return Buffer.concat(chunks).toString('utf8');
+}
+function parseForm(body) {
+    const out = {};
+    for (const pair of body.split('&')) {
+        const sep = pair.indexOf('=');
+        if (sep < 0)
+            continue;
+        const key = decodeURIComponent(pair.slice(0, sep).replace(/\+/g, ' '));
+        const value = decodeURIComponent(pair.slice(sep + 1).replace(/\+/g, ' '));
+        out[key] = value;
+    }
+    return out;
+}
+async function sendOAuthResponse(res, route) {
+    if (route.redirectUrl) {
+        const payload = route.html ? '' : undefined;
+        res.writeHead(route.status, {
+            location: route.redirectUrl,
+            'cache-control': 'no-store',
+            ...(route.html ? { 'content-type': 'text/html; charset=utf-8', 'x-content-type-options': 'nosniff' } : {}),
+            ...route.headers,
+        });
+        res.end(payload);
+        return;
+    }
+    if (route.html !== undefined) {
+        res.writeHead(route.status, {
+            'content-type': 'text/html; charset=utf-8',
+            'x-content-type-options': 'nosniff',
+            'content-security-policy': "default-src 'none'",
+            ...route.headers,
+        });
+        res.end(route.html);
+        return;
+    }
+    sendJson(res, route.status, route.json ?? {}, route.headers);
+}
+/**
+ * OAuth 2.1 authorization-server routes:
+ * - `/.well-known/oauth-authorization-server[.json|/mcp]` — RFC 8414 metadata
+ * - `POST /oauth/register` — RFC 7591 dynamic client registration
+ * - `GET|PUT|DELETE /oauth/register/{client_id}` — RFC 7592 client management
+ * - `GET /oauth/authorize` — authorization-code + PKCE flow (relayed to Google)
+ * - `GET /oauth/callback/google` — Google OAuth relay callback
+ * - `POST /oauth/token` — authorization_code (PKCE-verified) and refresh_token grants
+ * - `POST /oauth/revoke` — RFC 7009 token revocation
+ * Returns undefined when the path is not an authorization-server route.
+ */
+async function handleOAuthAuthorizationServerRoutes(oauthServer, url, req, config) {
+    const path = url.pathname;
+    if (path === '/.well-known/oauth-authorization-server' || path === '/.well-known/oauth-authorization-server.json' || path === '/.well-known/oauth-authorization-server/mcp') {
+        if (req.method !== 'GET') {
+            return { status: 405, json: { error: 'method_not_allowed' }, headers: { allow: 'GET' } };
+        }
+        return { status: 200, json: oauthServer.metadata(), headers: { 'cache-control': 'no-store' } };
+    }
+    if (path === '/oauth/authorize' && req.method === 'GET') {
+        return oauthServer.authorize(url.searchParams);
+    }
+    if (path === '/oauth/callback/google' && req.method === 'GET') {
+        return oauthServer.googleCallback(url.searchParams);
+    }
+    if (path === '/oauth/register' || path.startsWith('/oauth/register/')) {
+        const clientId = path === '/oauth/register' ? undefined : decodeURIComponent(path.slice('/oauth/register/'.length));
+        if (!clientId && req.method === 'POST') {
+            const body = await readJsonBody(req, config.MCP_MAX_BODY_BYTES);
+            return oauthServer.registerClient(body);
+        }
+        if (clientId && (req.method === 'GET' || req.method === 'PUT' || req.method === 'DELETE')) {
+            const bearer = req.headers.authorization?.toLowerCase().startsWith('bearer ')
+                ? req.headers.authorization.slice(7).trim()
+                : undefined;
+            const body = req.method === 'PUT' ? await readJsonBody(req, config.MCP_MAX_BODY_BYTES) : undefined;
+            return oauthServer.manageClient(clientId, req.method, bearer, body);
+        }
+        return { status: 405, json: { error: 'method_not_allowed' }, headers: { allow: clientId ? 'GET, PUT, DELETE' : 'POST' } };
+    }
+    if (path === '/oauth/token' || path === '/oauth/revoke') {
+        if (req.method !== 'POST') {
+            return { status: 405, json: { error: 'method_not_allowed' }, headers: { allow: 'POST' } };
+        }
+        const raw = await readBody(req, Math.min(config.MCP_MAX_BODY_BYTES, 64 * 1024));
+        const form = parseForm(raw);
+        const basic = OAuthAuthorizationServer.parseBasicAuth(req.headers.authorization);
+        const credentials = basic ?? { clientId: form.client_id, clientSecret: form.client_secret };
+        if (path === '/oauth/token') {
+            return oauthServer.token(form, credentials);
+        }
+        return oauthServer.revoke(form, credentials);
+    }
+    return undefined;
+}
+async function readJsonBody(req, limitBytes) {
+    const raw = await readBody(req, limitBytes);
+    if (!raw)
+        return {};
+    try {
+        return JSON.parse(raw);
+    }
+    catch {
+        return null;
+    }
+}
 export async function startHttpServer(config, logger) {
     const loopback = isLoopbackHost(config.HOST);
     if (!config.MCP_HTTP_BEARER_TOKEN &&
@@ -46,6 +168,34 @@ export async function startHttpServer(config, logger) {
     }
     const shared = createSharedPlatform({ config, logger });
     await registerApprovedDiscoveryTools(shared, config);
+    const normalizedHost = config.HOST.includes(':') && !config.HOST.startsWith('[') ? `[${config.HOST}]` : config.HOST;
+    const serverBaseUrl = config.MCP_HTTP_PUBLIC_URL ?? `http://${normalizedHost}:${config.PORT}`;
+    let oauthServer;
+    if (config.MCP_HTTP_OAUTH_SERVER_ENABLED) {
+        if (!config.GOOGLE_OAUTH_CLIENT_ID || !config.GOOGLE_OAUTH_CLIENT_SECRET) {
+            throw new Error('MCP_HTTP_OAUTH_SERVER_ENABLED requires GOOGLE_OAUTH_CLIENT_ID and GOOGLE_OAUTH_CLIENT_SECRET (the authorization-server flow relays to Google).');
+        }
+        if (!config.GOOGLE_MCP_MASTER_KEY) {
+            throw new Error('MCP_HTTP_OAUTH_SERVER_ENABLED requires GOOGLE_MCP_MASTER_KEY (Google tokens are persisted in the encrypted token store).');
+        }
+        const googleScopes = config.MCP_HTTP_OAUTH_GOOGLE_SCOPES && config.MCP_HTTP_OAUTH_GOOGLE_SCOPES.length > 0
+            ? config.MCP_HTTP_OAUTH_GOOGLE_SCOPES
+            : (SCOPE_PRESETS[config.MCP_HTTP_OAUTH_GOOGLE_PRESET] ?? SCOPE_PRESETS['everything-ro']).scopes;
+        oauthServer = new OAuthAuthorizationServer({
+            baseUrl: serverBaseUrl,
+            googleScopes,
+            accessTokenTtlSeconds: config.MCP_HTTP_OAUTH_TOKEN_TTL_SECONDS,
+            logger,
+            googleRelay: {
+                createAuthorizationUrl: (scopes, state) => shared.oauthManager.createAuthorizationUrl(scopes, state),
+                exchangeCode: (accountId, code, codeVerifier, scopes) => shared.oauthManager.exchangeCode(accountId, code, codeVerifier, scopes),
+            },
+        });
+        const expectedGoogleRedirect = `${serverBaseUrl}/oauth/callback/google`;
+        if (config.GOOGLE_OAUTH_REDIRECT_URI !== expectedGoogleRedirect) {
+            logger.warn({ configured: config.GOOGLE_OAUTH_REDIRECT_URI, expected: expectedGoogleRedirect }, 'GOOGLE_OAUTH_REDIRECT_URI does not match the authorization-server callback URL; set it (and register it in the Google Cloud console) so the relayed authorization-code flow completes.');
+        }
+    }
     const mcpFetchHandler = createMcpHandler(() => buildMcpServer(shared), {
         maxRequestBodySize: config.MCP_MAX_BODY_BYTES,
         onerror: (err) => logger.error({ err }, 'MCP handler error'),
@@ -56,7 +206,6 @@ export async function startHttpServer(config, logger) {
     });
     shared.setChangeNotifier(mcpFetchHandler.notify);
     const rateLimiter = new RateLimiter({ requestsPerMinute: config.MCP_RATE_LIMIT_RPM });
-    const normalizedHost = config.HOST.includes(':') && !config.HOST.startsWith('[') ? `[${config.HOST}]` : config.HOST;
     const allowedHosts = loopback
         ? ['127.0.0.1', 'localhost', '[::1]']
         : [normalizedHost, '127.0.0.1', 'localhost'];
@@ -68,12 +217,24 @@ export async function startHttpServer(config, logger) {
                     return { ok: true, accountAlias: alias, authSubject: `alias:${alias}` };
                 }
             }
-            return { ok: false };
         }
         if (config.MCP_HTTP_BEARER_TOKEN) {
             if (verifyBearerTokenConstantTime(req.headers.authorization, config.MCP_HTTP_BEARER_TOKEN)) {
                 return { ok: true, accountAlias: 'default', authSubject: 'token:default' };
             }
+        }
+        // Bearer tokens issued by the built-in OAuth 2.1 authorization server
+        // (authorization-code + PKCE flow relayed to Google).
+        if (oauthServer) {
+            const bearer = req.headers.authorization?.toLowerCase().startsWith('bearer ')
+                ? req.headers.authorization.slice(7).trim()
+                : undefined;
+            const resolved = oauthServer.authenticate(bearer);
+            if (resolved) {
+                return { ok: true, accountAlias: resolved.accountAlias, authSubject: `oauth-client:${resolved.clientId}` };
+            }
+        }
+        if ((config.MCP_HTTP_BEARER_TOKENS && config.MCP_HTTP_BEARER_TOKENS.size > 0) || config.MCP_HTTP_BEARER_TOKEN || oauthServer) {
             return { ok: false };
         }
         return { ok: loopback && config.ALLOW_UNAUTHENTICATED_LOOPBACK, accountAlias: 'default', authSubject: clientSubject(req) };
@@ -82,9 +243,11 @@ export async function startHttpServer(config, logger) {
         resource: config.MCP_HTTP_PUBLIC_URL ?? `http://${normalizedHost}:${config.PORT}/mcp`,
         resource_documentation: 'https://github.com/unified-google-mcp#readme',
         scopes_required: ['mcp:google-ecosystem'],
-        ...(config.MCP_HTTP_OAUTH_ISSUER
-            ? { authorization_servers: [config.MCP_HTTP_OAUTH_ISSUER] }
-            : {}),
+        ...(oauthServer
+            ? { authorization_servers: [serverBaseUrl] }
+            : config.MCP_HTTP_OAUTH_ISSUER
+                ? { authorization_servers: [config.MCP_HTTP_OAUTH_ISSUER] }
+                : {}),
         ...(config.MCP_HTTP_BEARER_TOKENS && config.MCP_HTTP_BEARER_TOKENS.size > 0
             ? { token_types_supported: ['access_token'] }
             : { token_types_supported: ['bearer'] }),
@@ -115,6 +278,15 @@ export async function startHttpServer(config, logger) {
             sendJson(res, 200, resourceMetadata());
             return;
         }
+        // OAuth 2.1 authorization-server surface (RFC 8414 / RFC 7591 / RFC 7592
+        // / RFC 6749 + RFC 7636 / RFC 7009) — only when explicitly enabled.
+        if (oauthServer) {
+            const oauthResponse = await handleOAuthAuthorizationServerRoutes(oauthServer, url, req, config);
+            if (oauthResponse) {
+                await sendOAuthResponse(res, oauthResponse);
+                return;
+            }
+        }
         if (url.pathname !== '/mcp') {
             sendJson(res, 404, { error: 'Not Found' });
             return;
@@ -127,10 +299,12 @@ export async function startHttpServer(config, logger) {
         if (!auth.ok) {
             sendJson(res, 401, {
                 error: 'unauthorized_resource',
-                error_description: 'Provide a valid bearer token. MCP_HTTP_BEARER_TOKENS defines the accepted per-user tokens.',
-                resource_metadata_url: `${config.MCP_HTTP_PUBLIC_URL ?? `http://${normalizedHost}:${config.PORT}`}/.well-known/oauth-protected-resource`,
+                error_description: oauthServer
+                    ? 'Provide a bearer token issued by this server (OAuth 2.1 authorization-code flow) or one of the MCP_HTTP_BEARER_TOKENS static tokens.'
+                    : 'Provide a valid bearer token. MCP_HTTP_BEARER_TOKENS defines the accepted per-user tokens.',
+                resource_metadata_url: `${serverBaseUrl}/.well-known/oauth-protected-resource`,
             }, {
-                'www-authenticate': `Bearer resource_metadata_url="${config.MCP_HTTP_PUBLIC_URL ?? `http://${normalizedHost}:${config.PORT}`}/.well-known/oauth-protected-resource"`,
+                'www-authenticate': `Bearer resource_metadata_url="${serverBaseUrl}/.well-known/oauth-protected-resource"`,
             });
             return;
         }
@@ -176,6 +350,7 @@ export async function startHttpServer(config, logger) {
         tools: shared.registry.listTools().length,
         readOnly: config.READ_ONLY,
         multiUserAuth: Boolean(config.MCP_HTTP_BEARER_TOKENS?.size),
+        oauthAuthorizationServer: config.MCP_HTTP_OAUTH_SERVER_ENABLED,
         rateLimitRpm: config.MCP_RATE_LIMIT_RPM,
         readCacheTtlMs: config.MCP_READ_CACHE_TTL_MS,
     }, 'Unified Google Ecosystem MCP Server listening');

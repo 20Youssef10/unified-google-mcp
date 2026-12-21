@@ -63,6 +63,7 @@ export class ExecutionEngine {
         const cleanArgs = { ...safeRawArgs };
         delete cleanArgs._confirm;
         delete cleanArgs._account;
+        delete cleanArgs._stream;
         try {
             const parsedArgs = this.validateArgs(tool, cleanArgs);
             enforceToolPolicy(tool, parsedArgs && typeof parsedArgs === 'object' ? parsedArgs : cleanArgs, this.registry.getPolicy(), explicitConfirm);
@@ -76,6 +77,7 @@ export class ExecutionEngine {
                 apiKey: this.apiKey,
                 cseCx: this.cseCx,
                 notifyProgress: req.notifyProgress,
+                notifyStreamChunk: req.notifyStreamChunk,
             }, req.abortSignal);
             const durationMs = Date.now() - startedAt;
             childLogger.info({ event: 'tool_audit', riskLevel: tool.riskLevel, confirmed: explicitConfirm, durationMs, status: 'ok' }, 'Tool executed');

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { AppLogger } from '../logging/logger.js';
-import type { NormalisedToolResult, ToolDefinition } from '../integrations/types.js';
+import type { NormalisedToolResult, StreamChunkEvent, ToolDefinition } from '../integrations/types.js';
 import { enforceToolPolicy } from '../security/policy.js';
 import type { ToolRegistry } from '../registry/tool-registry.js';
 import { McpPlatformError, normaliseError } from './errors.js';
@@ -28,6 +28,8 @@ export interface ExecuteRequest {
   abortSignal?: AbortSignal;
   /** Progress reporter for the originating MCP request (no-op when no progressToken was supplied). */
   notifyProgress?: (progress: number, total?: number) => void;
+  /** Streaming-channel reporter for chunked tool results (present only when the caller passed `_stream: true`). */
+  notifyStreamChunk?: (chunk: StreamChunkEvent) => void;
 }
 
 function raceWithAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
@@ -100,6 +102,7 @@ export class ExecutionEngine {
     const cleanArgs: Record<string, unknown> = { ...safeRawArgs };
     delete cleanArgs._confirm;
     delete cleanArgs._account;
+    delete cleanArgs._stream;
 
     try {
       const parsedArgs = this.validateArgs(tool, cleanArgs);
@@ -123,6 +126,7 @@ export class ExecutionEngine {
           apiKey: this.apiKey,
           cseCx: this.cseCx,
           notifyProgress: req.notifyProgress,
+          notifyStreamChunk: req.notifyStreamChunk,
         },
         req.abortSignal,
       );
@@ -180,6 +184,7 @@ export class ExecutionEngine {
       apiKey?: string;
       cseCx?: string;
       notifyProgress?: (progress: number, total?: number) => void;
+      notifyStreamChunk?: (chunk: StreamChunkEvent) => void;
     },
     callerSignal?: AbortSignal,
   ): Promise<unknown> {

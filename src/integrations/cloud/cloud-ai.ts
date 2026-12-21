@@ -24,7 +24,7 @@ export function createCloudAiModule(fetchFn: typeof fetch = fetch): IntegrationM
       service: 'cloud_vertex',
       title: 'Generate Content (Streaming) on Vertex AI',
       description:
-        'Run a Gemini model with streaming generation on Vertex AI. Chunks are consumed server-side and the aggregated response plus chunk/usage statistics are returned.',
+        'Run a Gemini model with streaming generation on Vertex AI. Chunks are consumed server-side and the aggregated response plus chunk/usage statistics are returned. Pass _stream: true to receive each generation chunk live as a notifications/message stream event.',
       inputSchema: z.object({
         project: z.string().min(1),
         region: z.string().default('us-central1'),
@@ -74,6 +74,18 @@ export function createCloudAiModule(fetchFn: typeof fetch = fetch): IntegrationM
         const decoder = new TextDecoder();
         let buffer = '';
         const chunks: Array<{ candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>; usageMetadata?: Record<string, number> }> = [];
+        let streamed = 0;
+        let cumulativeChars = 0;
+        const emitChunk = (chunk: { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> }): void => {
+          const delta = (chunk.candidates ?? [])
+            .flatMap((c) => c.content?.parts ?? [])
+            .map((p) => p.text ?? '')
+            .join('');
+          if (!delta || !ctx.notifyStreamChunk) return;
+          cumulativeChars += delta.length;
+          streamed += 1;
+          ctx.notifyStreamChunk({ tool: 'google_vertex_generate_content_stream', index: streamed, delta, cumulativeChars });
+        };
         for (;;) {
           const { done, value } = await reader.read();
           if (done) break;
@@ -86,7 +98,12 @@ export function createCloudAiModule(fetchFn: typeof fetch = fetch): IntegrationM
               const json = line.slice(5).trim();
               if (json && json !== '[DONE]') {
                 try {
-                  chunks.push(JSON.parse(json));
+                  const parsed = JSON.parse(json) as {
+                    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+                    usageMetadata?: Record<string, number>;
+                  };
+                  chunks.push(parsed);
+                  emitChunk(parsed);
                 } catch {
                   // ignore malformed keep-alive lines
                 }
@@ -100,7 +117,7 @@ export function createCloudAiModule(fetchFn: typeof fetch = fetch): IntegrationM
           .flatMap((c) => c.content?.parts ?? [])
           .map((p) => p.text ?? '')
           .join('');
-        return { model: input.model, text, chunkCount: chunks.length, usageMetadata: chunks.at(-1)?.usageMetadata };
+        return { model: input.model, text, chunkCount: chunks.length, usageMetadata: chunks.at(-1)?.usageMetadata, stream: { chunksDelivered: streamed, characters: cumulativeChars } };
       },
     },
     {

@@ -37,6 +37,33 @@ console.log('HAS_RTDB_READ:', toolNames.includes('google_firebase_rtdb_get_data'
 console.log('HAS_REMOTECONFIG:', toolNames.includes('google_firebase_remoteconfig_get_template'));
 console.log('HAS_FCM:', toolNames.includes('google_firebase_send_message'));
 console.log('HAS_CLOUD_INVENTORY:', toolNames.includes('google_cloud_project_inventory'));
+console.log('HAS_V050_M11_TOOLS:', [
+  'google_documentai_list_processors',
+  'google_documentai_process_document',
+  'google_documentai_batch_process_documents',
+  'google_vertex_create_batch_prediction_job',
+  'google_vertex_list_tuning_jobs',
+  'google_vertex_create_tuning_job',
+  'google_cloud_trace_list_traces',
+  'google_cloud_trace_write_spans',
+  'google_classroom_create_course_work',
+  'google_classroom_grade_submission',
+  'google_classroom_return_submission',
+  'google_classroom_list_student_submissions',
+].every((n) => toolNames.includes(n)));
+console.log('HAS_V050_DISCOVERY_EXPANSION:', [
+  'google_discovery_calendar_list_calendars',
+  'google_discovery_tasks_list_tasklists',
+  'google_discovery_gmail_list_labels',
+  'google_discovery_drive_list_files',
+  'google_discovery_sheets_get_spreadsheet',
+  'google_discovery_bigquery_list_datasets',
+  'google_discovery_storage_list_buckets',
+  'google_discovery_compute_list_instances',
+  'google_discovery_books_search_volumes',
+  'google_discovery_generativelanguage_list_models',
+  'google_discovery_civicinfo_find_divisions',
+].every((n) => toolNames.includes(n)));
 console.log('HAS_V040_PROTOCOL_TOOLS:', [
   'google_gmail_list_filters',
   'google_drive_list_permissions',
@@ -89,6 +116,8 @@ console.log('HAS_GMAIL_THREAD_TEMPLATE:', templates.resourceTemplates.some((t) =
 const prompts = await client.listPrompts();
 console.log('PROMPT_COUNT:', prompts.prompts.length);
 console.log('HAS_TRIAGE_PROMPT:', prompts.prompts.some((p) => p.name === 'triage-inbox'));
+console.log('HAS_LOG_ALERTING_PROMPT:', prompts.prompts.some((p) => p.name === 'log-alerting-review'));
+console.log('HAS_AUDIT_DIGEST_PROMPT:', prompts.prompts.some((p) => p.name === 'cross-service-audit-digest'));
 const rendered = await client.getPrompt({ name: 'triage-inbox', arguments: {} });
 console.log('TRIAGE_PROMPT_RENDERS:', JSON.stringify(rendered).includes('google_gmail_search_messages'));
 

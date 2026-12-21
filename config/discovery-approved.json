@@ -66,6 +66,226 @@
       "pathTemplate": "youtube/v3/videoCategories",
       "requiredScopes": [],
       "riskLevel": "read"
+    },
+    {
+      "toolName": "google_discovery_youtube_list_playlists",
+      "apiName": "youtube",
+      "version": "v3",
+      "methodId": "youtube.playlists.list",
+      "httpMethod": "GET",
+      "rootUrl": "https://youtube.googleapis.com/",
+      "pathTemplate": "youtube/v3/playlists",
+      "requiredScopes": [],
+      "riskLevel": "read"
+    },
+    {
+      "toolName": "google_discovery_youtube_list_playlist_items",
+      "apiName": "youtube",
+      "version": "v3",
+      "methodId": "youtube.playlistItems.list",
+      "httpMethod": "GET",
+      "rootUrl": "https://youtube.googleapis.com/",
+      "pathTemplate": "youtube/v3/playlistItems",
+      "requiredScopes": [],
+      "riskLevel": "read"
+    },
+    {
+      "toolName": "google_discovery_youtube_list_comment_threads",
+      "apiName": "youtube",
+      "version": "v3",
+      "methodId": "youtube.commentThreads.list",
+      "httpMethod": "GET",
+      "rootUrl": "https://youtube.googleapis.com/",
+      "pathTemplate": "youtube/v3/commentThreads",
+      "requiredScopes": [],
+      "riskLevel": "read"
+    },
+    {
+      "toolName": "google_discovery_youtube_list_channels",
+      "apiName": "youtube",
+      "version": "v3",
+      "methodId": "youtube.channels.list",
+      "httpMethod": "GET",
+      "rootUrl": "https://youtube.googleapis.com/",
+      "pathTemplate": "youtube/v3/channels",
+      "requiredScopes": [],
+      "riskLevel": "read"
+    },
+    {
+      "toolName": "google_discovery_youtube_list_subscriptions",
+      "apiName": "youtube",
+      "version": "v3",
+      "methodId": "youtube.subscriptions.list",
+      "httpMethod": "GET",
+      "rootUrl": "https://youtube.googleapis.com/",
+      "pathTemplate": "youtube/v3/subscriptions",
+      "requiredScopes": [],
+      "riskLevel": "read"
+    },
+    {
+      "toolName": "google_discovery_youtube_list_activities",
+      "apiName": "youtube",
+      "version": "v3",
+      "methodId": "youtube.activities.list",
+      "httpMethod": "GET",
+      "rootUrl": "https://youtube.googleapis.com/",
+      "pathTemplate": "youtube/v3/activities",
+      "requiredScopes": [],
+      "riskLevel": "read"
+    },
+    {
+      "toolName": "google_discovery_calendar_list_calendars",
+      "apiName": "calendar",
+      "version": "v3",
+      "methodId": "calendar.calendarList.list",
+      "httpMethod": "GET",
+      "rootUrl": "https://www.googleapis.com/",
+      "pathTemplate": "calendar/v3/users/me/calendarList",
+      "requiredScopes": ["https://www.googleapis.com/auth/calendar.readonly"],
+      "riskLevel": "read"
+    },
+    {
+      "toolName": "google_discovery_calendar_list_events",
+      "apiName": "calendar",
+      "version": "v3",
+      "methodId": "calendar.events.list",
+      "httpMethod": "GET",
+      "rootUrl": "https://www.googleapis.com/",
+      "pathTemplate": "calendar/v3/calendars/{calendarId}/events",
+      "requiredScopes": ["https://www.googleapis.com/auth/calendar.readonly"],
+      "riskLevel": "read"
+    },
+    {
+      "toolName": "google_discovery_tasks_list_tasklists",
+      "apiName": "tasks",
+      "version": "v1",
+      "methodId": "tasks.tasklists.list",
+      "httpMethod": "GET",
+      "rootUrl": "https://tasks.googleapis.com/",
+      "pathTemplate": "tasks/v1/users/@me/lists",
+      "requiredScopes": ["https://www.googleapis.com/auth/tasks.readonly"],
+      "riskLevel": "read"
+    },
+    {
+      "toolName": "google_discovery_tasks_list_tasks",
+      "apiName": "tasks",
+      "version": "v1",
+      "methodId": "tasks.tasks.list",
+      "httpMethod": "GET",
+      "rootUrl": "https://tasks.googleapis.com/",
+      "pathTemplate": "tasks/v1/lists/{tasklistId}/tasks",
+      "requiredScopes": ["https://www.googleapis.com/auth/tasks.readonly"],
+      "riskLevel": "read"
+    },
+    {
+      "toolName": "google_discovery_gmail_list_labels",
+      "apiName": "gmail",
+      "version": "v1",
+      "methodId": "gmail.users.labels.list",
+      "httpMethod": "GET",
+      "rootUrl": "https://gmail.googleapis.com/",
+      "pathTemplate": "gmail/v1/users/{userId}/labels",
+      "requiredScopes": ["https://www.googleapis.com/auth/gmail.readonly"],
+      "riskLevel": "read"
+    },
+    {
+      "toolName": "google_discovery_drive_list_files",
+      "apiName": "drive",
+      "version": "v3",
+      "methodId": "drive.files.list",
+      "httpMethod": "GET",
+      "rootUrl": "https://www.googleapis.com/",
+      "pathTemplate": "drive/v3/files",
+      "requiredScopes": ["https://www.googleapis.com/auth/drive.readonly"],
+      "riskLevel": "read"
+    },
+    {
+      "toolName": "google_discovery_sheets_get_spreadsheet",
+      "apiName": "sheets",
+      "version": "v4",
+      "methodId": "sheets.spreadsheets.get",
+      "httpMethod": "GET",
+      "rootUrl": "https://sheets.googleapis.com/",
+      "pathTemplate": "v4/spreadsheets/{spreadsheetId}",
+      "requiredScopes": ["https://www.googleapis.com/auth/spreadsheets.readonly"],
+      "riskLevel": "read"
+    },
+    {
+      "toolName": "google_discovery_bigquery_list_datasets",
+      "apiName": "bigquery",
+      "version": "v2",
+      "methodId": "bigquery.datasets.list",
+      "httpMethod": "GET",
+      "rootUrl": "https://bigquery.googleapis.com/",
+      "pathTemplate": "bigquery/v2/projects/{projectId}/datasets",
+      "requiredScopes": ["https://www.googleapis.com/auth/bigquery.readonly"],
+      "riskLevel": "read"
+    },
+    {
+      "toolName": "google_discovery_storage_list_buckets",
+      "apiName": "storage",
+      "version": "v1",
+      "methodId": "storage.buckets.list",
+      "httpMethod": "GET",
+      "rootUrl": "https://storage.googleapis.com/",
+      "pathTemplate": "storage/v1/b",
+      "requiredScopes": ["https://www.googleapis.com/auth/devstorage.read_only"],
+      "riskLevel": "read"
+    },
+    {
+      "toolName": "google_discovery_compute_list_instances",
+      "apiName": "compute",
+      "version": "v1",
+      "methodId": "compute.instances.aggregatedList",
+      "httpMethod": "GET",
+      "rootUrl": "https://compute.googleapis.com/",
+      "pathTemplate": "compute/v1/projects/{project}/aggregated/instances",
+      "requiredScopes": ["https://www.googleapis.com/auth/compute.readonly"],
+      "riskLevel": "read"
+    },
+    {
+      "toolName": "google_discovery_analyticsadmin_list_account_summaries",
+      "apiName": "analyticsadmin",
+      "version": "v1beta",
+      "methodId": "analyticsadmin.accountSummaries.list",
+      "httpMethod": "GET",
+      "rootUrl": "https://analyticsadmin.googleapis.com/",
+      "pathTemplate": "v1beta/accountSummaries",
+      "requiredScopes": ["https://www.googleapis.com/auth/analytics.readonly"],
+      "riskLevel": "read"
+    },
+    {
+      "toolName": "google_discovery_books_search_volumes",
+      "apiName": "books",
+      "version": "v1",
+      "methodId": "books.volumes.list",
+      "httpMethod": "GET",
+      "rootUrl": "https://books.googleapis.com/",
+      "pathTemplate": "books/v1/volumes",
+      "requiredScopes": [],
+      "riskLevel": "read"
+    },
+    {
+      "toolName": "google_discovery_generativelanguage_list_models",
+      "apiName": "generativelanguage",
+      "version": "v1beta",
+      "methodId": "generativelanguage.models.list",
+      "httpMethod": "GET",
+      "rootUrl": "https://generativelanguage.googleapis.com/",
+      "pathTemplate": "v1beta/models",
+      "requiredScopes": [],
+      "riskLevel": "read"
+    },
+    {
+      "toolName": "google_discovery_civicinfo_find_divisions",
+      "apiName": "civicinfo",
+      "version": "v2",
+      "methodId": "civicinfo.divisions.queryDivisionByAddress",
+      "httpMethod": "GET",
+      "rootUrl": "https://civicinfo.googleapis.com/",
+      "pathTemplate": "civicinfo/v2/divisionsByAddress",
+      "requiredScopes": [],
+      "riskLevel": "read"
     }
   ]
 }

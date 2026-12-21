@@ -40,7 +40,7 @@ export function createGeminiExtraModule(fetchFn: typeof fetch = fetch, apiKeyOve
         service: 'gemini',
         title: 'Generate Gemini Response (Streaming)',
         description:
-          'Generate text with streaming generation (alt=sse); the server consumes the chunk stream and returns the aggregated text plus chunk count and token usage.',
+          'Generate text with streaming generation (alt=sse); the server consumes the chunk stream and returns the aggregated text plus chunk count and token usage. Pass _stream: true to receive each generation chunk live as a notifications/message stream event.',
         inputSchema: z.object({
           prompt: z.string().min(1).max(200_000),
           model: z.string().default('gemini-3.5-flash'),
@@ -78,6 +78,18 @@ export function createGeminiExtraModule(fetchFn: typeof fetch = fetch, apiKeyOve
           const decoder = new TextDecoder();
           let buffer = '';
           const chunks: GeminiChunk[] = [];
+          let streamed = 0;
+          let cumulativeChars = 0;
+          const emitChunk = (chunk: GeminiChunk): void => {
+            const delta = (chunk.candidates ?? [])
+              .flatMap((c) => c.content?.parts ?? [])
+              .map((p) => p.text ?? '')
+              .join('');
+            if (!delta || !ctx.notifyStreamChunk) return;
+            cumulativeChars += delta.length;
+            streamed += 1;
+            ctx.notifyStreamChunk({ tool: 'google_gemini_generate_stream', index: streamed, delta, cumulativeChars });
+          };
           for (;;) {
             const { done, value } = await reader.read();
             if (done) break;
@@ -90,7 +102,9 @@ export function createGeminiExtraModule(fetchFn: typeof fetch = fetch, apiKeyOve
                 const json = line.slice(5).trim();
                 if (json && json !== '[DONE]') {
                   try {
-                    chunks.push(JSON.parse(json) as GeminiChunk);
+                    const parsed = JSON.parse(json) as GeminiChunk;
+                    chunks.push(parsed);
+                    emitChunk(parsed);
                   } catch {
                     // ignore malformed keep-alive lines
                   }
@@ -112,6 +126,7 @@ export function createGeminiExtraModule(fetchFn: typeof fetch = fetch, apiKeyOve
             chunkCount: chunks.length,
             finishReason,
             usageMetadata: chunks.at(-1)?.usageMetadata,
+            stream: { chunksDelivered: streamed, characters: cumulativeChars },
           };
         },
       },

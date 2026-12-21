@@ -2,7 +2,7 @@
 
 Curated tools exposed by the Unified Google Ecosystem MCP server, grouped by module. Every tool carries a risk level — `read`, `write`, `destructive`, or `external_send` — surfaced in its description and MCP annotations. `destructive` and `external_send` tools additionally require `_confirm: true` per call.
 
-**Totals:** 335 curated tools across 63 modules — 219 exposed in the default `READ_ONLY=true` posture; write/destructive/external_send tools (116) appear when `READ_ONLY=false`; approval-gated Discovery tools add 6 more by default (extendable via manifest). The server additionally exposes **resources** (static meta resources + 8 URI templates), **prompts** (6 recipes with argument completion), logging/progress notifications, resource subscriptions and elicitation-based confirmation (see README).
+**Totals:** 357 curated tools across 66 modules — 225 exposed in the default `READ_ONLY=true` posture; write/destructive/external_send tools (132) appear when `READ_ONLY=false`; approval-gated Discovery tools add 26 more by default (extendable via manifest). The server additionally exposes **resources** (static meta resources + 8 URI templates), **prompts** (8 recipes incl. log-based alerting and cross-service audit digests, with argument completion), **streaming tool results** (`_stream: true` chunked delivery on streaming tools), logging/progress notifications, resource subscriptions and elicitation-based confirmation (see README).
 
 ## Workspace
 
@@ -24,7 +24,7 @@ Curated tools exposed by the Unified Google Ecosystem MCP server, grouped by mod
 | workspace:script + workspace:extras (script) | Apps Script | list_processes (read), get_project (read), get_project_content (read), list_deployments (read) + run_function (write), create_project (write), update_content (write), create_deployment (write) |
 | workspace:groups + workspace:extras (groups) | Google Groups (Cloud Identity) | list_groups (read), list_memberships (read) + create_group (write), delete_group (destructive), add_member (write), remove_member (destructive) — requires a Workspace customer resource (`customers/my_customer`) |
 | workspace:admin | Admin SDK (Directory + Reports) & Vault | list_users (read), get_user (read), list_org_units (read), list_groups (read), list_audit_activities (read), get_customer_usage_report (read); vault: list_matters (read), get_matter (read), list_exports (read) — read-only by design (PII-minimal) |
-| workspace:classroom | Google Classroom | list_courses (read), get_course (read), list_course_work (read), list_announcements (read) |
+| workspace:classroom | Google Classroom | list_courses (read), get_course (read), list_course_work (read), list_announcements (read) + create_course_work (write), update_course_work (write), list_student_submissions (read), get_student_submission (read), grade_submission (write), return_submission (write) — coursework/submission write paths behind `classroom.coursework.me` / `classroom.coursework.students` |
 
 ## Cloud
 
@@ -45,8 +45,11 @@ Curated tools exposed by the Unified Google Ecosystem MCP server, grouped by mod
 | cloud:spanner | Cloud Spanner | list_instances (read) |
 | cloud:bigtable | Cloud Bigtable | list_instances (read) |
 | cloud:vertex | Vertex AI | generate_content (read; Gemini on `publishers/google/models` with system instruction, temperature, token caps), list_endpoints (read) |
+| cloud:vertex-jobs | Vertex AI batch prediction + tuning | batch prediction: create (write; model + GCS input/output, dedicated resources), list (read), get (read), cancel (write); tuning: create (write; supervised spec with training/validation datasets, epochs, learning-rate multiplier, adapter size), list (read), get (read), cancel (write) |
+| cloud:documentai | Document AI | list_processors (read), get_processor (read), list_processor_versions (read), process_document (read; inline base64 document), batch_process_documents (write; GCS prefix or individual documents, LRO) |
+| cloud:trace | Cloud Trace | list_traces (read; v1 read API with filters/time windows/views), get_trace (read; full span tree), write_spans (write; v2 batchWrite span ingestion) |
 | cloud:ops | Cloud management | bigquery: create_dataset (write), delete_dataset (destructive), create_table (write), delete_table (destructive), cancel_job (write), get_job (read); storage: create_bucket (write), delete_bucket (destructive), copy_object (write), get_bucket_iam_policy (read); logging: list_sinks (read), create_sink (write), delete_sink (destructive), create_metric (write); monitoring: list_timeseries (read), create_alert_policy (write), delete_alert_policy (destructive); iam: get_project_iam_policy (read), set_project_iam_policy (destructive, etag-guarded); compute: stop_instance (destructive), start_instance (write); run: scale_service (write); scheduler: run_job (write); tasks: create_task (write); build: trigger_build (write); gke: list_node_pools (read), resize_node_pool (destructive); dns: create_change (write), list_records (read) |
-| cloud:ai | Cloud AI | vertex: generate_content_stream (read, SSE-aggregated), embed_text (read); vision: annotate_image (read; labels/OCR/landmarks/logos/faces/objects/safety); language: analyze_sentiment, analyze_entities (read); speech: transcribe (read); tts: synthesize (read) |
+| cloud:ai | Cloud AI | vertex: generate_content_stream (read, SSE-aggregated, `_stream` chunk events), embed_text (read); vision: annotate_image (read; labels/OCR/landmarks/logos/faces/objects/safety); language: analyze_sentiment, analyze_entities (read); speech: transcribe (read); tts: synthesize (read) |
 | cloud:ops-extras | Cloud ops & data | errorreporting: list_events, list_groups (read); profiler: list_profiles (read); alloydb: list_clusters, list_instances (read); memorystore: list_instances (read); networking: list_networks, list_subnetworks, list_firewall_rules (read, flags 0.0.0.0/0 ingress), list_forwarding_rules, list_security_policies (read); data: dataflow_list_jobs, dataproc_list_clusters, composer_list_environments (read) |
 
 ## Firebase
@@ -86,7 +89,7 @@ Not integrated by design: **Firebase Dynamic Links** (shut down 2025-08-25), Cra
 | Module id | Service | Tools (risk) |
 | --- | --- | --- |
 | media:youtube + media:youtube-management | YouTube Data API v3 | search, get_videos, get_channels, list_playlist_items, list_comments, list_subscriptions (all read) + create_playlist (write), add_video_to_playlist (write), post_comment (external_send), delete_playlist_item (destructive) |
-| ai:gemini + ai:gemini-extras | Gemini API | generate (read; system instruction, temperature, JSON schema), list_models (read), embed (read) + generate_stream (read, SSE-aggregated), count_tokens (read), list_files (read), get_file (read), generate_image (read; image-capable models) |
+| ai:gemini + ai:gemini-extras | Gemini API | generate (read; system instruction, temperature, JSON schema), list_models (read), embed (read) + generate_stream (read, SSE-aggregated, `_stream` chunk events), count_tokens (read), list_files (read), get_file (read), generate_image (read; image-capable models) |
 | services:search | Translate + Programmable Search + Books | translate_text, translate_list_languages, customsearch_web_search, books_search, books_get_volume (all read) |
 | services:translate-glossaries | Cloud Translation v3 | list_glossaries (read), get_glossary (read), create_glossary (write, GCS source, LRO), delete_glossary (destructive) |
 | analytics:ga4 | Google Analytics + Search Console | ga4: run_report (read), list_accounts (read), list_properties (read); searchconsole: list_sites (read), query (read: search analytics) |
@@ -101,7 +104,7 @@ Not integrated by design: **Firebase Dynamic Links** (shut down 2025-08-25), Cra
 | discovery | google_meta_discover_apis (public catalogue; `approvedForExecution` reflects the approval manifest), google_meta_inspect_api (read; full Discovery document inspection with on-disk caching) |
 | workflow:workspace | prepare_project_report, prepare_meeting_brief, daily_digest (multi-service reads with structured partial-failure reporting) |
 | workflow:cloud | google_cloud_project_inventory — 9-service project sweep (project, enabled APIs, billing, Storage, BigQuery, Cloud Run, GKE, Spanner, Bigtable) with structured partial-failure reporting |
-| generated (manifest) | PageSpeed audit, Translate language list, Books volume get, YouTube search, video categories, Programmable Search — extend via `config/discovery-approved.json` and the `discovery` CLI |
+| generated (manifest) | 26 vetted read-only entries: PageSpeed audit, Translate language list, Books volume get/search, YouTube search/video categories/playlists/playlist items/comment threads/channels/subscriptions/activities, Programmable Search, Calendar calendar list + events, Tasks task lists + tasks, Gmail labels, Drive files, Sheets spreadsheet get, BigQuery datasets, Storage buckets, Compute aggregated instances, Analytics Admin account summaries, Gemini API models, Civic Information divisions — extend via `config/discovery-approved.json` and the `discovery` CLI |
 
 ## Authentication modes per family
 
