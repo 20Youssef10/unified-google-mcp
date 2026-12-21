@@ -95,6 +95,15 @@ export class OAuthManager {
     return bundle;
   }
 
+  /** True when any interactive OAuth account is stored for this alias. */
+  async hasAccount(accountId: string): Promise<boolean> {
+    if (!this.tokenStore) {
+      return false;
+    }
+    const bundle = await this.tokenStore.get(accountId).catch(() => undefined);
+    return Boolean(bundle);
+  }
+
   async getAuthenticatedClient(
     accountId: string,
     requiredScopes: readonly string[],

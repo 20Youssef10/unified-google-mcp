@@ -129,6 +129,52 @@ export function createWorkflowModule(getEngine: () => ExecutionEngine): Integrat
           return { topic: input.topic, ...outcome };
         },
       },
+      {
+        name: 'google_workspace_daily_digest',
+        service: 'workflow',
+        title: 'Daily Digest',
+        description:
+          'Compose a morning digest: today’s calendar events, unread inbox highlights, open tasks, and a Drive file changed today summary. Reports partial failures cleanly.',
+        inputSchema: z.object({
+          maxEvents: z.number().int().min(1).max(20).default(10),
+          maxMails: z.number().int().min(1).max(20).default(10),
+          maxTasks: z.number().int().min(1).max(20).default(15),
+        }),
+        requiredScopes: [],
+        riskLevel: 'read',
+        tier: 'core',
+        async handler(input, ctx) {
+          const today = new Date();
+          const dayStart = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate())).toISOString();
+          const dayEnd = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + 1)).toISOString();
+          const outcome = await runSteps(getEngine(), ctx.accountId, ctx.requestId, [
+            {
+              step: 'calendar',
+              tool: 'google_calendar_list_events',
+              args: { timeMin: dayStart, timeMax: dayEnd, maxResults: input.maxEvents },
+            },
+            {
+              step: 'gmail_unread',
+              tool: 'google_gmail_search_messages',
+              args: { query: 'is:unread newer_than:1d', maxResults: input.maxMails },
+            },
+            {
+              step: 'tasks',
+              tool: 'google_tasks_list_tasks',
+              args: { tasklist: '@default', maxResults: input.maxTasks },
+            },
+            {
+              step: 'drive_changed_today',
+              tool: 'google_drive_search_files',
+              args: {
+                query: `modifiedTime > '${today.toISOString().slice(0, 10)}' and trashed = false`,
+                pageSize: input.maxEvents,
+              },
+            },
+          ]);
+          return { date: dayStart.slice(0, 10), ...outcome };
+        },
+      },
     ],
   };
 }

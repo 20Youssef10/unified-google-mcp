@@ -1,59 +1,60 @@
-# Google Ecosystem Integration Catalogue
+# Integration Catalogue
 
-This catalogue classifies every candidate Google service based on verified official documentation (December 2026). It never claims universal coverage merely because a Discovery Document exists.
+Curated tools exposed by the Unified Google Ecosystem MCP server, grouped by module. Every tool carries a risk level — `read`, `write`, `destructive`, or `external_send` — surfaced in its description and MCP annotations. `destructive` and `external_send` tools additionally require `_confirm: true` per call.
 
-## Classification Key
-- **Official MCP:** Google provides a managed remote MCP server (`Streamable HTTP`).
-- **Direct REST:** Curated TypeScript adapter via `googleapis` (`191.0.0`).
-- **Discovery (Gated):** Candidate tools generated from Discovery API `v1`, disabled until reviewed and approved.
-- **Unsupported:** No public API or official MCP server; excluded from execution.
+## Workspace
 
-## 1. Google Workspace
+| Module id | Service | Tools (risk) |
+| --- | --- | --- |
+| workspace:gmail | Gmail | search_messages (read), get_message (read), read_message_body (read), list_threads (read), get_thread (read), list_labels (read), get_attachment (read), send_message (external_send), reply_to_message (external_send), create_draft (write), modify_labels (write), trash_message (destructive) |
+| workspace:drive | Drive | search_files (read), get_file (read), download_file (read), upload_file (write), create_folder (write), copy_file (write), share_file (external_send), delete_file (destructive) |
+| workspace:docs | Docs | get_document (read), read_text (read), create_document (write), insert_text (write) |
+| workspace:sheets | Sheets | read_range (read), get_spreadsheet (read), create_spreadsheet (write), append_rows (write), update_range (write), clear_range (write) |
+| workspace:calendar | Calendar | list_events (read), get_event (read), list_calendars (read), freebusy (read), create_event (write, optional Meet link), update_event (write), delete_event (destructive) |
+| workspace:slides | Slides | get_presentation (read), read_slide_text (read), create_presentation (write) |
+| workspace:tasks | Tasks | list_tasklists (read), list_tasks (read), create_task (write), complete_task (write), delete_task (destructive) |
+| workspace:chat | Chat | list_spaces (read), list_messages (read), list_members (read), send_message (external_send) |
+| workspace:people | People | search_contacts (read), list_connections (read), get_profile (read) |
+| workspace:forms | Forms | get_form (read), list_responses (read) |
 
-| Service | Classification | Primary Auth | Default v1 Scope Posture | Initial Target |
-| --- | --- | --- | --- | --- |
-| **Gmail** | Official MCP + Direct REST | OAuth 2.0 | Restricted (`gmail.readonly` / `gmail.modify` warning); `gmail.send` sensitive | **M4 (Core)** |
-| **Google Drive** | Official MCP + Direct REST | OAuth 2.0 | Non-sensitive `drive.file` default; `drive.readonly` opt-in | **M4 (Core)** |
-| **Google Docs** | Official MCP + Direct REST | OAuth 2.0 | Per-file / `documents` opt-in | **M4 (Core)** |
-| **Google Sheets** | Official MCP + Direct REST | OAuth 2.0 | Per-file / `spreadsheets` opt-in | **M4 (Core)** |
-| **Google Calendar** | Official MCP + Direct REST | OAuth 2.0 | `calendar.readonly` / `calendar.events` | **M4 (Core)** |
-| **Google Slides** | Official MCP + Direct REST | OAuth 2.0 | `presentations` opt-in | **M4 (Extended)** |
-| **Google Tasks** | Official MCP + Direct REST | OAuth 2.0 | `tasks.readonly` / `tasks` | **M4 (Extended)** |
-| **Google Chat** | Official MCP + Direct REST | OAuth 2.0 + Chat App setup | Chat scopes (Workspace org) | **M4 (Extended)** |
-| **People / Contacts** | Official MCP + Direct REST | OAuth 2.0 | `contacts.readonly` opt-in | **M4 (Extended)** |
+## Cloud
 
-## 2. Google Cloud Platform
+| Module id | Service | Tools (risk) |
+| --- | --- | --- |
+| cloud:storage | Cloud Storage | list_buckets (read), list_objects (read), get_object_metadata (read), download_object (read), upload_object (write), delete_object (destructive) |
+| cloud:bigquery | BigQuery | list_datasets (read), list_tables (read), get_table (read), query (read, dry-run capable), insert_rows (write) |
+| cloud:logging | Cloud Logging | list_entries (read) |
+| cloud:platform | Cloud Platform | projects_get, pubsub_list_topics, pubsub_list_subscriptions (read); pubsub_publish (external_send); run_list_services, run_get_service, compute_list_instances, iam_list_service_accounts, secretmanager_list_secrets (read, metadata only), firestore_list_documents (read), monitoring_list_alert_policies (read), sqladmin_list_instances (read), billing_get_project_billing_info (read), serviceusage_list_enabled_apis (read), billing_list_services_skus (read) |
 
-| Service | Classification | Primary Auth | Notes | Initial Target |
-| --- | --- | --- | --- | --- |
-| **BigQuery** | Official MCP (`https://bigquery.googleapis.com/mcp`) + Direct REST | IAM / SA / OAuth | Requires `roles/mcp.toolUser` + BQ roles | **M6** |
-| **Cloud Storage** | Official MCP + Direct REST | IAM / SA / OAuth | Bucket/object read default; write gated | **M6** |
-| **Cloud Run** | Official MCP + Direct REST | IAM / SA | Deployment actions strictly confirmation-gated | **M6** |
-| **Compute Engine** | Official MCP + Discovery (Gated) | IAM / SA | Read-only status default | **M6** |
-| **Cloud Logging & Monitoring** | Official MCP + Direct REST | IAM / SA | Read-only observability | **M6** |
-| **Secret Manager** | Direct REST (Restricted) | IAM / SA | **Disabled by default**; metadata-only unless explicitly allowlisted | **M6 (Optional)** |
+## Maps Platform
 
-## 3. Maps Platform
+| Tool | Risk | Notes |
+| --- | --- | --- |
+| google_maps_geocode / reverse_geocode | read | Legacy Geocoding web service |
+| google_maps_get_directions | read | Routes API v2 `computeRoutes` (DRIVE/WALK/BICYCLE/TRANSIT/TWO_WHEELER) |
+| google_maps_distance_matrix | read | Routes API `computeRouteMatrix` |
+| google_maps_search_places / nearby_search / place_details | read | Places API (New) with field masks |
+| google_maps_timezone / elevation | read | Legacy web services |
+| google_maps_validate_address | read | Address Validation API |
 
-| Service | Classification | Primary Auth | Notes | Initial Target |
-| --- | --- | --- | --- | --- |
-| **Maps / Places / Routes** | Official MCP + Direct REST | API key / OAuth | Read-only geo queries | **M6** |
-| **Geocoding** | Direct REST | API key | Address/coordinate resolution | **M6** |
+## Media, AI, Services
 
-## 4. Media & Communication
+| Module id | Service | Tools (risk) |
+| --- | --- | --- |
+| media:youtube | YouTube Data API v3 | search, get_videos, get_channels, list_playlist_items, list_comments, list_subscriptions (all read) |
+| ai:gemini | Gemini API | generate (read; system instruction, temperature, JSON schema), list_models (read), embed (read) |
+| services:search | Translate + Programmable Search + Books | translate_text, translate_list_languages, customsearch_web_search, books_search, books_get_volume (all read) |
+| developer:knowledge | Developer Knowledge MCP (official remote server) | search, get_documents, answer_query (all read, proxied) |
 
-| Service | Classification | Primary Auth | Notes | Initial Target |
-| --- | --- | --- | --- | --- |
-| **YouTube Data API v3** | Direct REST | OAuth 2.0 / API key | No official YouTube MCP server verified; search/metadata read-only first | **M6** |
+## Meta, Workflows, Discovery
 
-## 5. Developer Ecosystem
+| Module id | Tools |
+| --- | --- |
+| meta:core | google_meta_health, google_meta_list_modules, google_meta_list_tools |
+| discovery | google_meta_discover_apis (public catalogue; execution stays gated by the approval manifest) |
+| workflow:workspace | prepare_project_report, prepare_meeting_brief, daily_digest (multi-service reads with structured partial-failure reporting) |
+| generated (manifest) | PageSpeed audit, Translate language list, Books volume get — extend via `config/discovery-approved.json` |
 
-| Service | Classification | Primary Auth | Notes | Initial Target |
-| --- | --- | --- | --- | --- |
-| **Developer Knowledge** | Official MCP | Google Cloud / OAuth | Searches official Google developer docs | **M6** |
-| **Android Management API** | Official MCP | IAM / SA | Device fleet health (enterprise) | **Optional** |
-| **Firebase / Play Developer** | Direct REST / Discovery (Gated) | OAuth / SA | High-risk release actions strictly confirmation-gated | **Post-v1** |
+## Official Google remote MCP endpoints (verified Dec 2026)
 
-## 6. Long-Tail & Unsupported
-- **Discovery-listed public APIs** (e.g., Translate, Books, Civic Info, Search Console): **Discovery (Gated)** — inspectable via `google_meta_discover_apis`, disabled until approved.
-- **Consumer-only / undocumented APIs** (e.g., Google Keep personal consumer API without Workspace Enterprise, undocumented web endpoints): **Unsupported**.
+The endpoint catalogue in `src/integrations/mcp-proxy/official-endpoints.ts` is verified against Google's documentation: Workspace product servers are GA (since 2026-11-24) at `https://<product>mcp.googleapis.com/mcp/v1` (People serves on `people.googleapis.com/mcp/v1`); Google Cloud exposes 40+ MCP servers (BigQuery, Storage `/storage/mcp`, Logging, Monitoring, Cloud Run, Compute, Firestore, …); Maps tools at `mapstools.googleapis.com/mcp`; Developer Knowledge at `developerknowledge.googleapis.com/mcp`. The proxy connector enforces the `https://*.googleapis.com` origin policy.

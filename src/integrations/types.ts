@@ -15,6 +15,7 @@ export interface ExecutionContext {
   abortSignal: AbortSignal;
   getAuthClient: (requiredScopes: readonly string[]) => Promise<unknown>;
   apiKey?: string;
+  cseCx?: string;
 }
 
 export interface ToolDefinition<TInput extends z.ZodTypeAny = z.ZodTypeAny> {
@@ -31,7 +32,7 @@ export interface ToolDefinition<TInput extends z.ZodTypeAny = z.ZodTypeAny> {
 
 export interface IntegrationModule {
   id: string;
-  category: 'workspace' | 'cloud' | 'maps' | 'media' | 'developer' | 'meta' | 'workflow';
+  category: 'workspace' | 'cloud' | 'maps' | 'media' | 'developer' | 'meta' | 'workflow' | 'ai' | 'services';
   displayName: string;
   mode: IntegrationMode;
   requiredScopes: readonly string[];

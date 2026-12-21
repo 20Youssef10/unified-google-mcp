@@ -1,0 +1,23 @@
+{
+  "comment": "VS Code mcp.json (workspace .vscode/mcp.json or user profile mcp.json). type=stdio for local, type=http for the Streamable HTTP deployment.",
+  "servers": {
+    "google-ecosystem-stdio": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["/absolute/path/to/unified-google-mcp/dist/index.js"],
+      "env": {
+        "GOOGLE_MCP_MASTER_KEY": "<32-byte-base64>",
+        "GOOGLE_OAUTH_CLIENT_ID": "<client-id>",
+        "GOOGLE_OAUTH_CLIENT_SECRET": "<client-secret>",
+        "GOOGLE_API_KEY": "<api-key>"
+      }
+    },
+    "google-ecosystem-http": {
+      "type": "http",
+      "url": "http://127.0.0.1:8080/mcp",
+      "headers": {
+        "Authorization": "Bearer <token>"
+      }
+    }
+  }
+}

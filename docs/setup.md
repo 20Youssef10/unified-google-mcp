@@ -1,7 +1,7 @@
 # Setup Guide
 
 ## 1. Prerequisites
-- **Node.js `26.15.1` LTS** (or `>=24.24.0` Maintenance LTS as fallback). If using `nvm`:
+- **Node.js `26.15.1` LTS recommended** (or any `>=24` LTS; Node 24 is unaffected by CVE-2026-143945). If using `nvm`:
   ```bash
   nvm install 26.15.1
   nvm use
@@ -23,3 +23,16 @@
 
 ## 4. Account Connection (Post-M3)
 Once M3 is implemented, authenticate accounts via the built-in CLI (e.g., personal and work aliases) using PKCE loopback login.
+
+
+## 5. API Keys (optional but recommended)
+Set `GOOGLE_API_KEY` to power the API-key-authenticated families: Maps Platform, YouTube public search, Translate, Books, Developer Knowledge MCP, and Gemini (or a dedicated `GOOGLE_GEMINI_API_KEY`). For Programmable Search, also set `GOOGLE_CSE_CX` (your engine id) and optionally `GOOGLE_CSE_KEY`.
+
+## 6. Service-account / headless mode
+Set `GOOGLE_APPLICATION_CREDENTIALS` to a service-account key file and (optionally) `GOOGLE_CLOUD_PROJECT`. When no interactive OAuth account is stored for the requested alias, the execution engine falls back to Application Default Credentials — ideal for Cloud tooling on servers and CI. OAuth accounts are always preferred when present.
+
+## 7. Verify your install
+```bash
+npm run build && npm test && node scripts/smoke-stdio.mjs
+```
+The smoke script boots the built server over STDIO, lists tools and asserts fail-closed behaviour (no credentials => AUTH_REQUIRED; destructive tool without `_confirm` => CONFIRMATION_REQUIRED).

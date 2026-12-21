@@ -23,11 +23,17 @@ export const DEFAULT_ENABLED_MODULES = [
   'workspace:tasks',
   'workspace:chat',
   'workspace:people',
+  'workspace:forms',
   'cloud:storage',
   'cloud:bigquery',
   'cloud:logging',
+  'cloud:platform',
   'maps:platform',
   'media:youtube',
+  'ai:gemini',
+  'services:search',
+  'services:translate',
+  'services:books',
   'developer:knowledge',
   'discovery',
   'workflow:workspace',
@@ -43,6 +49,7 @@ export const EnvConfigSchema = z.object({
   ALLOW_UNAUTHENTICATED_LOOPBACK: BooleanStringSchema.default(false),
   MCP_ALLOWED_ORIGINS: CommaListSchema.default([]),
   MCP_MAX_BODY_BYTES: z.coerce.number().int().min(1024).max(10 * 1024 * 1024).default(1_048_576),
+  MCP_TOOL_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(600_000).default(30_000),
 
   READ_ONLY: BooleanStringSchema.default(true),
   REQUIRE_CONFIRMATION: BooleanStringSchema.default(true),
@@ -58,6 +65,11 @@ export const EnvConfigSchema = z.object({
   GOOGLE_CLOUD_PROJECT: z.string().optional(),
   GOOGLE_APPLICATION_CREDENTIALS: z.string().optional(),
   GOOGLE_API_KEY: z.string().optional(),
+  /** Dedicated Gemini key; falls back to GOOGLE_API_KEY when absent. */
+  GOOGLE_GEMINI_API_KEY: z.string().optional(),
+  /** Programmable Search Engine id (cx) for the google_customsearch tool. */
+  GOOGLE_CSE_CX: z.string().optional(),
+  GOOGLE_CSE_KEY: z.string().optional(),
 
   DISCOVERY_CACHE_DIR: z.string().min(1).default('./.data/discovery-cache'),
   DISCOVERY_APPROVED_MANIFEST: z.string().min(1).default('./config/discovery-approved.json'),

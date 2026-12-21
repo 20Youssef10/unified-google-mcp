@@ -1,12 +1,13 @@
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import type { AppConfig } from '../config/env.js';
 import type { AppLogger } from '../logging/logger.js';
-import { buildMcpServer, createSharedPlatform } from '../server/create-server.js';
+import { buildMcpServer, createSharedPlatform, registerApprovedDiscoveryTools } from '../server/create-server.js';
 
-export function startStdioServer(config: AppConfig, logger: AppLogger): { close: () => Promise<void> } {
+export async function startStdioServer(config: AppConfig, logger: AppLogger): Promise<{ close: () => Promise<void> }> {
   const shared = createSharedPlatform({ config, logger });
+  const discoveryCount = await registerApprovedDiscoveryTools(shared, config);
   logger.info(
-    { transport: 'stdio', tools: shared.registry.listTools().length, readOnly: config.READ_ONLY },
+    { transport: 'stdio', tools: shared.registry.listTools().length, discoveryTools: discoveryCount, readOnly: config.READ_ONLY },
     'Starting Unified Google Ecosystem MCP Server (STDIO)',
   );
 

@@ -11,6 +11,7 @@ export interface ExecutionEngineOptions {
   logger: AppLogger;
   getAuthClient: (accountId: string, requiredScopes: readonly string[]) => Promise<unknown>;
   apiKey?: string;
+  cseCx?: string;
   defaultAccountId?: string;
   timeoutMs?: number;
   maxRetries?: number;
@@ -54,6 +55,7 @@ export class ExecutionEngine {
   private readonly logger: AppLogger;
   private readonly getAuthClient: (accountId: string, requiredScopes: readonly string[]) => Promise<unknown>;
   private readonly apiKey?: string;
+  private readonly cseCx?: string;
   private readonly defaultAccountId: string;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
@@ -65,6 +67,7 @@ export class ExecutionEngine {
     this.logger = options.logger;
     this.getAuthClient = options.getAuthClient;
     this.apiKey = options.apiKey;
+    this.cseCx = options.cseCx;
     this.defaultAccountId = options.defaultAccountId ?? 'default';
     this.timeoutMs = options.timeoutMs && options.timeoutMs > 0 ? options.timeoutMs : 20_000;
     this.maxRetries = options.maxRetries !== undefined && options.maxRetries >= 0 ? options.maxRetries : 2;
@@ -115,6 +118,7 @@ export class ExecutionEngine {
           confirmed: explicitConfirm,
           getAuthClient: (scopes) => this.getAuthClient(accountId, scopes),
           apiKey: this.apiKey,
+          cseCx: this.cseCx,
         },
         req.abortSignal,
       );
@@ -170,6 +174,7 @@ export class ExecutionEngine {
       confirmed: boolean;
       getAuthClient: (requiredScopes: readonly string[]) => Promise<unknown>;
       apiKey?: string;
+      cseCx?: string;
     },
     callerSignal?: AbortSignal,
   ): Promise<unknown> {

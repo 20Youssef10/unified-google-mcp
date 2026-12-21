@@ -18,7 +18,7 @@ async function main(): Promise<void> {
   if (config.MCP_TRANSPORT === 'http') {
     await startHttpServer(config, logger);
   } else {
-    startStdioServer(config, logger);
+    await startStdioServer(config, logger);
   }
 }
 

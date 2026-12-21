@@ -1,4 +1,38 @@
 {
   "version": 1,
-  "entries": []
+  "entries": [
+    {
+      "toolName": "google_pagespeed_run_audit",
+      "apiName": "pagespeedonline",
+      "version": "v5",
+      "methodId": "pagespeedonline.pagespeedapi.runpagespeed",
+      "httpMethod": "GET",
+      "rootUrl": "https://www.googleapis.com/",
+      "pathTemplate": "pagespeedonline/v5/runPagespeed",
+      "requiredScopes": [],
+      "riskLevel": "read"
+    },
+    {
+      "toolName": "google_translate_discover_languages",
+      "apiName": "translate",
+      "version": "v2",
+      "methodId": "language.get",
+      "httpMethod": "GET",
+      "rootUrl": "https://translation.googleapis.com/",
+      "pathTemplate": "language/translate/v2/languages",
+      "requiredScopes": [],
+      "riskLevel": "read"
+    },
+    {
+      "toolName": "google_books_discovery_get_volume",
+      "apiName": "books",
+      "version": "v1",
+      "methodId": "books.volumes.get",
+      "httpMethod": "GET",
+      "rootUrl": "https://www.googleapis.com/",
+      "pathTemplate": "books/v1/volumes/{volumeId}",
+      "requiredScopes": [],
+      "riskLevel": "read"
+    }
+  ]
 }
