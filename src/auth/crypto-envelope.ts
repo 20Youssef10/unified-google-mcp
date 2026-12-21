@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, randomBytes, scrypt } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHash, randomBytes, scrypt } from 'node:crypto';
 import { chmod, mkdir, open, rename, unlink, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
@@ -28,6 +28,35 @@ export function deriveKeyAsync(masterKey: string, salt: Buffer): Promise<Buffer>
       else resolve(derivedKey);
     });
   });
+}
+
+/**
+ * T-015 (performance note): scrypt with N=16384 is expensive (~50-100 ms per
+ * call), and every read of an encrypted file decrypts an envelope that uses
+ * the SAME persisted salt — so repeated decrypts re-derived the same key over
+ * and over (resolveAuthClient alone does two full decrypts per tool call).
+ * The decrypt path therefore memoises the derived key keyed by
+ * hash(masterKey)+salt (an LRU of 4; master-key hash prefix guarantees two
+ * stores with different master keys never collide on the same salt). The
+ * encrypt path stays uncached — it always uses a fresh random salt, so a
+ * cache entry there would be pure pollution. The derived key was already
+ * held in process memory during every decryption; memoising a handful of
+ * them adds no new exposure class (the master key itself is in memory too).
+ */
+const DERIVED_KEY_CACHE_MAX = 4;
+const derivedKeyCache = new Map<string, Buffer>();
+
+async function deriveKeyCached(masterKey: string, salt: Buffer): Promise<Buffer> {
+  const cacheKey = `${createHash('sha256').update(masterKey, 'utf8').digest('hex').slice(0, 16)}:${salt.toString('base64')}`;
+  const cached = derivedKeyCache.get(cacheKey);
+  if (cached !== undefined) return cached;
+  const derived = await deriveKeyAsync(masterKey, salt);
+  derivedKeyCache.set(cacheKey, derived);
+  if (derivedKeyCache.size > DERIVED_KEY_CACHE_MAX) {
+    const oldest = derivedKeyCache.keys().next().value;
+    if (oldest !== undefined) derivedKeyCache.delete(oldest);
+  }
+  return derived;
 }
 
 /** Encrypt an arbitrary JSON-serialisable payload into an AES-256-GCM envelope. */
@@ -68,7 +97,7 @@ export async function decryptEnvelopeToJson<T>(
   if (salt.length !== 16 || iv.length !== 12 || tag.length !== 16) {
     throw new Error('Corrupt encrypted envelope (invalid salt/iv/tag length).');
   }
-  const key = await deriveKeyAsync(masterKey, salt);
+  const key = await deriveKeyCached(masterKey, salt);
   const decipher = createDecipheriv('aes-256-gcm', key, iv);
   decipher.setAAD(aad);
   decipher.setAuthTag(tag);

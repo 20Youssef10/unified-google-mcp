@@ -54,6 +54,16 @@ interface SessionSubscription {
   uris: Set<string>;
 }
 
+/**
+ * Composite map key: account + session. Subscriptions are NEVER shared
+ * across accounts even in stateless deployments (every request then maps to
+ * the same "stateless" session id) — HIGH-001: keying on sessionId alone
+ * let user B's URIs land in user A's entry and broadcast across tenants.
+ */
+function subscriptionKey(sessionKey: string, accountId: string): string {
+  return `${accountId}\u0000${sessionKey}`;
+}
+
 /** Per-session cap on subscribed URIs and total cap across sessions (bounded memory). */
 const MAX_URIS_PER_SESSION = 50;
 const MAX_SESSIONS = 5_000;
@@ -64,7 +74,8 @@ export class ResourceSubscriptionTracker {
   constructor(private readonly server: McpServer) {}
 
   subscribe(sessionKey: string, uri: string, accountId: string): void {
-    let entry = this.subscriptions.get(sessionKey);
+    const key = subscriptionKey(sessionKey, accountId);
+    let entry = this.subscriptions.get(key);
     if (!entry) {
       if (this.subscriptions.size >= MAX_SESSIONS) {
         // Drop the oldest-tracked session before adding a new one.
@@ -72,21 +83,28 @@ export class ResourceSubscriptionTracker {
         if (oldest !== undefined) this.subscriptions.delete(oldest);
       }
       entry = { accountId, uris: new Set() };
-      this.subscriptions.set(sessionKey, entry);
+      this.subscriptions.set(key, entry);
     }
     if (entry.uris.size < MAX_URIS_PER_SESSION) entry.uris.add(uri);
   }
 
-  unsubscribe(sessionKey: string, uri: string): void {
-    this.subscriptions.get(sessionKey)?.uris.delete(uri);
-    if (this.subscriptions.get(sessionKey)?.uris.size === 0) {
-      this.subscriptions.delete(sessionKey);
-    }
+  /** Only the caller's own account-scoped entry is touched — one user can never unsubscribe another user's URIs. */
+  unsubscribe(sessionKey: string, uri: string, accountId: string): void {
+    const key = subscriptionKey(sessionKey, accountId);
+    const entry = this.subscriptions.get(key);
+    if (!entry || entry.accountId !== accountId) return;
+    entry.uris.delete(uri);
+    if (entry.uris.size === 0) this.subscriptions.delete(key);
   }
 
   /** Drop every subscription of one session (transports call this on disconnect). */
   clearSession(sessionKey: string): void {
-    this.subscriptions.delete(sessionKey);
+    // Keys are composite (account\u0000session): drop every account's entry
+    // whose session part matches, never just one tenant's.
+    const suffix = `\u0000${sessionKey}`;
+    for (const key of [...this.subscriptions.keys()]) {
+      if (key.endsWith(suffix)) this.subscriptions.delete(key);
+    }
   }
 
   /**
@@ -127,8 +145,9 @@ export class ResourceSubscriptionTracker {
       'resources/subscribe',
       { params },
       async (req: { uri: string }, ctx: ServerContext) => {
-        // Subscriptions are bound to the requesting account so broadcast
-        // invalidation never crosses accounts.
+        // Subscriptions are keyed by BOTH account and session: stateless
+        // deployments (no sessionId) must never funnel every tenant into one
+        // shared 'stateless' bucket (HIGH-001).
         this.subscribe(ctx.sessionId ?? 'stateless', req.uri, getRequestAccount() ?? 'default');
         return {};
       },
@@ -137,7 +156,7 @@ export class ResourceSubscriptionTracker {
       'resources/unsubscribe',
       { params },
       async (req: { uri: string }, ctx: ServerContext) => {
-        this.unsubscribe(ctx.sessionId ?? 'stateless', req.uri);
+        this.unsubscribe(ctx.sessionId ?? 'stateless', req.uri, getRequestAccount() ?? 'default');
         return {};
       },
     );

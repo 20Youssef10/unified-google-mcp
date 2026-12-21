@@ -58,7 +58,10 @@ export interface RegisteredClient {
   tokenEndpointAuthMethod: 'none' | 'client_secret_post' | 'client_secret_basic';
   clientSecret?: string;
   clientSecretHash?: Buffer;
+  /** Raw registration access token — in memory ONLY (returned exactly once in the RFC 7591 201 response); empty after a state restore. */
   registrationAccessToken: string;
+  /** SHA-256 digest of the registration access token — the only form persisted (LOW-007). */
+  registrationAccessTokenHash: string;
   createdAt: number;
   /** How the client was onboarded: RFC 7591 DCR (legacy) or a 2026-07-28 CIMD metadata document. */
   origin?: 'dcr' | 'cimd';
@@ -131,6 +134,13 @@ export interface GoogleRelay {
   createAuthorizationUrl(scopes: readonly string[], state: string): Promise<{ url: string; codeVerifier: string }>;
   /** Exchange the Google code and store it under the account alias. */
   exchangeCode(accountId: string, code: string, codeVerifier: string, scopes: readonly string[]): Promise<unknown>;
+  /**
+   * Optional: delete the stored Google tokens for an account alias — wired by
+   * the HTTP transport to OAuthManager.deleteAccount and invoked on OAuth
+   * client deletion, so a re-registered client_id can never inherit the
+   * deleted client's stored Google refresh tokens (T-003).
+   */
+  deleteAccount?(accountId: string): Promise<void>;
 }
 
 export interface AuthorizationServerOptions {
@@ -386,7 +396,9 @@ export class OAuthAuthorizationServer {
         redirectUris: c.redirectUris,
         grantTypes: c.grantTypes,
         tokenEndpointAuthMethod: c.tokenEndpointAuthMethod,
-        registrationAccessToken: c.registrationAccessToken,
+        // LOW-007: only the digest is persisted — the raw registration access
+        // token never touches disk (mirrors the hashed clientSecret handling).
+        registrationAccessTokenHash: c.registrationAccessTokenHash,
         createdAt: c.createdAt,
         ...(c.origin ? { origin: c.origin } : {}),
         ...(c.softwareStatementBound !== undefined ? { softwareStatementBound: c.softwareStatementBound } : {}),
@@ -414,6 +426,22 @@ export class OAuthAuthorizationServer {
         client.clientSecretHash = Buffer.from(raw.clientSecretHash, 'base64');
       } else {
         client.clientSecretHash = undefined;
+      }
+      // LOW-007: migrate legacy v0.7.0 snapshots that carried the raw
+      // registration access token — from v0.7.1 only the digest is persisted.
+      // A hash-less client without a raw token gets an unknown random digest
+      // (its management endpoint stays locked until re-registration). A valid
+      // digest without a raw token (v0.7.1 snapshots) normalises the raw
+      // field to '' so every `.length` access stays safe.
+      if (typeof client.registrationAccessTokenHash !== 'string' || !isSha256Hex(client.registrationAccessTokenHash)) {
+        const rawToken =
+          typeof client.registrationAccessToken === 'string' && client.registrationAccessToken.length > 0
+            ? client.registrationAccessToken
+            : '';
+        client.registrationAccessTokenHash = sha256Hex(rawToken.length > 0 ? rawToken : base64url(randomBytes(32)));
+        client.registrationAccessToken = rawToken;
+      } else if (typeof client.registrationAccessToken !== 'string') {
+        client.registrationAccessToken = '';
       }
       if (client.clientId && Array.isArray(client.redirectUris)) this.clients.set(client.clientId, client);
     }
@@ -660,17 +688,20 @@ export class OAuthAuthorizationServer {
       return errorJson(
         401,
         'invalid_client_metadata',
-        'client_id is already onboarded; update it via PUT /oauth/register/{client_id} with the registration access token, or re-post with a signed software_statement.',
+        'client_id is already onboarded; unsigned CIMD clients are immutable (no registration access token was ever issued). Register a different client_id, or re-post with a signed software_statement.',
       );
     }
 
+    const registrationAccessToken =
+      existing && existing.registrationAccessToken.length > 0 ? existing.registrationAccessToken : base64url(randomBytes(32));
     const client: RegisteredClient = {
       clientId: clientIdRaw,
       clientName,
       redirectUris,
       grantTypes: [...new Set(grantTypesRaw as string[])],
       tokenEndpointAuthMethod: 'none',
-      registrationAccessToken: existing?.registrationAccessToken ?? base64url(randomBytes(32)),
+      registrationAccessToken,
+      registrationAccessTokenHash: sha256Hex(registrationAccessToken),
       createdAt: existing?.createdAt ?? this.clock(),
       origin: 'cimd',
       softwareStatementBound: Boolean(softwareStatement),
@@ -759,13 +790,15 @@ export class OAuthAuthorizationServer {
       return errorJson(400, 'invalid_client_metadata', 'client_name must be a string.');
     }
 
+    const registrationAccessToken = base64url(randomBytes(32));
     const client: RegisteredClient = {
       clientId: `mcp-${randomUUID()}`,
       clientName,
       redirectUris,
       grantTypes: [...new Set(grantTypes as string[])],
       tokenEndpointAuthMethod: authMethod,
-      registrationAccessToken: base64url(randomBytes(32)),
+      registrationAccessToken,
+      registrationAccessTokenHash: sha256Hex(registrationAccessToken),
       createdAt: this.clock(),
     };
     if (authMethod !== 'none') {
@@ -800,7 +833,13 @@ export class OAuthAuthorizationServer {
     if (!client) {
       return errorJson(401, 'invalid_token', 'Unknown client id.', { 'www-authenticate': 'Bearer' });
     }
-    if (!bearer || !constantTimeEquals(bearer, client.registrationAccessToken)) {
+    // LOW-007: digest comparison — identical for live clients (raw token held
+    // in memory) and restored clients (only the persisted hash exists).
+    if (
+      !bearer ||
+      !client.registrationAccessTokenHash ||
+      !constantTimeEquals(sha256Hex(bearer), client.registrationAccessTokenHash)
+    ) {
       return errorJson(401, 'invalid_token', 'Invalid registration access token.', { 'www-authenticate': 'Bearer' });
     }
     if (method === 'GET') {
@@ -830,9 +869,31 @@ export class OAuthAuthorizationServer {
           revokedAliases.add(record.accountAlias);
         }
       }
+      // T-003 (HIGH-002): a deleted client must leave NOTHING claimable
+      // behind. In-flight pending browser authorizations and unexpired
+      // authorization codes bound to this client_id are purged too —
+      // otherwise a re-registration of the same caller-chosen client_id
+      // (CIMD) inherits the previous lifecycle's flows and codes.
+      for (const [id, record] of this.pending) {
+        if (record.clientId === clientId) this.pending.delete(id);
+      }
+      for (const [hash, record] of this.codes) {
+        if (record.clientId === clientId) this.codes.delete(hash);
+      }
+      // The deterministic per-client Google token-store alias must be purged
+      // as well: the stored Google refresh tokens must not outlive the client
+      // that consented to them (best-effort — logged, never fails the 204).
+      const alias = aliasForClient(clientId);
+      revokedAliases.add(alias);
+      const purge = this.googleRelay.deleteAccount?.(alias);
+      if (purge) {
+        void purge.catch((err) => {
+          this.logger.warn({ err, event: 'oauth_as', clientId }, 'Failed to purge stored Google tokens for deleted client');
+        });
+      }
       this.logger.info({ event: 'oauth_as', clientId }, 'OAuth client deleted');
       this.schedulePersist();
-      for (const alias of revokedAliases) this.onTokensRevoked?.(alias);
+      for (const a of revokedAliases) this.onTokensRevoked?.(a);
       return { status: 204, headers: { 'cache-control': 'no-store' } };
     }
     // PUT — full replacement of the editable metadata (RFC 7592).
@@ -870,7 +931,9 @@ export class OAuthAuthorizationServer {
       grant_types: client.grantTypes,
       token_endpoint_auth_method: client.tokenEndpointAuthMethod,
       registration_client_uri: `${this.baseUrl}/oauth/register/${encodeURIComponent(client.clientId)}`,
-      registration_access_token: client.registrationAccessToken,
+      // RFC 7592: echo the registration token only while the raw value is
+      // still held in memory (a restored client carries only its digest).
+      ...(client.registrationAccessToken.length > 0 ? { registration_access_token: client.registrationAccessToken } : {}),
     };
     if (client.clientName !== undefined) response.client_name = client.clientName;
     return { status: 200, json: response, headers: { 'cache-control': 'no-store' } };
@@ -939,30 +1002,30 @@ export class OAuthAuthorizationServer {
     if (!record) {
       return this.authorizeErrorPage('Unknown or expired authorization', 'The authorization request is unknown or has expired; restart the authorization flow.');
     }
+    // Consume the pending flow IMMEDIATELY — before ANY await. HIGH-003: the
+    // previous check-then-delete across the exchangeCode await let two
+    // concurrent callbacks carrying the same state both pass the existence
+    // check and race two upstream Google token exchanges.
+    this.pending.delete(pendingId);
     const googleError = params.get('error');
     if (googleError) {
-      this.pending.delete(pendingId);
       return this.redirectToClient(record.redirectUri, record.originalState, { error: 'access_denied', error_description: `Google authorization failed: ${googleError}` });
     }
     const googleCode = params.get('code');
     if (!googleCode) {
-      this.pending.delete(pendingId);
       return this.redirectToClient(record.redirectUri, record.originalState, { error: 'invalid_request', error_description: 'Google did not return an authorization code.' });
     }
     if (this.clock() - record.createdAt > 5 * 60_000) {
-      this.pending.delete(pendingId);
       return this.authorizeErrorPage('Authorization expired', 'The Google authorization timed out; restart the flow.');
     }
 
     try {
       await this.googleRelay.exchangeCode(record.accountAlias, googleCode, record.googleCodeVerifier, this.googleScopes);
     } catch (err) {
-      this.pending.delete(pendingId);
       this.logger.warn({ err, event: 'oauth_as' }, 'Google code exchange failed');
       return this.authorizeErrorPage('Google sign-in failed', 'The Google authorization code could not be exchanged. Restart the flow.');
     }
 
-    this.pending.delete(pendingId);
     const code = base64url(randomBytes(32));
     this.codes.set(sha256Hex(code), {
       clientId: record.clientId,

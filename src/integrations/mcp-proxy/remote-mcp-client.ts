@@ -1,5 +1,6 @@
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { McpPlatformError } from '../../engine/errors.js';
+import { SERVER_VERSION } from '../../version.js';
 
 export interface OfficialMcpConnectorOptions {
   name: string;
@@ -36,7 +37,7 @@ export class OfficialGoogleMcpConnector {
     });
     const client = new Client({
       name: `unified-google-ecosystem-mcp-proxy-${this.name}`,
-      version: '0.1.0',
+      version: SERVER_VERSION,
     });
     try {
       await client.connect(transport);

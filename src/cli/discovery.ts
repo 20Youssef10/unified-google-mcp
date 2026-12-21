@@ -68,16 +68,20 @@ export async function runDiscoveryCli(argv: readonly string[]): Promise<void> {
     if (filter !== undefined) {
       url.searchParams.set('name', filter);
     }
-    url.searchParams.set('limit', flagString(flags, 'limit') ?? '20');
-    const res = await fetch(url);
+    // LOW-004: the Discovery Directory v1 endpoint has no `limit` query
+    // parameter — slicing happens locally after the response arrives.
+    const limitRaw = Number.parseInt(flagString(flags, 'limit') ?? '20', 10);
+    const limit = Number.isInteger(limitRaw) && limitRaw > 0 ? limitRaw : 20;
+    const res = await fetch(url, { signal: AbortSignal.timeout(15_000) });
     if (!res.ok) {
       throw new Error(`Discovery API HTTP ${res.status}`);
     }
     const body = (await res.json()) as { items?: Array<{ id: string; title: string; version: string; preferred?: boolean }> };
-    for (const item of body.items ?? []) {
+    const items = (body.items ?? []).slice(0, limit);
+    for (const item of items) {
       process.stdout.write(`- ${item.id} — ${item.title}${item.preferred ? ' [preferred]' : ''}\n`);
     }
-    process.stdout.write(`(${body.items?.length ?? 0} APIs)\n`);
+    process.stdout.write(`(${items.length} APIs)\n`);
     return;
   }
 
@@ -87,8 +91,12 @@ export async function runDiscoveryCli(argv: readonly string[]): Promise<void> {
     if (!api || !version) {
       throw new Error('Usage: discovery inspect <api> <version>');
     }
+    // LOW-004: the documented --max-methods flag was ignored; it now bounds
+    // the printed method listing (truncation is reported).
+    const maxMethodsRaw = Number.parseInt(flagString(flags, 'max-methods') ?? '80', 10);
+    const maxMethods = Number.isInteger(maxMethodsRaw) && maxMethodsRaw > 0 ? maxMethodsRaw : 80;
     const url = buildDiscoveryDocUrl(api, version); // validates + percent-encodes
-    const res = await fetch(url);
+    const res = await fetch(url, { signal: AbortSignal.timeout(15_000) });
     if (!res.ok) {
       throw new Error(`Discovery document HTTP ${res.status} for ${api}/${version}`);
     }
@@ -98,10 +106,21 @@ export async function runDiscoveryCli(argv: readonly string[]): Promise<void> {
       resources?: Record<string, { methods?: Record<string, { httpMethod?: string; path?: string }> }>;
     };
     process.stdout.write(`${doc.id ?? api} — ${doc.title ?? ''}\n`);
+    let printed = 0;
+    let truncated = false;
     for (const [resourceName, resource] of Object.entries(doc.resources ?? {})) {
       for (const [methodName, method] of Object.entries(resource.methods ?? {})) {
+        if (printed >= maxMethods) {
+          truncated = true;
+          break;
+        }
         process.stdout.write(`  ${resourceName}.${methodName}  ${method.httpMethod ?? ''} ${method.path ?? ''}\n`);
+        printed += 1;
       }
+      if (truncated) break;
+    }
+    if (truncated) {
+      process.stdout.write(`  (method listing truncated at ${maxMethods} — pass --max-methods to change)\n`);
     }
     return;
   }
@@ -166,8 +185,18 @@ export async function runDiscoveryCli(argv: readonly string[]): Promise<void> {
       let manifest: { version: 1; entries: typeof parsed[] } = { version: 1, entries: [] };
       try {
         manifest = ApprovedManifestSchema.parse(JSON.parse(await readFile(manifestPath, 'utf8')));
-      } catch {
-        // missing file → start fresh
+      } catch (err) {
+        // MED-005: ONLY a missing file starts a fresh manifest. A corrupt
+        // JSON body or a schema mismatch must abort — the previous blanket
+        // catch silently reset the manifest to empty and then overwrote the
+        // file, permanently wiping every previously approved entry.
+        if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
+          throw new Error(
+            `Cannot parse the existing manifest at ${manifestPath} (it is corrupt or fails schema validation); fix it manually before adding entries: ${
+              err instanceof Error ? err.message : String(err)
+            }`,
+          );
+        }
       }
       if (manifest.entries.some((e) => e.toolName === parsed.toolName)) {
         throw new Error(`Entry "${parsed.toolName}" already exists (remove it first).`);

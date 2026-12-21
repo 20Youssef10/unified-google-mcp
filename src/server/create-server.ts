@@ -75,8 +75,11 @@ import { createMetaModule, STREAMING_TOOLS } from './meta-module.js';
 import { createTasksModule, McpTaskManager } from './tasks.js';
 import { createWorkflowModule } from '../workflows/workspace-report.js';
 import { createCloudInventoryWorkflowModule } from '../workflows/cloud-inventory.js';
+import { SERVER_VERSION } from '../version.js';
 
-export const SERVER_VERSION = '0.6.1';
+// Re-exported for backwards compatibility with imports of SERVER_VERSION
+// from this module (kept at the 0.6.x/v0.7.0 import path).
+export { SERVER_VERSION };
 
 /** Change-event notifier facade (modern subscriptions/listen bus on HTTP). */
 export interface PlatformChangeNotifier {

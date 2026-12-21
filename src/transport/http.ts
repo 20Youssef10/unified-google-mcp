@@ -1,4 +1,5 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { isIP } from 'node:net';
 import { createMcpHandler } from '@modelcontextprotocol/server';
 import { hostHeaderValidation, toNodeHandler } from '@modelcontextprotocol/node';
 import type { AppConfig } from '../config/env.js';
@@ -27,7 +28,31 @@ function isLoopbackHost(host: string): boolean {
   return host === '127.0.0.1' || host === 'localhost' || host === '::1' || host === '[::1]';
 }
 
-function clientSubject(req: IncomingMessage): string {
+/**
+ * Rate-limit bucket subject for one request.
+ *
+ * MCP_TRUST_PROXY_HOPS (default 0) opts into X-Forwarded-For parsing for
+ * deployments behind known reverse proxies (MED-003): with N trusted hops,
+ * the client IP is taken N entries from the RIGHT of the header (the suffix
+ * appended by this server's own trusted proxies). With 0 (default) the header
+ * is never trusted — a spoofed X-Forwarded-For cannot mint rate-limit
+ * buckets. Only IP-shaped values are accepted so a spoofed arbitrary string
+ * can never become a bucket key.
+ */
+function clientSubject(req: IncomingMessage, trustProxyHops = 0): string {
+  if (trustProxyHops > 0) {
+    const forwarded = req.headers['x-forwarded-for'];
+    const raw = Array.isArray(forwarded) ? forwarded.join(',') : forwarded;
+    if (typeof raw === 'string' && raw.length > 0) {
+      const hops = raw.split(',').map((v) => v.trim()).filter((v) => v.length > 0);
+      const index = hops.length - trustProxyHops;
+      const candidate = index >= 0 && index < hops.length ? hops[index] : undefined;
+      if (candidate) {
+        const bare = candidate.startsWith('[') && candidate.endsWith(']') ? candidate.slice(1, -1) : candidate;
+        if (bare.length <= 45 && isIP(bare) !== 0) return bare;
+      }
+    }
+  }
   return req.socket.remoteAddress ?? 'unknown';
 }
 
@@ -256,10 +281,21 @@ export async function startHttpServer(config: AppConfig, logger: AppLogger) {
     if (!config.GOOGLE_MCP_MASTER_KEY) {
       throw new Error('MCP_HTTP_OAUTH_SERVER_ENABLED requires GOOGLE_MCP_MASTER_KEY (Google tokens are persisted in the encrypted token store).');
     }
-    const googleScopes =
-      config.MCP_HTTP_OAUTH_GOOGLE_SCOPES && config.MCP_HTTP_OAUTH_GOOGLE_SCOPES.length > 0
-        ? config.MCP_HTTP_OAUTH_GOOGLE_SCOPES
-        : (SCOPE_PRESETS[config.MCP_HTTP_OAUTH_GOOGLE_PRESET] ?? SCOPE_PRESETS['everything-ro']!).scopes;
+    let googleScopes: readonly string[];
+    if (config.MCP_HTTP_OAUTH_GOOGLE_SCOPES && config.MCP_HTTP_OAUTH_GOOGLE_SCOPES.length > 0) {
+      googleScopes = config.MCP_HTTP_OAUTH_GOOGLE_SCOPES;
+    } else {
+      // MED-004: an unknown MCP_HTTP_OAUTH_GOOGLE_PRESET must FAIL startup —
+      // the previous silent fallback to everything-ro widened the Google
+      // consent screen to every restricted read scope on a config typo.
+      const preset = SCOPE_PRESETS[config.MCP_HTTP_OAUTH_GOOGLE_PRESET];
+      if (!preset) {
+        throw new Error(
+          `MCP_HTTP_OAUTH_GOOGLE_PRESET "${config.MCP_HTTP_OAUTH_GOOGLE_PRESET}" is not a known scope preset. Valid presets: ${Object.keys(SCOPE_PRESETS).join(', ')}. Or set MCP_HTTP_OAUTH_GOOGLE_SCOPES to an explicit comma-separated scope list.`,
+        );
+      }
+      googleScopes = preset.scopes;
+    }
     oauthServer = new OAuthAuthorizationServer({
       baseUrl: serverBaseUrl,
       googleScopes,
@@ -269,6 +305,9 @@ export async function startHttpServer(config: AppConfig, logger: AppLogger) {
         createAuthorizationUrl: (scopes, state) => shared.oauthManager.createAuthorizationUrl(scopes, state),
         exchangeCode: (accountId, code, codeVerifier, scopes) =>
           shared.oauthManager.exchangeCode(accountId, code, codeVerifier, scopes),
+        // T-003: purging the per-client Google token-store alias on OAuth
+        // client deletion — a re-registered client_id starts from a clean slate.
+        deleteAccount: (accountId) => shared.oauthManager.deleteAccount(accountId),
       },
       ...(config.MCP_HTTP_DOCUMENTATION_URL ? { serviceDocumentationUrl: config.MCP_HTTP_DOCUMENTATION_URL } : {}),
       // Trusted publisher JWKS for CIMD software statements — self-supplied
@@ -381,7 +420,7 @@ export async function startHttpServer(config: AppConfig, logger: AppLogger) {
     if ((config.MCP_HTTP_BEARER_TOKENS && config.MCP_HTTP_BEARER_TOKENS.size > 0) || config.MCP_HTTP_BEARER_TOKEN || oauthServer) {
       return { ok: false };
     }
-    return { ok: loopback && config.ALLOW_UNAUTHENTICATED_LOOPBACK, accountAlias: 'default', authSubject: clientSubject(req) };
+    return { ok: loopback && config.ALLOW_UNAUTHENTICATED_LOOPBACK, accountAlias: 'default', authSubject: clientSubject(req, config.MCP_TRUST_PROXY_HOPS) };
   };
 
   const resourceMetadata = () => ({
@@ -452,7 +491,7 @@ export async function startHttpServer(config: AppConfig, logger: AppLogger) {
         oauthPath === '/oauth/token' ||
         oauthPath === '/oauth/revoke';
       if (isOauthMutationRoute && rateLimiter.enabled) {
-        const { allowed, retryAfterSeconds } = rateLimiter.consume(clientSubject(req));
+        const { allowed, retryAfterSeconds } = rateLimiter.consume(clientSubject(req, config.MCP_TRUST_PROXY_HOPS));
         if (!allowed) {
           sendJson(
             res,
@@ -518,7 +557,7 @@ export async function startHttpServer(config: AppConfig, logger: AppLogger) {
     }
 
     if (rateLimiter.enabled) {
-      const { allowed, retryAfterSeconds } = rateLimiter.consume(auth.authSubject ?? clientSubject(req));
+      const { allowed, retryAfterSeconds } = rateLimiter.consume(auth.authSubject ?? clientSubject(req, config.MCP_TRUST_PROXY_HOPS));
       if (!allowed) {
         sendJson(
           res,
@@ -591,10 +630,15 @@ export async function startHttpServer(config: AppConfig, logger: AppLogger) {
   const shutdown = async () => {
     logger.info('Shutting down HTTP server');
     // Flush any debounced OAuth AS state so the last 250ms of registrations/
-    // token issuances survive the restart (BUG-002).
+    // token issuances survive the restart (BUG-002), then stop the sweep
+    // timer (LOW-005: oauthServer.close() was never called, leaving the
+    // 60s interval dangling through shutdown).
     await oauthServer?.flush().catch((err) => logger.warn({ err }, 'OAuth state flush failed'));
-    // Workspace 2027 disconnect rule: purge every cached Google read on disconnect.
+    oauthServer?.close();
+    // Workspace 2027 disconnect rule: purge every cached Google read on
+    // disconnect, and drop tracked LRO task handles (LOW-006).
     shared.responseCache.clear();
+    shared.tasks.clear();
     const forceTimer = setTimeout(() => {
       logger.flush();
       process.exit(1);

@@ -105,6 +105,18 @@ export class OAuthManager {
     return Boolean(bundle);
   }
 
+  /**
+   * Delete the stored Google credentials for an account alias. Used by the
+   * OAuth authorization server on client deletion so a deleted client's
+   * deterministic token-store alias (and any re-registration of the same
+   * client_id) can never inherit its stored refresh tokens.
+   */
+  async deleteAccount(accountId: string): Promise<void> {
+    if (!this.tokenStore) return;
+    await this.tokenStore.delete(accountId);
+    this.inFlightRefreshes.delete(accountId);
+  }
+
   /** Stored account aliases — used for prompt argument completion and resource discovery. */
   async listAccounts(): Promise<string[]> {
     if (!this.tokenStore) {

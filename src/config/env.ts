@@ -149,6 +149,14 @@ export const EnvConfigSchema = z.object({
   MCP_TOOL_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(600_000).default(30_000),
   /** Per-client request budget (requests per minute) on the HTTP transport. 0 disables rate limiting. */
   MCP_RATE_LIMIT_RPM: z.coerce.number().int().min(0).max(100_000).default(0),
+  /**
+   * Trusted reverse-proxy hops in front of this server (MED-003). When > 0,
+   * X-Forwarded-For is parsed that many hops from the right to derive the
+   * client IP for rate-limit buckets (Nginx / Cloud Run / load balancers —
+   * without it every proxied client shares the proxy IP's single bucket).
+   * Default 0 never trusts the header (spoofed XFF cannot mint buckets).
+   */
+  MCP_TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(10).default(0),
   /** In-memory response cache TTL for [read] tools, scoped per authenticated account (not shared across accounts). 0 disables caching; entries never outlive the 30-day Workspace clamp. */
   MCP_READ_CACHE_TTL_MS: z.coerce.number().int().min(0).max(WORKSPACE_CACHE_TTL_CEILING_MS).default(0),
   /** Maximum cached responses retained for [read] tools. */

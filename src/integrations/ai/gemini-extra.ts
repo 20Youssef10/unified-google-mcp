@@ -71,7 +71,7 @@ export function createGeminiExtraModule(fetchFn: typeof fetch = fetch, apiKeyOve
           if (!res.ok || !res.body) {
             const detail = await res.text().catch(() => '');
             throw new McpPlatformError('UPSTREAM_ERROR', `Gemini stream HTTP ${res.status}: ${detail.slice(0, 300)}`, {
-              retryable: res.status >= 500 || res.status === 429,
+              retryable: res.status === 429 || (res.status >= 500 && res.status !== 501),
             });
           }
           const reader = res.body.getReader();
@@ -230,7 +230,7 @@ export function createGeminiExtraModule(fetchFn: typeof fetch = fetch, apiKeyOve
           if (!res.ok) {
             const detail = await res.text().catch(() => '');
             throw new McpPlatformError('UPSTREAM_ERROR', `Gemini image HTTP ${res.status}: ${detail.slice(0, 300)}`, {
-              retryable: res.status >= 500 || res.status === 429,
+              retryable: res.status === 429 || (res.status >= 500 && res.status !== 501),
             });
           }
           const payload = (await res.json()) as {

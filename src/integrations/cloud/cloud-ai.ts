@@ -98,7 +98,7 @@ export function createCloudAiModule(fetchFn: typeof fetch = fetch): IntegrationM
         if (!res.ok || !res.body) {
           const detail = await res.text().catch(() => '');
           throw new McpPlatformError('UPSTREAM_ERROR', `Vertex stream HTTP ${res.status}: ${detail.slice(0, 300)}`, {
-            retryable: res.status >= 500 || res.status === 429,
+            retryable: res.status === 429 || (res.status >= 500 && res.status !== 501),
           });
         }
         const reader = res.body.getReader();

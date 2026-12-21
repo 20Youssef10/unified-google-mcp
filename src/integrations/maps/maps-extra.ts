@@ -86,7 +86,7 @@ export function createMapsExtraModule(fetchFn: typeof fetch = fetch): Integratio
             throw new McpPlatformError(
               'UPSTREAM_ERROR',
               `Weather API HTTP ${res.status}: ${detail.slice(0, 200)} (Weather API must be enabled for the key)`,
-              { retryable: res.status >= 500 || res.status === 429 },
+              { retryable: res.status === 429 || (res.status >= 500 && res.status !== 501) },
             );
           }
           return (await res.json()) as unknown;
@@ -123,7 +123,7 @@ export function createMapsExtraModule(fetchFn: typeof fetch = fetch): Integratio
             throw new McpPlatformError(
               'UPSTREAM_ERROR',
               `Air Quality API HTTP ${res.status}: ${detail.slice(0, 200)} (Air Quality API must be enabled for the key)`,
-              { retryable: res.status >= 500 || res.status === 429 },
+              { retryable: res.status === 429 || (res.status >= 500 && res.status !== 501) },
             );
           }
           return (await res.json()) as unknown;

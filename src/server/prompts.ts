@@ -1,6 +1,7 @@
 import { McpServer, completable } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import type { OAuthManager } from '../auth/oauth-manager.js';
+import { getRequestAccount } from './request-context.js';
 
 /**
  * MCP prompt library: reusable, parameterised task recipes that compose the
@@ -19,6 +20,14 @@ export function registerMcpPrompts(server: McpServer, deps: PromptDeps): void {
     completable(
       z.string().optional().describe('Stored Google account alias (defaults to "default").'),
       async (value) => {
+        // MED-001: when a request-scoped account is bound (multi-user HTTP
+        // deployments), completions must only reveal the caller's OWN alias —
+        // never the full tenant roster from the token store.
+        const bound = getRequestAccount();
+        if (bound !== undefined) {
+          const prefix = value ?? '';
+          return bound.startsWith(prefix) ? [bound] : [];
+        }
         const accounts = await accountCompletion.listAccounts();
         const prefix = value ?? '';
         return accounts.filter((a: string) => a.startsWith(prefix)).slice(0, 20);

@@ -73,6 +73,9 @@ export class FileOAuthStateStore implements OAuthStateStore {
     // corrupted file must be a loud, visible failure at startup).
     const snapshot = await decryptEnvelopeToJson<OAuthStateSnapshot>(this.masterKey, AAD, JSON.parse(raw) as EncryptedEnvelope);
     if (snapshot.v !== 1) return undefined;
+    // INFO-002: the injected logger is actually used — state loads/saves are
+    // observable in debug-level transport logs.
+    this.logger?.debug({ event: 'oauth_state', path: this.filePath }, 'OAuth AS state snapshot loaded');
     return snapshot;
   }
 
@@ -85,6 +88,7 @@ export class FileOAuthStateStore implements OAuthStateStore {
     await this.withLock(async () => {
       const envelope = await encryptJsonToEnvelope(this.masterKey, AAD, snapshot);
       await atomicWritePrivateFile(this.filePath, JSON.stringify(envelope));
+      this.logger?.debug({ event: 'oauth_state', path: this.filePath }, 'OAuth AS state snapshot persisted');
     });
   }
 }

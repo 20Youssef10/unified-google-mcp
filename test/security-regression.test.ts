@@ -319,8 +319,13 @@ async function driveToCode(server: OAuthAuthorizationServer, clientId: string): 
 describe('SEC-003 — OAuth AS client/token isolation', () => {
   it('two distinct clients with the same client_name never share a token-store alias', async () => {
     const { server, exchanges } = makeAS();
-    const first = server.registerClient({ redirect_uris: ['https://client.example/cb'], client_name: 'Same Name' });
-    const second = server.registerClient({ redirect_uris: ['https://client.example/cb2'], client_name: 'Same Name' });
+    // NOTE (v0.7.1): both clients register the redirect URI that driveToCode
+    // presents — the original '/cb' & '/cb2' values failed RFC 6749 exact
+    // redirect matching and made the helper's `new URL(redirectUrl)` throw
+    // (latent v0.7.0 test bug, never caught because the suite could not run
+    // in the audit sandbox).
+    const first = server.registerClient({ redirect_uris: ['https://client.example/callback'], client_name: 'Same Name' });
+    const second = server.registerClient({ redirect_uris: ['https://client.example/callback'], client_name: 'Same Name' });
     const firstId = (first.json as Record<string, string>).client_id;
     const secondId = (second.json as Record<string, string>).client_id;
 

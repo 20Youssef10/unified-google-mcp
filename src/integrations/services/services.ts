@@ -64,7 +64,7 @@ export function createServicesModule(options: ServicesModuleOptions = {}): Integ
           if (!res.ok) {
             const detail = await res.text().catch(() => '');
             throw new McpPlatformError('UPSTREAM_ERROR', `Translate API HTTP ${res.status}: ${detail.slice(0, 300)}`, {
-              retryable: res.status >= 500 || res.status === 429,
+              retryable: res.status === 429 || (res.status >= 500 && res.status !== 501),
             });
           }
           const payload = (await res.json()) as TranslateResponse;
@@ -95,7 +95,7 @@ export function createServicesModule(options: ServicesModuleOptions = {}): Integ
           const res = await fetchFn(url, { signal: ctx.abortSignal });
           if (!res.ok) {
             throw new McpPlatformError('UPSTREAM_ERROR', `Translate languages HTTP ${res.status}`, {
-              retryable: res.status >= 500 || res.status === 429,
+              retryable: res.status === 429 || (res.status >= 500 && res.status !== 501),
             });
           }
           const payload = (await res.json()) as { data?: { languages?: Array<{ language?: string; name?: string }> } };
@@ -138,7 +138,7 @@ export function createServicesModule(options: ServicesModuleOptions = {}): Integ
           if (!res.ok) {
             const detail = await res.text().catch(() => '');
             throw new McpPlatformError('UPSTREAM_ERROR', `Custom Search HTTP ${res.status}: ${detail.slice(0, 300)}`, {
-              retryable: res.status >= 500 || res.status === 429,
+              retryable: res.status === 429 || (res.status >= 500 && res.status !== 501),
             });
           }
           const payload = (await res.json()) as {
@@ -182,7 +182,7 @@ export function createServicesModule(options: ServicesModuleOptions = {}): Integ
           const res = await fetchFn(url, { signal: ctx.abortSignal });
           if (!res.ok) {
             throw new McpPlatformError('UPSTREAM_ERROR', `Books API HTTP ${res.status}`, {
-              retryable: res.status >= 500 || res.status === 429,
+              retryable: res.status === 429 || (res.status >= 500 && res.status !== 501),
             });
           }
           const payload = (await res.json()) as {
@@ -238,7 +238,7 @@ export function createServicesModule(options: ServicesModuleOptions = {}): Integ
           const res = await fetchFn(url, { signal: ctx.abortSignal });
           if (!res.ok) {
             throw new McpPlatformError('UPSTREAM_ERROR', `Books API HTTP ${res.status}`, {
-              retryable: res.status >= 500 || res.status === 429,
+              retryable: res.status === 429 || (res.status >= 500 && res.status !== 501),
             });
           }
           return await res.json();

@@ -49,7 +49,7 @@ async function mapsLegacyJson<T extends MapsApiStatusBody>(
   const res = await fetchFn(url, { signal });
   if (!res.ok) {
     throw new McpPlatformError('UPSTREAM_ERROR', `Maps API HTTP ${res.status}`, {
-      retryable: res.status >= 500 || res.status === 429,
+      retryable: res.status === 429 || (res.status >= 500 && res.status !== 501),
     });
   }
   const body = (await res.json()) as T;
@@ -142,7 +142,7 @@ export function createMapsModule(fetchFn: typeof fetch = fetch): IntegrationModu
           if (!res.ok) {
             const detail = await res.text().catch(() => '');
             throw new McpPlatformError('UPSTREAM_ERROR', `Routes API HTTP ${res.status}: ${detail.slice(0, 300)}`, {
-              retryable: res.status >= 500 || res.status === 429,
+              retryable: res.status === 429 || (res.status >= 500 && res.status !== 501),
             });
           }
           return await res.json();
@@ -180,7 +180,7 @@ export function createMapsModule(fetchFn: typeof fetch = fetch): IntegrationModu
           if (!res.ok) {
             const detail = await res.text().catch(() => '');
             throw new McpPlatformError('UPSTREAM_ERROR', `Route Matrix API HTTP ${res.status}: ${detail.slice(0, 300)}`, {
-              retryable: res.status >= 500 || res.status === 429,
+              retryable: res.status === 429 || (res.status >= 500 && res.status !== 501),
             });
           }
           return await res.json();
@@ -224,7 +224,7 @@ export function createMapsModule(fetchFn: typeof fetch = fetch): IntegrationModu
           });
           if (!res.ok) {
             throw new McpPlatformError('UPSTREAM_ERROR', `Places API HTTP ${res.status}`, {
-              retryable: res.status >= 500 || res.status === 429,
+              retryable: res.status === 429 || (res.status >= 500 && res.status !== 501),
             });
           }
           return await res.json();
@@ -268,7 +268,7 @@ export function createMapsModule(fetchFn: typeof fetch = fetch): IntegrationModu
           });
           if (!res.ok) {
             throw new McpPlatformError('UPSTREAM_ERROR', `Places Nearby API HTTP ${res.status}`, {
-              retryable: res.status >= 500 || res.status === 429,
+              retryable: res.status === 429 || (res.status >= 500 && res.status !== 501),
             });
           }
           return await res.json();
@@ -297,7 +297,7 @@ export function createMapsModule(fetchFn: typeof fetch = fetch): IntegrationModu
           });
           if (!res.ok) {
             throw new McpPlatformError('UPSTREAM_ERROR', `Place Details API HTTP ${res.status}`, {
-              retryable: res.status >= 500 || res.status === 429,
+              retryable: res.status === 429 || (res.status >= 500 && res.status !== 501),
             });
           }
           return await res.json();
@@ -376,7 +376,7 @@ export function createMapsModule(fetchFn: typeof fetch = fetch): IntegrationModu
           });
           if (!res.ok) {
             throw new McpPlatformError('UPSTREAM_ERROR', `Address Validation API HTTP ${res.status}`, {
-              retryable: res.status >= 500 || res.status === 429,
+              retryable: res.status === 429 || (res.status >= 500 && res.status !== 501),
             });
           }
           return await res.json();

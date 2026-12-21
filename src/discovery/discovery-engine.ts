@@ -191,7 +191,7 @@ export function createDiscoveryMetaModule(options: DiscoveryMetaOptions = {}): I
         requiredScopes: [],
         riskLevel: 'read',
         tier: 'core',
-        async handler(input) {
+        async handler(input, ctx) {
           const url = new URL(DISCOVERY_DIRECTORY_URL);
           if (input.preferredOnly) {
             url.searchParams.set('preferred', 'true');
@@ -199,7 +199,10 @@ export function createDiscoveryMetaModule(options: DiscoveryMetaOptions = {}): I
           if (input.nameFilter) {
             url.searchParams.set('name', input.nameFilter);
           }
-          const res = await fetchFn(url);
+          // T-011: propagate the engine-supplied abort signal (timeout /
+          // caller cancellation) so a cancelled request stops the socket
+          // instead of idling until Node's default timeout.
+          const res = await fetchFn(url, { signal: ctx.abortSignal });
           if (!res.ok) {
             throw new McpPlatformError('UPSTREAM_ERROR', `Discovery API returned HTTP ${res.status}`, {
               retryable: res.status === 429 || (res.status >= 500 && res.status !== 501),
@@ -247,11 +250,12 @@ export function createDiscoveryMetaModule(options: DiscoveryMetaOptions = {}): I
         requiredScopes: [],
         riskLevel: 'read',
         tier: 'extended',
-        async handler(input) {
+        async handler(input, ctx) {
           const cached = await readCachedDocument(cacheDir, input.apiName, input.version, cacheTtlMs);
           const doc = cached ?? (await (async () => {
             const url = buildDiscoveryDocUrl(input.apiName, input.version); // validates before fetch
-            const res = await fetchFn(url);
+            // T-011: forward the abort signal on the document fetch too.
+            const res = await fetchFn(url, { signal: ctx.abortSignal });
             if (!res.ok) {
               throw new McpPlatformError('UPSTREAM_ERROR', `Discovery document HTTP ${res.status} for ${input.apiName}/${input.version}`, {
                 retryable: res.status === 429 || (res.status >= 500 && res.status !== 501),

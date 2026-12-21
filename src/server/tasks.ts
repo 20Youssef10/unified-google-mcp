@@ -50,6 +50,8 @@ const LRO_TOOLS: Record<string, LroToolConfig> = {
 };
 
 const TASK_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+/** Hard cap on tracked task handles (LOW-006) — oldest entries evicted beyond the cap, mirroring the OAuth AS / RateLimiter maps. */
+const MAX_TASKS = 5_000;
 
 /** Terminal states across the Vertex/Document AI LRO state machines. */
 function isTerminalState(data: unknown): { done: boolean; failed?: boolean; error?: string } {
@@ -110,6 +112,17 @@ export class McpTaskManager {
       pollArgs: config.pollArgs(operation),
     };
     this.tasks.set(id, record);
+    // LOW-006: bounded memory — evict the oldest-tracked task handles when
+    // the cap is exceeded (the 24h TTL prune alone cannot bound growth on a
+    // busy deployment).
+    let overflow = this.tasks.size - MAX_TASKS;
+    if (overflow > 0) {
+      for (const key of this.tasks.keys()) {
+        if (overflow <= 0) break;
+        this.tasks.delete(key);
+        overflow -= 1;
+      }
+    }
     this.pruneExpired();
     this.logger?.info({ event: 'mcp_task', taskId: id, tool: tool.name, operation }, 'LRO task tracked');
     return this.toSummary(record);

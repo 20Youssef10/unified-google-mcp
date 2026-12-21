@@ -51,8 +51,9 @@ export async function runAuthCli(argv: readonly string[]): Promise<void> {
         '  google-ecosystem-mcp auth revoke --account <alias>',
         '  google-ecosystem-mcp auth presets',
         '',
-        'Presets: workspace-read (default), workspace-rw, drive-file, calendar-read,',
-        '         youtube-read, gcp-read, gcp-platform-read, everything-ro',
+        // LOW-003: the preset list is derived from SCOPE_PRESETS so newly added
+        // presets (firebase-read, firebase-admin, ...) can never go missing here.
+        `Presets: ${Object.keys(SCOPE_PRESETS).join(', ')} (default: workspace-read)`,
         '',
       ].join('\n'),
     );

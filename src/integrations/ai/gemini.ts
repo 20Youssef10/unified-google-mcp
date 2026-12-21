@@ -69,7 +69,7 @@ export function createGeminiModule(fetchFn: typeof fetch = fetch, apiKeyOverride
           if (!res.ok) {
             const detail = await res.text().catch(() => '');
             throw new McpPlatformError('UPSTREAM_ERROR', `Gemini Interactions API HTTP ${res.status}: ${detail.slice(0, 300)}`, {
-              retryable: res.status >= 500 || res.status === 429,
+              retryable: res.status === 429 || (res.status >= 500 && res.status !== 501),
             });
           }
           const payload = (await res.json()) as {
@@ -122,7 +122,7 @@ export function createGeminiModule(fetchFn: typeof fetch = fetch, apiKeyOverride
           });
           if (!res.ok) {
             throw new McpPlatformError('UPSTREAM_ERROR', `Gemini models API HTTP ${res.status}`, {
-              retryable: res.status >= 500 || res.status === 429,
+              retryable: res.status === 429 || (res.status >= 500 && res.status !== 501),
             });
           }
           const payload = (await res.json()) as {
@@ -177,7 +177,7 @@ export function createGeminiModule(fetchFn: typeof fetch = fetch, apiKeyOverride
           if (!res.ok) {
             const detail = await res.text().catch(() => '');
             throw new McpPlatformError('UPSTREAM_ERROR', `Gemini embed API HTTP ${res.status}: ${detail.slice(0, 300)}`, {
-              retryable: res.status >= 500 || res.status === 429,
+              retryable: res.status === 429 || (res.status >= 500 && res.status !== 501),
             });
           }
           const payload = (await res.json()) as { embedding?: { values?: number[] } };
