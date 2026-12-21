@@ -18,8 +18,12 @@ docker run --rm -p 127.0.0.1:8080:8080 \
 
 ### Hardening Checklist
 - Terminate TLS at a reverse proxy (Caddy, Nginx, Cloudflare Tunnel, or Cloud Run) in front of port `8080`.
-- Set a strong `MCP_HTTP_BEARER_TOKEN` and explicit `MCP_ALLOWED_ORIGINS`.
+- Set a strong `MCP_HTTP_BEARER_TOKEN` — or, for multi-user deployments, `MCP_HTTP_BEARER_TOKENS="alias:token,..."` so each user's requests bind to their own stored Google account (set `MCP_HTTP_PUBLIC_URL` so `/.well-known/oauth-protected-resource` advertises the real URL; unauthorized clients receive `401` + `WWW-Authenticate` per RFC 9728).
+- Enable `MCP_RATE_LIMIT_RPM` (per-client request budget) for any internet-facing deployment; consider `MCP_READ_CACHE_TTL_MS` (e.g. `30000`) to cut read-amplification costs.
+- Pin the exposed tool set with `ENABLED_TOOLS` for tenant-scoped deployments (e.g. only Drive + Docs for a content team).
+- Set explicit `MCP_ALLOWED_ORIGINS`.
 - Mount `.data/` on an encrypted persistent volume or swap `TokenStore` for Secret Manager / PostgreSQL in production.
 - Verify `GET /healthz` reports `26.15.1` (or newer patched LTS) to confirm CVE-2026-143945 remediation.
 - For Firebase admin and the full GCP suite, prefer a dedicated service account with ADC (`GOOGLE_APPLICATION_CREDENTIALS`) over human OAuth tokens; grant it the narrowest per-product IAM roles you actually use.
-- Keep `READ_ONLY=true` unless a workflow genuinely requires writes; destructive tools (`google_keep_delete_note`, `google_firestore_delete_document`, `google_firebase_rtdb_delete_data`, …) remain `_confirm`-gated even then.
+- Keep `READ_ONLY=true` unless a workflow genuinely requires writes; destructive tools (`google_keep_delete_note`, `google_firestore_delete_document`, `google_firebase_rtdb_delete_data`, `google_cloud_set_project_iam_policy`, …) remain confirmation-gated (interactive elicitation where the client supports it, `_confirm: true` otherwise) even then.
+- Disable the official remote MCP proxy with `MCP_PROXY_ENABLED=false` if outbound connections to Google's managed MCP servers are unwanted.

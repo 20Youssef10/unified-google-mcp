@@ -12,6 +12,8 @@ export interface ExecutionContext {
     getAuthClient: (requiredScopes: readonly string[]) => Promise<unknown>;
     apiKey?: string;
     cseCx?: string;
+    /** Optional progress reporter wired to the MCP progressToken of the originating request. */
+    notifyProgress?: (progress: number, total?: number) => void;
 }
 export interface ToolDefinition<TInput extends z.ZodTypeAny = z.ZodTypeAny> {
     name: string;

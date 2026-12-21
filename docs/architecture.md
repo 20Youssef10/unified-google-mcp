@@ -39,12 +39,13 @@ flowchart TB
     end
 
     subgraph Google["Google Ecosystem"]
-        GWS["Workspace APIs & MCP\n(Gmail · Drive · Docs · Sheets · Calendar ·\nSlides · Tasks · Chat · People · Forms ·\nKeep · Meet · Apps Script · Groups)"]
-        GCP["Google Cloud APIs & MCP\n(Storage · BigQuery · Logging · Run · Compute · IAM ·\nSecret Manager · Firestore · Monitoring · SQL · Billing ·\nFunctions · Scheduler · Tasks · KMS · GKE · Artifact Registry ·\nCloud Build · DNS · Spanner · Bigtable · Vertex AI)"]
-        FBS["Firebase APIs\n(Management · Firestore · Realtime DB ·\nAuth · Remote Config · FCM · Hosting ·\nRules · App Distribution)"]
-        Maps["Maps Platform & MCP"]
+        GWS["Workspace APIs & MCP\n(Gmail · Drive · Docs · Sheets · Calendar · Slides · Tasks · Chat ·\nPeople · Forms · Keep · Meet · Apps Script · Groups · Admin SDK ·\nVault · Classroom + management layers)"]
+        GCP["Google Cloud APIs & MCP\n(Storage · BigQuery · Logging · Run · Compute · IAM · Secret Manager ·\nFirestore · Monitoring · SQL · Billing · Functions · Scheduler · Tasks ·\nKMS · GKE · Artifact Registry · Cloud Build · DNS · Spanner · Bigtable ·\nVertex AI + Ops: Error Reporting · Profiler · AlloyDB · Memorystore ·\nVPC/Firewall/LB/Armor · Dataflow · Dataproc · Composer ·\nCloud AI: Vision · NL · Speech · TTS)"]
+        FBS["Firebase APIs\n(Management · Firestore · Realtime DB · Auth · Remote Config ·\nFCM · Hosting · Rules · App Distribution + extras:\nRules publishing · Firestore writes/aggregation)"]
+        Maps["Maps Platform & MCP\n(+ Street View · Weather · Air Quality · Pollen)"]
         YT["YouTube Data & Dev APIs"]
-        Disc["Discovery Service v1"]
+        GA["GA4 Analytics · Search Console"]
+        Disc["Discovery Service v1 (cached)"]
     end
 
     CLI --> Stdio --> CoreServer
@@ -67,6 +68,8 @@ flowchart TB
 1. **MCP Interface Layer (`src/transport/`, `src/server/`)**
    - Uses `@modelcontextprotocol/server` v2.6.0 (`createMcpHandler` for HTTP via `@modelcontextprotocol/node` + `node:http`, and `serveStdio` for local STDIO).
    - Zero HTTP framework overhead (no Express/Fastify/Hono).
+   - Full protocol surface: **tools + resources/resource templates (`src/server/resources.ts`), prompts with completions (`src/server/prompts.ts`), logging stream, progress notifications (engine checkpoints emitted as `notifications/progress` against the client's `progressToken`), resource subscriptions (`resources/subscribe`/`unsubscribe` handlers + `resources/updated` after mutations), `tools/list_changed` via the `subscriptions/listen` change-event bus, and elicitation-first confirmation** with `_confirm` fallback.
+   - HTTP extras: multi-user bearer tokens with request-scoped account binding (`AsyncLocalStorage`), RFC 9728 `/.well-known/oauth-protected-resource`, per-client rate limiting, read-response caching.
    - Handles protocol negotiation (`2026-07-28` era with SDK-managed compatibility), cache hints (`ttlMs`, `cacheScope`), and `inputRequired` / `requestState` multi-round-trip confirmations.
 
 2. **Unified Tool Registry (`src/registry/`)**

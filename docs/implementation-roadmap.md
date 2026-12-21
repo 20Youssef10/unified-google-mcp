@@ -1,6 +1,6 @@
 # Implementation Roadmap
 
-Milestones are sequential where dependencies exist and carry explicit acceptance criteria and complexity estimates (no speculative calendar dates). Status: **M1–M9 delivered** (v0.3.0).
+Milestones are sequential where dependencies exist and carry explicit acceptance criteria and complexity estimates (no speculative calendar dates). Status: **M1–M10 delivered** (v0.4.0).
 
 ## M1 — Project Foundation (`Complexity: Low`)
 - **Objectives:** Initialise Node.js `>=26.15.1`, strict TypeScript `7.1.2`, linting/formatting, Zod config loader, Pino redacted logger, and Vitest `5.1.2`.
@@ -65,4 +65,23 @@ Milestones are sequential where dependencies exist and carry explicit acceptance
   - Workflows: `google_cloud_project_inventory` (9-service sweep with partial-failure reporting).
   - Auth: `firebase-read` / `firebase-admin` presets; Workspace presets extended; Firebase scopes in `everything-ro`.
 - **Acceptance criteria (met):** 57 tests green incl. 27 new (registration matrix, chain-recording `googleapis` assertions per handler, direct-REST Remote Config / RTDB mocks with bearer tokens, FCM confirmation gate, RTDB path-traversal rejection, cloud inventory workflow contract); smoke scripts assert the new tools; typecheck clean; tool counts verified (170 curated / 134 read-only / 137 incl. discovery tools).
-- **Follow-ups (M10 candidates):** Firestore aggregation queries (`runAggregationQuery`), Vertex AI streaming, GKE node-pool details, Firebase Rules `getRuleset` source payloads, Discovery manifest expansion beyond the three seed entries.
+- **Follow-ups (M10 candidates):** ✅ all delivered in v0.4.0 — Firestore aggregation queries (`runAggregationQuery`), Vertex AI streaming, GKE node pools, Firebase Rules `getRuleset` source payloads, Discovery manifest expansion (6 seeds + CLI).
+
+## M10 — MCP Protocol Completeness & Full API Integration (`Complexity: High`) — **v0.4.0, delivered**
+- **Objectives:** Close every protocol and platform gap identified in the v0.3.0 review: full MCP feature surface (resources, prompts, completions, logging, progress, subscriptions, listChanged, sampling/elicitation), multi-user HTTP auth, rate limiting, response caching, per-tool allowlists, wiring the official remote MCP proxies, the missing `google_meta_inspect_api` tool, manifest-driven discovery approval, the `DISCOVERY_CACHE_DIR` cache, and a discovery CLI — plus the full CRUD/management expansion across Workspace, Cloud, Firebase, AI, Maps, Media and Analytics.
+- **Delivered:**
+  - **Protocol:** resources + 8 URI templates, 6 prompts with `completable()` account autocompletion, logging stream, progress notifications end-to-end, resource subscriptions + `resources/updated`, `tools/list_changed`, elicitation-first confirmation, RFC 9728 resource metadata, multi-user bearer tokens with request-scoped account binding.
+  - **Platform:** `ENABLED_TOOLS` allowlist (registration + execution), `MCP_RATE_LIMIT_RPM`, `MCP_READ_CACHE_TTL_MS`/`MAX_ENTRIES`, `MCP_PROXY_ENABLED`, official remote MCP proxy module (Workspace GA + Cloud products), discovery inspection + caching + CLI.
+  - **Workspace:** Gmail filters/vacation/send-as/forwarding/batch ops; Drive permissions/comments/revisions/shared drives/move-rename; Docs/Sheets/Slides batchUpdate editing suites; Calendar RSVP/ACL/calendar CRUD/instances; Tasks full CRUD + move; Chat spaces/messages/threads; People contact CRUD + groups; Forms batchUpdate + watches; Keep update/archive; Meet transcript/participant detail; Apps Script run/create/update/deploy; Groups create/delete/membership; Admin SDK Directory/Reports; Vault; Classroom.
+  - **Cloud:** BigQuery dataset/table/job management; Storage bucket CRUD/copy/IAM; Logging sinks/metrics; Monitoring time-series + alert policies; IAM get/set (etag-guarded); Compute start/stop; Cloud Run scaling; Scheduler triggering; Cloud Tasks enqueue; Cloud Build trigger; GKE node pools/resize; Cloud DNS changes; Vertex AI streaming + embeddings; Vision/NL/Speech/TTS; Error Reporting; Profiler; AlloyDB; Memorystore; VPC networking inventory; Dataflow/Dataproc/Composer.
+  - **Firebase:** Firestore update/batchWrite/aggregation/indexes; Rules source get/create/release; Hosting channels; FCM multicast; project linking.
+  - **AI/media/maps/analytics:** Gemini streaming/countTokens/files/image generation; YouTube playlists/comments; Street View metadata + Weather/Air Quality/Pollen; Translate v3 glossaries; GA4 reports + Search Console.
+- **Acceptance criteria (met):** 100 tests green (43 new: protocol surface over InMemory transport, engine progress wiring, multi-user token parsing, rate limiter, response cache TTL, ENABLED_TOOLS, discovery inspect + manifest approval + cache persistence, chain-recording handler assertions for 25+ new tools); both smoke scripts assert the protocol surfaces and 30+ new tools; typecheck clean; tool counts verified (335 curated / 219 read-only / 341 incl. discovery).
+- **Deliberately not integrated:** Google Photos Library API (consumer API with restricted OAuth verification; no googleapis client), Play Developer API / Ads API / Merchant Center / Business Profile (partner-credential programmes), Blogger (shut down), Cloud Source Repositories (deprecated 2025), Crashlytics issue management + App Check admin + Test Lab + Extensions (no stable public REST surface — documented), Google Classroom student-submission grading (write paths need admin policy), Cloud Trace span listing (v1 deprecated; v2 requires trace-id-level calls — future candidate).
+
+## M11 — Candidates for the next release
+- Streaming tool output (SSE chunked tool results) for very long generations, on top of today's aggregated streaming + progress.
+- OAuth 2.1 dynamic client registration / full authorization-code flow on the HTTP server (today: static per-user tokens + RFC 9728 metadata).
+- Cloud Trace v2 span queries; Google Classroom coursework/submission write paths; Vertex AI batch prediction + tuning jobs; Document AI.
+- Log-based alerting workflows and cross-service audit digests (new prompts).
+- Discovery manifest expansion pack: curated read-only entries for the top ~20 requested APIs.

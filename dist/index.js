@@ -4,10 +4,15 @@ import { createLogger } from './logging/logger.js';
 import { startStdioServer } from './transport/stdio.js';
 import { startHttpServer } from './transport/http.js';
 import { runAuthCli } from './cli/auth.js';
+import { runDiscoveryCli } from './cli/discovery.js';
 async function main() {
     const args = process.argv.slice(2);
     if (args[0] === 'auth') {
         await runAuthCli(args.slice(1));
+        return;
+    }
+    if (args[0] === 'discovery') {
+        await runDiscoveryCli(args.slice(1));
         return;
     }
     const config = loadConfig();

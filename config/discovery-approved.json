@@ -33,6 +33,39 @@
       "pathTemplate": "books/v1/volumes/{volumeId}",
       "requiredScopes": [],
       "riskLevel": "read"
+    },
+    {
+      "toolName": "google_youtube_discovery_search_videos",
+      "apiName": "youtube",
+      "version": "v3",
+      "methodId": "youtube.search.list",
+      "httpMethod": "GET",
+      "rootUrl": "https://www.googleapis.com/",
+      "pathTemplate": "youtube/v3/search",
+      "requiredScopes": [],
+      "riskLevel": "read"
+    },
+    {
+      "toolName": "google_customsearch_discovery_query",
+      "apiName": "customsearch",
+      "version": "v1",
+      "methodId": "cse.siterank",
+      "httpMethod": "GET",
+      "rootUrl": "https://www.googleapis.com/",
+      "pathTemplate": "customsearch/v1/cse",
+      "requiredScopes": [],
+      "riskLevel": "read"
+    },
+    {
+      "toolName": "google_youtube_discovery_get_video_categories",
+      "apiName": "youtube",
+      "version": "v3",
+      "methodId": "youtube.videoCategories.list",
+      "httpMethod": "GET",
+      "rootUrl": "https://www.googleapis.com/",
+      "pathTemplate": "youtube/v3/videoCategories",
+      "requiredScopes": [],
+      "riskLevel": "read"
     }
   ]
 }

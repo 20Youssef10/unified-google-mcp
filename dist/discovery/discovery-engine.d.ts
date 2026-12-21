@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { IntegrationModule } from '../integrations/types.js';
 export declare const DISCOVERY_DIRECTORY_URL = "https://discovery.googleapis.com/discovery/v1/apis";
+export declare const DISCOVERY_DOC_URL = "https://{api}.googleapis.com/$discovery/rest?version={version}";
 export declare const ApprovedDiscoveryEntrySchema: z.ZodObject<{
     toolName: z.ZodString;
     apiName: z.ZodString;
@@ -52,4 +53,13 @@ export type ApprovedDiscoveryEntry = z.infer<typeof ApprovedDiscoveryEntrySchema
 export type ApprovedManifest = z.infer<typeof ApprovedManifestSchema>;
 export declare function loadApprovedManifest(manifestPath: string): Promise<ApprovedManifest>;
 export declare function buildSafeDiscoveryUrl(entry: ApprovedDiscoveryEntry, pathParams: Record<string, string>): string;
-export declare function createDiscoveryMetaModule(fetchFn?: typeof fetch): IntegrationModule;
+export interface DiscoveryMetaOptions {
+    fetchFn?: typeof fetch;
+    /** Approved manifest path — consulted to compute approvedForExecution per API. */
+    manifestPath?: string;
+    /** On-disk cache directory for Discovery documents (DISCOVERY_CACHE_DIR). */
+    cacheDir?: string;
+    /** Cache TTL in milliseconds for cached discovery documents. */
+    cacheTtlMs?: number;
+}
+export declare function createDiscoveryMetaModule(options?: DiscoveryMetaOptions): IntegrationModule;

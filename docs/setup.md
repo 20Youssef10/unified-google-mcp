@@ -12,9 +12,10 @@
 ## 2. Google Cloud & OAuth Setup
 1. Create or select a project in the Google Cloud Console.
 2. Enable only the APIs you intend to use. Typical sets:
-   - **Workspace:** Gmail, Drive, Docs, Sheets, Slides, Calendar, Tasks, Chat, People (People API), Forms, **Keep, Meet, Apps Script, Cloud Identity**.
-   - **Cloud:** Cloud Storage, BigQuery, Cloud Logging, Pub/Sub, Cloud Run, Compute Engine, IAM, Secret Manager, Cloud Firestore, Cloud Monitoring, Cloud SQL Admin, Cloud Billing, Service Usage, **Cloud Functions, Cloud Scheduler, Cloud Tasks, Cloud KMS, Kubernetes Engine, Artifact Registry, Cloud Build, Cloud DNS, Spanner, Bigtable Admin, Vertex AI**.
+   - **Workspace:** Gmail, Drive, Docs, Sheets, Slides, Calendar, Tasks, Chat, People (People API), Forms, **Keep, Meet, Apps Script, Cloud Identity**, **Admin SDK (Directory & Reports), Google Vault, Google Classroom**.
+   - **Cloud:** Cloud Storage, BigQuery, Cloud Logging, Pub/Sub, Cloud Run, Compute Engine, IAM (Cloud Resource Manager), Secret Manager, Cloud Firestore, Cloud Monitoring, Cloud SQL Admin, Cloud Billing, Service Usage, **Cloud Functions, Cloud Scheduler, Cloud Tasks, Cloud KMS, Kubernetes Engine, Artifact Registry, Cloud Build, Cloud DNS, Spanner, Bigtable Admin, Vertex AI, Cloud Vision, Cloud Natural Language, Speech-to-Text, Text-to-Speech, Cloud Error Reporting, Cloud Profiler, AlloyDB, Memorystore for Redis, Dataflow, Dataproc, Cloud Composer, Translate API**.
    - **Firebase:** Firebase Management API, Cloud Firestore, Firebase Realtime Database, Identity Toolkit, Firebase Remote Config, Firebase Cloud Messaging API (v1), Firebase Hosting, Firebase Rules, Firebase App Distribution.
+   - **Analytics:** Google Analytics Data API + Google Analytics Admin API, Google Search Console API.
 3. Configure **Google Auth Platform > Branding**:
    - Choose **Internal** (Workspace org) or **External (Testing)** and add your Google account(s) under **Test users** (avoids restricted-scope verification for personal/internal use up to 100 test users).
 4. Create an **OAuth 2.0 Client ID** (Desktop app for local `stdio` loopback flow).
@@ -24,7 +25,10 @@
 - Start with `READ_ONLY=true` and non-sensitive scopes such as `drive.file` wherever per-file access suffices.
 - Treat `gmail.readonly`, `gmail.modify`, `gmail.compose`, `drive`, and `drive.readonly` as **restricted scopes**.
 
-## 4. Account Connection
+## 4. Multi-user HTTP tokens (optional)
+For shared HTTP deployments set `MCP_HTTP_BEARER_TOKENS="alias1:token1,alias2:token2"` — each alias binds requests to the stored Google account of that name, so clients never need `_account`. Unauthorized requests get `401` with `WWW-Authenticate` pointing to `/.well-known/oauth-protected-resource` (RFC 9728). Tune `MCP_RATE_LIMIT_RPM` (per-client request budget) and `MCP_READ_CACHE_TTL_MS` (read response caching) as needed.
+
+## 5. Account Connection
 Authenticate accounts via the built-in CLI (e.g., personal and work aliases) using the PKCE loopback login:
 
 ```bash
@@ -39,14 +43,14 @@ Notes for specific families:
 - **Firebase Realtime Database** instance listing (`google_firebase_rtdb_list_instances`) needs the **numeric project number** in its `project` argument; data tools take the instance `databaseUrl` directly.
 
 
-## 5. API Keys (optional but recommended)
+## 6. API Keys (optional but recommended)
 Set `GOOGLE_API_KEY` to power the API-key-authenticated families: Maps Platform, YouTube public search, Translate, Books, Developer Knowledge MCP, and Gemini (or a dedicated `GOOGLE_GEMINI_API_KEY`). For Programmable Search, also set `GOOGLE_CSE_CX` (your engine id) and optionally `GOOGLE_CSE_KEY`.
 
-## 6. Service-account / headless mode
+## 7. Service-account / headless mode
 Set `GOOGLE_APPLICATION_CREDENTIALS` to a service-account key file and (optionally) `GOOGLE_CLOUD_PROJECT`. When no interactive OAuth account is stored for the requested alias, the execution engine falls back to Application Default Credentials — ideal for Cloud tooling, the Firebase admin surfaces (Management, Firestore, RTDB, Remote Config, FCM, Hosting, Rules, App Distribution), and CI. OAuth accounts are always preferred when present.
 
-## 7. Verify your install
+## 8. Verify your install
 ```bash
 npm run build && npm test && node scripts/smoke-stdio.mjs
 ```
-The smoke script boots the built server over STDIO, lists tools (173 with write enabled / 137 read-only + discovery tools) and asserts fail-closed behaviour (no credentials => AUTH_REQUIRED; destructive tool without `_confirm` => CONFIRMATION_REQUIRED), including the new Keep / Meet / Apps Script / GKE / Vertex / Firebase / FCM / inventory tools.
+The smoke script boots the built server over STDIO, lists tools (**341 with write enabled / 219 read-only + 6 discovery tools**), asserts the full protocol surface (capabilities, resources + templates, prompts, completions) and fail-closed behaviour (no credentials => AUTH_REQUIRED; destructive tool without `_confirm` => CONFIRMATION_REQUIRED, with interactive elicitation attempted first). `node scripts/smoke-http.mjs` additionally validates multi-user bearer tokens, the RFC 9728 resource-metadata endpoint and resources/prompts over HTTP. The `discovery` CLI (`npm run discovery -- help`) manages the approval manifest.

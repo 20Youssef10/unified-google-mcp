@@ -15,12 +15,16 @@ const CommaListSchema = z
 
 export const DEFAULT_ENABLED_MODULES = [
   'workspace:gmail',
+  'workspace:gmail-management',
   'workspace:drive',
+  'workspace:drive-management',
   'workspace:docs',
   'workspace:sheets',
   'workspace:calendar',
+  'workspace:docs-sheets-slides-management',
   'workspace:slides',
   'workspace:tasks',
+  'workspace:extras',
   'workspace:chat',
   'workspace:people',
   'workspace:forms',
@@ -28,6 +32,8 @@ export const DEFAULT_ENABLED_MODULES = [
   'workspace:meet',
   'workspace:script',
   'workspace:groups',
+  'workspace:admin',
+  'workspace:classroom',
   'cloud:storage',
   'cloud:bigquery',
   'cloud:logging',
@@ -43,6 +49,9 @@ export const DEFAULT_ENABLED_MODULES = [
   'cloud:spanner',
   'cloud:bigtable',
   'cloud:vertex',
+  'cloud:ops',
+  'cloud:ai',
+  'cloud:ops-extras',
   'firebase:management',
   'firebase:firestore',
   'firebase:database',
@@ -52,17 +61,45 @@ export const DEFAULT_ENABLED_MODULES = [
   'firebase:hosting',
   'firebase:rules',
   'firebase:appdistribution',
+  'firebase:extras',
   'maps:platform',
+  'maps:environment',
   'media:youtube',
+  'media:youtube-management',
   'ai:gemini',
+  'ai:gemini-extras',
   'services:search',
   'services:translate',
+  'services:translate-glossaries',
   'services:books',
+  'analytics:ga4',
   'developer:knowledge',
+  'developer:proxy',
   'discovery',
   'workflow:workspace',
   'workflow:cloud',
 ] as const;
+
+const TokenMapSchema = z.string().min(1).transform((raw) => {
+  const map = new Map<string, string>();
+  for (const item of raw.split(',')) {
+    const entry = item.trim();
+    if (!entry) continue;
+    const sep = entry.lastIndexOf(':');
+    if (sep <= 0 || sep === entry.length - 1) {
+      throw new Error(
+        'MCP_HTTP_BEARER_TOKENS entries must look like "alias:token" (comma-separated).',
+      );
+    }
+    const alias = entry.slice(0, sep).trim();
+    const token = entry.slice(sep + 1).trim();
+    if (alias.length === 0 || token.length < 16) {
+      throw new Error(`Bearer token for alias "${alias}" must be at least 16 characters.`);
+    }
+    map.set(alias, token);
+  }
+  return map;
+});
 
 export const EnvConfigSchema = z.object({
   MCP_TRANSPORT: z.enum(['stdio', 'http']).default('stdio'),
@@ -71,14 +108,30 @@ export const EnvConfigSchema = z.object({
   HOST: z.string().min(1).default('127.0.0.1'),
   PORT: z.coerce.number().int().min(1).max(65535).default(8080),
   MCP_HTTP_BEARER_TOKEN: z.string().min(16, 'MCP_HTTP_BEARER_TOKEN must be at least 16 characters').optional(),
+  /** Multi-user bearer tokens: "alias1:token1,alias2:token2" — each alias binds requests to that stored Google account. */
+  MCP_HTTP_BEARER_TOKENS: TokenMapSchema.optional(),
+  /** Public URL of this HTTP deployment, advertised in OAuth 2.1 protected-resource metadata. */
+  MCP_HTTP_PUBLIC_URL: z.string().url().optional(),
+  /** Optional authorization server issuer URL advertised for OAuth 2.1 clients. */
+  MCP_HTTP_OAUTH_ISSUER: z.string().url().optional(),
   ALLOW_UNAUTHENTICATED_LOOPBACK: BooleanStringSchema.default(false),
   MCP_ALLOWED_ORIGINS: CommaListSchema.default([]),
   MCP_MAX_BODY_BYTES: z.coerce.number().int().min(1024).max(10 * 1024 * 1024).default(1_048_576),
   MCP_TOOL_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(600_000).default(30_000),
+  /** Per-client request budget (requests per minute) on the HTTP transport. 0 disables rate limiting. */
+  MCP_RATE_LIMIT_RPM: z.coerce.number().int().min(0).max(100_000).default(0),
+  /** In-memory response cache TTL for [read] tools, shared by all clients. 0 disables caching. */
+  MCP_READ_CACHE_TTL_MS: z.coerce.number().int().min(0).max(900_000).default(0),
+  /** Maximum cached responses retained for [read] tools. */
+  MCP_READ_CACHE_MAX_ENTRIES: z.coerce.number().int().min(1).max(10_000).default(128),
+  /** Enable the official Google remote MCP proxy module (google_proxy_* tools). */
+  MCP_PROXY_ENABLED: BooleanStringSchema.default(true),
 
   READ_ONLY: BooleanStringSchema.default(true),
   REQUIRE_CONFIRMATION: BooleanStringSchema.default(true),
   ENABLED_MODULES: CommaListSchema.default([...DEFAULT_ENABLED_MODULES]),
+  /** Optional per-tool allowlist (comma-separated tool names). When set, only these tools register. */
+  ENABLED_TOOLS: CommaListSchema.optional(),
 
   GOOGLE_MCP_MASTER_KEY: z.string().min(16, 'GOOGLE_MCP_MASTER_KEY must be at least 16 characters').optional(),
   GOOGLE_MCP_TOKEN_STORE_PATH: z.string().min(1).default('./.data/tokens.enc.json'),

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-export declare const DEFAULT_ENABLED_MODULES: readonly ['workspace:gmail', 'workspace:drive', 'workspace:docs', 'workspace:sheets', 'workspace:calendar', 'workspace:slides', 'workspace:tasks', 'workspace:chat', 'workspace:people', 'workspace:forms', 'workspace:keep', 'workspace:meet', 'workspace:script', 'workspace:groups', 'cloud:storage', 'cloud:bigquery', 'cloud:logging', 'cloud:platform', 'cloud:functions', 'cloud:scheduler', 'cloud:tasks', 'cloud:kms', 'cloud:gke', 'cloud:artifactregistry', 'cloud:build', 'cloud:dns', 'cloud:spanner', 'cloud:bigtable', 'cloud:vertex', 'firebase:management', 'firebase:firestore', 'firebase:database', 'firebase:auth', 'firebase:remoteconfig', 'firebase:messaging', 'firebase:hosting', 'firebase:rules', 'firebase:appdistribution', 'maps:platform', 'media:youtube', 'ai:gemini', 'services:search', 'services:translate', 'services:books', 'developer:knowledge', 'discovery', 'workflow:workspace', 'workflow:cloud'];
+export declare const DEFAULT_ENABLED_MODULES: readonly ['workspace:gmail', 'workspace:gmail-management', 'workspace:drive', 'workspace:drive-management', 'workspace:docs', 'workspace:sheets', 'workspace:calendar', 'workspace:docs-sheets-slides-management', 'workspace:slides', 'workspace:tasks', 'workspace:extras', 'workspace:chat', 'workspace:people', 'workspace:forms', 'workspace:keep', 'workspace:meet', 'workspace:script', 'workspace:groups', 'workspace:admin', 'workspace:classroom', 'cloud:storage', 'cloud:bigquery', 'cloud:logging', 'cloud:platform', 'cloud:functions', 'cloud:scheduler', 'cloud:tasks', 'cloud:kms', 'cloud:gke', 'cloud:artifactregistry', 'cloud:build', 'cloud:dns', 'cloud:spanner', 'cloud:bigtable', 'cloud:vertex', 'cloud:ops', 'cloud:ai', 'cloud:ops-extras', 'firebase:management', 'firebase:firestore', 'firebase:database', 'firebase:auth', 'firebase:remoteconfig', 'firebase:messaging', 'firebase:hosting', 'firebase:rules', 'firebase:appdistribution', 'firebase:extras', 'maps:platform', 'maps:environment', 'media:youtube', 'media:youtube-management', 'ai:gemini', 'ai:gemini-extras', 'services:search', 'services:translate', 'services:translate-glossaries', 'services:books', 'analytics:ga4', 'developer:knowledge', 'developer:proxy', 'discovery', 'workflow:workspace', 'workflow:cloud'];
 export declare const EnvConfigSchema: z.ZodObject<{
     MCP_TRANSPORT: z.ZodDefault<z.ZodEnum<{
         http: "http";
@@ -17,6 +17,9 @@ export declare const EnvConfigSchema: z.ZodObject<{
     HOST: z.ZodDefault<z.ZodString>;
     PORT: z.ZodDefault<z.ZodCoercedNumber<unknown>>;
     MCP_HTTP_BEARER_TOKEN: z.ZodOptional<z.ZodString>;
+    MCP_HTTP_BEARER_TOKENS: z.ZodOptional<z.ZodPipe<z.ZodString, z.ZodTransform<Map<string, string>, string>>>;
+    MCP_HTTP_PUBLIC_URL: z.ZodOptional<z.ZodString>;
+    MCP_HTTP_OAUTH_ISSUER: z.ZodOptional<z.ZodString>;
     ALLOW_UNAUTHENTICATED_LOOPBACK: z.ZodDefault<z.ZodPipe<z.ZodEnum<{
         0: "0";
         1: "1";
@@ -26,6 +29,15 @@ export declare const EnvConfigSchema: z.ZodObject<{
     MCP_ALLOWED_ORIGINS: z.ZodDefault<z.ZodPipe<z.ZodString, z.ZodTransform<string[], string>>>;
     MCP_MAX_BODY_BYTES: z.ZodDefault<z.ZodCoercedNumber<unknown>>;
     MCP_TOOL_TIMEOUT_MS: z.ZodDefault<z.ZodCoercedNumber<unknown>>;
+    MCP_RATE_LIMIT_RPM: z.ZodDefault<z.ZodCoercedNumber<unknown>>;
+    MCP_READ_CACHE_TTL_MS: z.ZodDefault<z.ZodCoercedNumber<unknown>>;
+    MCP_READ_CACHE_MAX_ENTRIES: z.ZodDefault<z.ZodCoercedNumber<unknown>>;
+    MCP_PROXY_ENABLED: z.ZodDefault<z.ZodPipe<z.ZodEnum<{
+        0: "0";
+        1: "1";
+        false: "false";
+        true: "true";
+    }>, z.ZodTransform<boolean, "0" | "1" | "false" | "true">>>;
     READ_ONLY: z.ZodDefault<z.ZodPipe<z.ZodEnum<{
         0: "0";
         1: "1";
@@ -39,6 +51,7 @@ export declare const EnvConfigSchema: z.ZodObject<{
         true: "true";
     }>, z.ZodTransform<boolean, "0" | "1" | "false" | "true">>>;
     ENABLED_MODULES: z.ZodDefault<z.ZodPipe<z.ZodString, z.ZodTransform<string[], string>>>;
+    ENABLED_TOOLS: z.ZodOptional<z.ZodPipe<z.ZodString, z.ZodTransform<string[], string>>>;
     GOOGLE_MCP_MASTER_KEY: z.ZodOptional<z.ZodString>;
     GOOGLE_MCP_TOKEN_STORE_PATH: z.ZodDefault<z.ZodString>;
     GOOGLE_OAUTH_CLIENT_ID: z.ZodOptional<z.ZodString>;

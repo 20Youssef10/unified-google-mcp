@@ -224,7 +224,7 @@ describe('M5 — Dynamic API Discovery Safety', () => {
       }),
     }) as unknown as typeof fetch;
 
-    const mod = createDiscoveryMetaModule(mockFetch);
+    const mod = createDiscoveryMetaModule({ fetchFn: mockFetch });
     const logger = createLogger({ level: 'silent' });
     const registry = new ToolRegistry({ policy: { readOnly: true, requireConfirmation: true } });
     registry.registerModule(mod);

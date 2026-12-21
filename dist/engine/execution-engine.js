@@ -66,6 +66,7 @@ export class ExecutionEngine {
         try {
             const parsedArgs = this.validateArgs(tool, cleanArgs);
             enforceToolPolicy(tool, parsedArgs && typeof parsedArgs === 'object' ? parsedArgs : cleanArgs, this.registry.getPolicy(), explicitConfirm);
+            req.notifyProgress?.(30, 100);
             const data = await this.runWithRetry(tool, parsedArgs, {
                 accountId,
                 requestId,
@@ -74,6 +75,7 @@ export class ExecutionEngine {
                 getAuthClient: (scopes) => this.getAuthClient(accountId, scopes),
                 apiKey: this.apiKey,
                 cseCx: this.cseCx,
+                notifyProgress: req.notifyProgress,
             }, req.abortSignal);
             const durationMs = Date.now() - startedAt;
             childLogger.info({ event: 'tool_audit', riskLevel: tool.riskLevel, confirmed: explicitConfirm, durationMs, status: 'ok' }, 'Tool executed');
@@ -109,6 +111,7 @@ export class ExecutionEngine {
         return result.data;
     }
     async runWithRetry(tool, parsedArgs, ctxBase, callerSignal) {
+        ctxBase.notifyProgress?.(50, 100);
         let attempt = 0;
         while (true) {
             const controller = new AbortController();

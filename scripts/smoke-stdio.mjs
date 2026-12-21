@@ -37,6 +37,60 @@ console.log('HAS_RTDB_READ:', toolNames.includes('google_firebase_rtdb_get_data'
 console.log('HAS_REMOTECONFIG:', toolNames.includes('google_firebase_remoteconfig_get_template'));
 console.log('HAS_FCM:', toolNames.includes('google_firebase_send_message'));
 console.log('HAS_CLOUD_INVENTORY:', toolNames.includes('google_cloud_project_inventory'));
+console.log('HAS_V040_PROTOCOL_TOOLS:', [
+  'google_gmail_list_filters',
+  'google_drive_list_permissions',
+  'google_docs_batch_update',
+  'google_sheets_add_sheet',
+  'google_calendar_respond_invitation',
+  'google_tasks_update_task',
+  'google_chat_create_space',
+  'google_people_create_contact',
+  'google_bigquery_create_dataset',
+  'google_cloud_storage_create_bucket',
+  'google_cloud_monitoring_list_timeseries',
+  'google_cloud_get_project_iam_policy',
+  'google_cloud_build_trigger_build',
+  'google_cloud_dns_create_change',
+  'google_firestore_update_document',
+  'google_rules_create_ruleset',
+  'google_firebase_send_multicast',
+  'google_admin_list_users',
+  'google_vault_list_matters',
+  'google_classroom_list_courses',
+  'google_analytics_run_report',
+  'google_searchconsole_query',
+  'google_vision_annotate_image',
+  'google_tts_synthesize',
+  'google_vertex_generate_content_stream',
+  'google_gemini_generate_stream',
+  'google_gemini_count_tokens',
+  'google_maps_street_view_metadata',
+  'google_translate_list_glossaries',
+  'google_proxy_list_servers',
+  'google_meta_inspect_api',
+  'google_cloud_run_scale_service',
+].every((n) => toolNames.includes(n)));
+
+const capabilities = client.getServerCapabilities?.() ?? null;
+console.log('CAPABILITIES_RESOURCES:', Boolean(capabilities?.resources));
+console.log('CAPABILITIES_PROMPTS:', Boolean(capabilities?.prompts));
+console.log('CAPABILITIES_LOGGING:', Boolean(capabilities?.logging));
+console.log('CAPABILITIES_COMPLETIONS:', Boolean(capabilities?.completions));
+
+const resources = await client.listResources();
+console.log('RESOURCE_COUNT:', resources.resources.length);
+console.log('HAS_META_HEALTH_RESOURCE:', resources.resources.some((r) => r.uri === 'google://meta/health'));
+
+const templates = await client.listResourceTemplates();
+console.log('RESOURCE_TEMPLATE_COUNT:', templates.resourceTemplates.length);
+console.log('HAS_GMAIL_THREAD_TEMPLATE:', templates.resourceTemplates.some((t) => t.uriTemplate === 'gmail://threads/{threadId}'));
+
+const prompts = await client.listPrompts();
+console.log('PROMPT_COUNT:', prompts.prompts.length);
+console.log('HAS_TRIAGE_PROMPT:', prompts.prompts.some((p) => p.name === 'triage-inbox'));
+const rendered = await client.getPrompt({ name: 'triage-inbox', arguments: {} });
+console.log('TRIAGE_PROMPT_RENDERS:', JSON.stringify(rendered).includes('google_gmail_search_messages'));
 
 const health = await client.callTool({ name: 'google_meta_health', arguments: {} });
 const healthStructured = health.structuredContent;

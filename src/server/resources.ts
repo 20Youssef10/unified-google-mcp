@@ -1,0 +1,321 @@
+import { McpServer, ResourceTemplate } from '@modelcontextprotocol/server';
+import type { ServerContext } from '@modelcontextprotocol/server';
+import { z } from 'zod';
+import type { ExecutionEngine } from '../engine/execution-engine.js';
+import type { ToolRegistry } from '../registry/tool-registry.js';
+import type { OAuthManager } from '../auth/oauth-manager.js';
+import { McpPlatformError } from '../engine/errors.js';
+
+/**
+ * MCP resource layer: exposes Google ecosystem entities as browsable MCP
+ * resources (static meta resources + URI templates backed by existing read
+ * tools through the execution engine) with resource subscriptions.
+ *
+ * Reads reuse curated read tools, so resources inherit the same policy
+ * gates, OAuth scope enforcement, audit trail and retry pipeline as tools.
+ */
+
+export interface ResourceDeps {
+  engine: ExecutionEngine;
+  oauthManager: OAuthManager;
+  registry: ToolRegistry;
+  /** Resolves the request-scoped account alias (defaults to "default"). */
+  resolveAccount: () => string;
+}
+
+/** URI prefixes whose resources are invalidated by successful mutations of a service. */
+const SERVICE_URI_PREFIXES: Record<string, readonly string[]> = {
+  gmail: ['gmail://'],
+  drive: ['drive://', 'docs://', 'sheets://'],
+  docs: ['docs://'],
+  sheets: ['sheets://'],
+  calendar: ['calendar://'],
+  firestore: ['firestore://'],
+  cloud_storage: ['gs://'],
+  youtube: ['youtube://'],
+};
+
+interface ReadToolBinding {
+  toolName: string;
+  /** Maps template variables to raw tool arguments. */
+  toArgs: (params: Record<string, string>) => Record<string, unknown>;
+}
+
+function describeError(err: unknown): never {
+  if (err instanceof McpPlatformError) {
+    throw new Error(`[${err.code}] ${err.message}`);
+  }
+  throw err instanceof Error ? err : new Error(String(err));
+}
+
+export class ResourceSubscriptionTracker {
+  private readonly subscriptions = new Map<string, Set<string>>();
+
+  constructor(private readonly server: McpServer) {}
+
+  subscribe(sessionKey: string, uri: string): void {
+    let set = this.subscriptions.get(sessionKey);
+    if (!set) {
+      set = new Set();
+      this.subscriptions.set(sessionKey, set);
+    }
+    set.add(uri);
+  }
+
+  unsubscribe(sessionKey: string, uri: string): void {
+    this.subscriptions.get(sessionKey)?.delete(uri);
+    if (this.subscriptions.get(sessionKey)?.size === 0) {
+      this.subscriptions.delete(sessionKey);
+    }
+  }
+
+  /** URIs subscribed across all sessions matching a service prefix. */
+  urisForService(service: string): string[] {
+    const prefixes = SERVICE_URI_PREFIXES[service] ?? [];
+    if (prefixes.length === 0) return [];
+    const uris: string[] = [];
+    for (const set of this.subscriptions.values()) {
+      for (const uri of set) {
+        if (prefixes.some((p) => uri.startsWith(p))) uris.push(uri);
+      }
+    }
+    return uris;
+  }
+
+  /** Broadcast resources/updated for every subscribed URI affected by the service. */
+  async notifyServiceChanged(service: string): Promise<void> {
+    const uris = this.urisForService(service);
+    const inner = this.server.server;
+    for (const uri of uris) {
+      try {
+        await inner.sendResourceUpdated({ uri });
+      } catch {
+        // capability or transport may be unavailable — best effort
+      }
+    }
+  }
+
+  registerRequestHandlers(): void {
+    const inner = this.server.server;
+    const params = z.object({ uri: z.string().min(1) });
+    inner.setRequestHandler(
+      'resources/subscribe',
+      { params },
+      async (req: { uri: string }, ctx: ServerContext) => {
+        this.subscribe(ctx.sessionId ?? 'stateless', req.uri);
+        return {};
+      },
+    );
+    inner.setRequestHandler(
+      'resources/unsubscribe',
+      { params },
+      async (req: { uri: string }, ctx: ServerContext) => {
+        this.unsubscribe(ctx.sessionId ?? 'stateless', req.uri);
+        return {};
+      },
+    );
+  }
+}
+
+export function registerMcpResources(server: McpServer, deps: ResourceDeps): ResourceSubscriptionTracker {
+  const { engine, oauthManager, registry } = deps;
+
+  const executeRead = async (toolName: string, rawArgs: Record<string, unknown>): Promise<unknown> => {
+    try {
+      const result = await engine.execute({
+        toolName,
+        rawArgs,
+        accountId: deps.resolveAccount(),
+      });
+      return result.data;
+    } catch (err) {
+      describeError(err);
+    }
+  };
+
+  const readThrough = (binding: ReadToolBinding, mimeType = 'application/json') =>
+    async (uri: URL, variables: Record<string, string | string[] | undefined>) => {
+      const params: Record<string, string> = {};
+      for (const [key, value] of Object.entries(variables ?? {})) {
+        params[key] = Array.isArray(value) ? (value[0] ?? '') : (value ?? '');
+      }
+      const data = await executeRead(binding.toolName, binding.toArgs(params));
+      const text = typeof data === 'string' ? data : JSON.stringify(data, null, 2);
+      return { contents: [{ uri: uri.href, mimeType, text }] };
+    };
+
+  // --- Static meta resources -------------------------------------------------
+  server.registerResource(
+    'meta-health',
+    'google://meta/health',
+    { title: 'Server Health', mimeType: 'application/json', description: 'Runtime health and policy posture.' },
+    async (uri) => ({
+      contents: [
+        {
+          uri: uri.href,
+          mimeType: 'application/json',
+          text: JSON.stringify(
+            {
+              status: 'ok',
+              nodeVersion: process.version,
+              moduleCount: registry.listModules().length,
+              toolCount: registry.listTools().length,
+            },
+            null,
+            2,
+          ),
+        },
+      ],
+    }),
+  );
+
+  server.registerResource(
+    'meta-tools',
+    'google://meta/tools',
+    { title: 'Tool Directory', mimeType: 'application/json', description: 'Every registered tool with risk level and scopes.' },
+    async (uri) => ({
+      contents: [
+        {
+          uri: uri.href,
+          mimeType: 'application/json',
+          text: JSON.stringify(
+            registry.listTools().map((t) => ({
+              name: t.name,
+              service: t.service,
+              title: t.title,
+              riskLevel: t.riskLevel,
+              requiredScopes: t.requiredScopes,
+            })),
+            null,
+            2,
+          ),
+        },
+      ],
+    }),
+  );
+
+  // --- Gmail threads ----------------------------------------------------------
+  server.registerResource(
+    'gmail-thread',
+    new ResourceTemplate('gmail://threads/{threadId}', {
+      list: undefined,
+      complete: {
+        threadId: async (value) => {
+          try {
+            const data = (await executeRead('google_gmail_list_threads', { maxResults: 20 })) as {
+              threads?: Array<{ threadId?: string }>;
+            };
+            return (data?.threads ?? []).map((t) => t.threadId ?? '').filter((id) => id.startsWith(value));
+          } catch {
+            return [];
+          }
+        },
+      },
+    }),
+    { title: 'Gmail Thread', description: 'A Gmail conversation thread (JSON).' },
+    readThrough({ toolName: 'google_gmail_get_thread', toArgs: (v) => ({ threadId: v.threadId ?? '' }) }),
+  );
+
+  // --- Drive files ------------------------------------------------------------
+  server.registerResource(
+    'drive-file',
+    new ResourceTemplate('drive://files/{fileId}', {
+      list: async () => {
+        try {
+          const data = (await executeRead('google_drive_search_files', { pageSize: 20 })) as {
+            files?: Array<{ fileId?: string; name?: string }>;
+          };
+          return {
+            resources: (data?.files ?? []).map((f) => ({
+              uri: `drive://files/${f.fileId ?? ''}`,
+              name: f.name ?? f.fileId ?? 'file',
+            })),
+          };
+        } catch {
+          return { resources: [] };
+        }
+      },
+      complete: {
+        fileId: async (value) => {
+          try {
+            const data = (await executeRead('google_drive_search_files', { pageSize: 20 })) as {
+              files?: Array<{ fileId?: string }>;
+            };
+            return (data?.files ?? []).map((f) => f.fileId ?? '').filter((id) => id.startsWith(value));
+          } catch {
+            return [];
+          }
+        },
+      },
+    }),
+    { title: 'Drive File', description: 'Google Drive file metadata (JSON).' },
+    readThrough({ toolName: 'google_drive_get_file', toArgs: (v) => ({ fileId: v.fileId ?? '' }) }),
+  );
+
+  // --- Docs documents ----------------------------------------------------------
+  server.registerResource(
+    'docs-document',
+    new ResourceTemplate('docs://documents/{documentId}', { list: undefined }),
+    { title: 'Google Doc Text', description: 'Plain-text body of a Google Docs document.' },
+    readThrough({ toolName: 'google_docs_read_text', toArgs: (v) => ({ documentId: v.documentId ?? '' }) }, 'text/plain'),
+  );
+
+  // --- Sheets spreadsheets ------------------------------------------------------
+  server.registerResource(
+    'sheets-spreadsheet',
+    new ResourceTemplate('sheets://spreadsheets/{spreadsheetId}', { list: undefined }),
+    { title: 'Spreadsheet Metadata', description: 'Google Sheets spreadsheet metadata (JSON).' },
+    readThrough({ toolName: 'google_sheets_get_spreadsheet', toArgs: (v) => ({ spreadsheetId: v.spreadsheetId ?? '' }) }),
+  );
+
+  // --- Calendar events -----------------------------------------------------------
+  server.registerResource(
+    'calendar-event',
+    new ResourceTemplate('calendar://events/{eventId}', { list: undefined }),
+    { title: 'Calendar Event', description: 'Google Calendar event (primary calendar, JSON).' },
+    readThrough({
+      toolName: 'google_calendar_get_event',
+      toArgs: (v) => ({ calendarId: v.calendarId ?? 'primary', eventId: v.eventId ?? '' }),
+    }),
+  );
+
+  // --- Firestore documents --------------------------------------------------------
+  server.registerResource(
+    'firestore-document',
+    new ResourceTemplate('firestore://projects/{project}/databases/{databaseId}/documents/{documentPath}', { list: undefined }),
+    { title: 'Firestore Document', description: 'A Firestore document snapshot (JSON).' },
+    readThrough({
+      toolName: 'google_firestore_get_document',
+      toArgs: (v) => ({
+        project: v.project ?? '',
+        databaseId: v.databaseId ?? '(default)',
+        documentPath: (v.documentPath ?? '').replaceAll('%2F', '/'),
+      }),
+    }),
+  );
+
+  // --- Cloud Storage objects ---------------------------------------------------------
+  server.registerResource(
+    'gcs-object',
+    new ResourceTemplate('gs://buckets/{bucket}/objects/{objectName}', { list: undefined }),
+    { title: 'GCS Object Metadata', description: 'Cloud Storage object metadata (JSON).' },
+    readThrough({
+      toolName: 'google_cloud_storage_get_object_metadata',
+      toArgs: (v) => ({ bucket: v.bucket ?? '', object: (v.objectName ?? '').replaceAll('%2F', '/') }),
+    }),
+  );
+
+  // --- YouTube videos -------------------------------------------------------------------
+  server.registerResource(
+    'youtube-video',
+    new ResourceTemplate('youtube://videos/{videoId}', { list: undefined }),
+    { title: 'YouTube Video', description: 'YouTube video details (JSON). Untrusted content.' },
+    readThrough({ toolName: 'google_youtube_get_videos', toArgs: (v) => ({ videoIds: [v.videoId ?? ''] }) }),
+  );
+
+  const tracker = new ResourceSubscriptionTracker(server);
+  tracker.registerRequestHandlers();
+
+  void oauthManager;
+  return tracker;
+}

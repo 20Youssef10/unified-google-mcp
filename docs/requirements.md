@@ -6,8 +6,8 @@
 ## 1. Confirmed Requirements
 
 ### A. Project Scope
-- **R-SCOPE-01 (Incremental rollout):** Start with a solid foundation and core **Google Workspace** integrations (Gmail, Drive, Docs, Sheets, Calendar), then expand incrementally through Dynamic API Discovery, Google Cloud, Maps Platform, YouTube, Developer APIs, and cross-service workflows. **As of v0.3.0 the expansion target is met:** full Workspace (14 services incl. Keep, Meet, Apps Script, Google Groups), full Google Cloud Platform (15 modules incl. Functions, Scheduler, Tasks, KMS, GKE, Artifact Registry, Cloud Build, DNS, Spanner, Bigtable, Vertex AI), and full Firebase (9 modules: Management, Firestore, Realtime Database, Auth admin, Remote Config, Cloud Messaging, Hosting, Rules, App Distribution) — 170 curated tools across 47 modules.
-- **R-SCOPE-02 (Unapproved APIs):** APIs discovered via Google API Discovery Service `v1` that are not approved remain **hidden from `tools/list`** and disabled for execution. They may be inspected via a read-only meta-discovery tool (`google_meta_discover_apis`).
+- **R-SCOPE-01 (Incremental rollout):** Start with a solid foundation and core **Google Workspace** integrations (Gmail, Drive, Docs, Sheets, Calendar), then expand incrementally through Dynamic API Discovery, Google Cloud, Maps Platform, YouTube, Developer APIs, and cross-service workflows. **As of v0.4.0 the expansion target is exceeded:** full Workspace (20 services incl. Keep, Meet, Apps Script, Groups, Admin SDK, Vault, Classroom + management layers), full Google Cloud Platform (25 modules incl. ops/data/AI suites), full Firebase (10 modules + extras), Maps environment APIs, GA4 + Search Console — **335 curated tools across 63 modules**, plus the full MCP protocol surface (resources, prompts, completions, logging, progress, subscriptions, elicitation).
+- **R-SCOPE-02 (Unapproved APIs):** APIs discovered via Google API Discovery Service `v1` that are not approved remain **hidden from `tools/list`** and disabled for execution. They may be inspected via read-only meta tools (`google_meta_discover_apis` with manifest-driven approval flags, `google_meta_inspect_api` with cached Discovery documents) and managed through the `discovery` CLI.
 - **R-SCOPE-03 (Ecosystem boundary):** Scope strictly covers the Google ecosystem; upstream MCP adapter interfaces remain clean enough to support future extensions without broadening v1 scope.
 - **R-SCOPE-04 (Excluded by lifecycle):** Firebase Dynamic Links (shut down 2025-08-25) and other retired services must not be integrated; Crashlytics/Test Lab/Extensions surfaces are out of scope (covered by BigQuery tooling or gcloud).
 
@@ -30,12 +30,14 @@
 ### D. Tool Behaviour & Security
 - **R-TOOL-01 (Progressive exposure):** Expose curated core tools by default; extended and dynamically generated tools remain discoverable/callable only through controlled registry policies.
 - **R-TOOL-02 (Read/write separation):** Read and write scopes and tool permissions are independently configurable (`readOnly` mode disables all write/mutating tools and requests read-only scopes where available).
-- **R-TOOL-03 (Confirmation gates):** Destructive or externally visible actions (sending emails, deleting files/events, sharing publicly, modifying IAM) require explicit user confirmation (via MCP v2 `inputRequired` / elicitation or two-step `confirm: true` guard when clients do not support elicitation).
+- **R-TOOL-03 (Confirmation gates):** Destructive or externally visible actions (sending emails, deleting files/events, sharing publicly, modifying IAM) require explicit user confirmation — v0.4.0 attempts an interactive MCP elicitation form first (presenting redacted arguments) and falls back to the two-step `_confirm: true` guard when clients do not support elicitation.
 - **R-TOOL-04 (Least privilege):** Default to narrowest viable OAuth scopes (e.g., `drive.file` where per-file access suffices, warning explicitly when restricted scopes are enabled).
 
 ### E. Deployment & DX
 - **R-DEPLOY-01 (Hosting modes):** Run locally via `stdio` and self-hosted via Streamable HTTP (Docker container ready for any self-hosted server or Cloud Run).
 - **R-DEPLOY-02 (Administration):** CLI + declarative config files (JSON/env) for v1, with structured Pino audit logs and zero database dependency. Web admin dashboard is out of scope for v1.
+- **R-DEPLOY-03 (Multi-user HTTP auth, v0.4.0):** `MCP_HTTP_BEARER_TOKENS` binds per-user tokens to stored Google account aliases (request-scoped account binding); unauthorized requests receive `401` + `WWW-Authenticate` per RFC 9728 with `/.well-known/oauth-protected-resource` metadata. Per-client rate limiting (`MCP_RATE_LIMIT_RPM`) and optional read-response caching (`MCP_READ_CACHE_TTL_MS`) are configurable. A full OAuth 2.1 authorization-server flow remains out of scope (documented upgrade path).
+- **R-DEPLOY-04 (Per-tool allowlist, v0.4.0):** `ENABLED_TOOLS` pins an exact tool set on top of `ENABLED_MODULES`, enforced at registration and execution.
 
 ### F. Runtime & Dependencies
 - **R-TECH-01 (Node.js LTS):** Target **Node.js 26 Active LTS**, pinned to **`>=26.15.1`** (includes the 17 Dec 2026 fix for CVE-2026-143945 `JSON.parse` memory corruption / RCE; Node.js `>=24.24.0` Maintenance LTS is documented as fallback if a host environment lags behind).

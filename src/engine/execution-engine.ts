@@ -26,6 +26,8 @@ export interface ExecuteRequest {
   confirmed?: boolean;
   requestId?: string;
   abortSignal?: AbortSignal;
+  /** Progress reporter for the originating MCP request (no-op when no progressToken was supplied). */
+  notifyProgress?: (progress: number, total?: number) => void;
 }
 
 function raceWithAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
@@ -107,6 +109,7 @@ export class ExecutionEngine {
         this.registry.getPolicy(),
         explicitConfirm,
       );
+      req.notifyProgress?.(30, 100);
 
       const data = await this.runWithRetry(
         tool,
@@ -119,6 +122,7 @@ export class ExecutionEngine {
           getAuthClient: (scopes) => this.getAuthClient(accountId, scopes),
           apiKey: this.apiKey,
           cseCx: this.cseCx,
+          notifyProgress: req.notifyProgress,
         },
         req.abortSignal,
       );
@@ -175,9 +179,11 @@ export class ExecutionEngine {
       getAuthClient: (requiredScopes: readonly string[]) => Promise<unknown>;
       apiKey?: string;
       cseCx?: string;
+      notifyProgress?: (progress: number, total?: number) => void;
     },
     callerSignal?: AbortSignal,
   ): Promise<unknown> {
+    ctxBase.notifyProgress?.(50, 100);
     let attempt = 0;
     while (true) {
       const controller = new AbortController();

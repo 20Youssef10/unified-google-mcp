@@ -1,7 +1,8 @@
-import { readFile } from 'node:fs/promises';
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { z } from 'zod';
 import { McpPlatformError } from '../engine/errors.js';
 export const DISCOVERY_DIRECTORY_URL = 'https://discovery.googleapis.com/discovery/v1/apis';
+export const DISCOVERY_DOC_URL = 'https://{api}.googleapis.com/$discovery/rest?version={version}';
 export const ApprovedDiscoveryEntrySchema = z.object({
     toolName: z.string().regex(/^google_[a-z0-9_]+$/),
     apiName: z.string().min(1),
@@ -47,7 +48,49 @@ export function buildSafeDiscoveryUrl(entry, pathParams) {
     }
     return full.toString();
 }
-export function createDiscoveryMetaModule(fetchFn = fetch) {
+async function readCachedDocument(cacheDir, apiName, version, ttlMs) {
+    if (!cacheDir)
+        return undefined;
+    const file = `${cacheDir.replace(/\/+$/, '')}/${apiName.replace(/[^a-z0-9._-]/gi, '_')}-${version}.json`;
+    try {
+        const info = await stat(file);
+        if (Date.now() - info.mtimeMs > ttlMs)
+            return undefined;
+        const raw = await readFile(file, 'utf8');
+        return JSON.parse(raw);
+    }
+    catch {
+        return undefined;
+    }
+}
+async function writeCachedDocument(cacheDir, apiName, version, doc) {
+    if (!cacheDir)
+        return;
+    try {
+        await mkdir(cacheDir, { recursive: true });
+        const file = `${cacheDir.replace(/\/+$/, '')}/${apiName.replace(/[^a-z0-9._-]/gi, '_')}-${version}.json`;
+        await writeFile(file, JSON.stringify(doc), { mode: 0o600 });
+    }
+    catch {
+        // cache write failures are non-fatal
+    }
+}
+export function createDiscoveryMetaModule(options = {}) {
+    const fetchFn = options.fetchFn ?? fetch;
+    const manifestPath = options.manifestPath;
+    const cacheDir = options.cacheDir;
+    const cacheTtlMs = options.cacheTtlMs ?? 24 * 3600_000;
+    const approvedApiKeys = async () => {
+        if (!manifestPath)
+            return new Set();
+        try {
+            const manifest = await loadApprovedManifest(manifestPath);
+            return new Set(manifest.entries.map((e) => `${e.apiName}:${e.version}`));
+        }
+        catch {
+            return new Set();
+        }
+    };
     return {
         id: 'discovery',
         category: 'meta',
@@ -59,7 +102,7 @@ export function createDiscoveryMetaModule(fetchFn = fetch) {
                 name: 'google_meta_discover_apis',
                 service: 'meta',
                 title: 'Discover Google APIs',
-                description: 'List publicly discoverable Google APIs from Discovery Service v1. Unapproved APIs remain hidden from tools/list and disabled for execution.',
+                description: 'List publicly discoverable Google APIs from Discovery Service v1. approvedForExecution reflects the current config/discovery-approved.json manifest.',
                 inputSchema: z.object({
                     nameFilter: z.string().optional(),
                     preferredOnly: z.boolean().default(true),
@@ -68,7 +111,7 @@ export function createDiscoveryMetaModule(fetchFn = fetch) {
                 requiredScopes: [],
                 riskLevel: 'read',
                 tier: 'core',
-                async handler(input, ctx) {
+                async handler(input) {
                     const url = new URL(DISCOVERY_DIRECTORY_URL);
                     if (input.preferredOnly) {
                         url.searchParams.set('preferred', 'true');
@@ -76,13 +119,14 @@ export function createDiscoveryMetaModule(fetchFn = fetch) {
                     if (input.nameFilter) {
                         url.searchParams.set('name', input.nameFilter);
                     }
-                    const res = await fetchFn(url, { signal: ctx.abortSignal });
+                    const res = await fetchFn(url);
                     if (!res.ok) {
                         throw new McpPlatformError('UPSTREAM_ERROR', `Discovery API returned HTTP ${res.status}`, {
                             retryable: res.status >= 500 || res.status === 429,
                         });
                     }
                     const body = (await res.json());
+                    const approved = await approvedApiKeys();
                     const filtered = (body.items ?? [])
                         .filter((item) => !(item.labels ?? []).includes('deprecated'))
                         .slice(0, input.limit);
@@ -94,8 +138,64 @@ export function createDiscoveryMetaModule(fetchFn = fetch) {
                             version: item.version,
                             title: item.title,
                             preferred: Boolean(item.preferred),
-                            approvedForExecution: false,
+                            approvedForExecution: approved.has(`${item.name}:${item.version}`),
                         })),
+                    };
+                },
+            },
+            {
+                name: 'google_meta_inspect_api',
+                service: 'meta',
+                title: 'Inspect a Google API',
+                description: 'Fetch (and cache) the Discovery REST document of any Google API: resources, methods, HTTP verbs, paths, scopes and OAuth scope descriptions. Read-only discovery — no execution.',
+                inputSchema: z.object({
+                    apiName: z.string().min(1).max(100).describe('API name, e.g. gmail, calendar, bigquery, translate.'),
+                    version: z.string().min(1).max(30).describe('API version, e.g. v1, v2, v1beta.'),
+                    maxMethods: z.number().int().min(1).max(500).default(80),
+                }),
+                requiredScopes: [],
+                riskLevel: 'read',
+                tier: 'extended',
+                async handler(input) {
+                    const cached = await readCachedDocument(cacheDir, input.apiName, input.version, cacheTtlMs);
+                    const doc = cached ?? (await (async () => {
+                        const url = DISCOVERY_DOC_URL.replace('{api}', input.apiName).replace('{version}', input.version);
+                        const res = await fetchFn(url);
+                        if (!res.ok) {
+                            throw new McpPlatformError('UPSTREAM_ERROR', `Discovery document HTTP ${res.status} for ${input.apiName}/${input.version}`, {
+                                retryable: res.status >= 500 || res.status === 429,
+                            });
+                        }
+                        const parsed = (await res.json());
+                        await writeCachedDocument(cacheDir, input.apiName, input.version, parsed);
+                        return parsed;
+                    })());
+                    const methods = [];
+                    for (const [resourceName, resource] of Object.entries(doc.resources ?? {})) {
+                        for (const [methodName, method] of Object.entries(resource.methods ?? {})) {
+                            if (methods.length >= input.maxMethods)
+                                break;
+                            methods.push({
+                                resource: resourceName,
+                                id: method.id ?? `${resourceName}.${methodName}`,
+                                httpMethod: method.httpMethod,
+                                path: method.path,
+                                scopes: method.scopes ?? [],
+                            });
+                        }
+                    }
+                    for (const [methodName, method] of Object.entries(doc.methods ?? {})) {
+                        if (methods.length >= input.maxMethods)
+                            break;
+                        methods.push({ id: method.id ?? methodName, httpMethod: method.httpMethod, path: method.path });
+                    }
+                    return {
+                        api: { id: doc.id, name: doc.name, version: doc.version, title: doc.title, description: doc.description?.slice(0, 500) },
+                        rootUrl: doc.rootUrl,
+                        oauthScopes: Object.entries(doc.auth?.oauth2?.scopes ?? {}).map(([scope, description]) => ({ scope, description })),
+                        methodCount: methods.length,
+                        methods,
+                        cached: Boolean(cached),
                     };
                 },
             },

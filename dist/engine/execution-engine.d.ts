@@ -20,6 +20,8 @@ export interface ExecuteRequest {
     confirmed?: boolean;
     requestId?: string;
     abortSignal?: AbortSignal;
+    /** Progress reporter for the originating MCP request (no-op when no progressToken was supplied). */
+    notifyProgress?: (progress: number, total?: number) => void;
 }
 export declare class ExecutionEngine {
     private readonly registry;

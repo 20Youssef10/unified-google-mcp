@@ -79,6 +79,18 @@ export class OAuthManager {
         const bundle = await this.tokenStore.get(accountId).catch(() => undefined);
         return Boolean(bundle);
     }
+    /** Stored account aliases — used for prompt argument completion and resource discovery. */
+    async listAccounts() {
+        if (!this.tokenStore) {
+            return [];
+        }
+        try {
+            return await this.tokenStore.listAccounts();
+        }
+        catch {
+            return [];
+        }
+    }
     async getAuthenticatedClient(accountId, requiredScopes) {
         if (!this.tokenStore) {
             throw new McpPlatformError('AUTH_REQUIRED', 'TokenStore is not configured (set GOOGLE_MCP_MASTER_KEY).');

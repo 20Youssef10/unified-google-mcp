@@ -26,7 +26,11 @@ export class ToolRegistry {
     }
     const staged: ToolDefinition<any>[] = [];
     for (const tool of mod.tools) {
-      if (!this.includeTiers.has(tool.tier) || !isRiskAllowed(tool.riskLevel, this.policy)) {
+      if (
+        !this.includeTiers.has(tool.tier) ||
+        !isRiskAllowed(tool.riskLevel, this.policy) ||
+        (this.policy.enabledToolAllowlist && !this.policy.enabledToolAllowlist.has(tool.name))
+      ) {
         continue;
       }
       if (this.tools.has(tool.name) || staged.some((s) => s.name === tool.name)) {
@@ -45,6 +49,9 @@ export class ToolRegistry {
       return;
     }
     if (!isRiskAllowed(tool.riskLevel, this.policy)) {
+      return;
+    }
+    if (this.policy.enabledToolAllowlist && !this.policy.enabledToolAllowlist.has(tool.name)) {
       return;
     }
     this.tools.set(tool.name, tool);

@@ -2,6 +2,91 @@
 
 All notable changes to this project are documented in this file. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.4.0] — 2026-12-20
+
+The MCP-protocol and API-completeness release. The curated tool surface grows from 170 to **335 tools across 63 modules** (219 exposed in the default READ_ONLY posture, 341 total including write-enabled and 6 approval-gated Discovery tools), and the server now speaks the **full MCP protocol surface** — resources, prompts, completions, logging, progress, subscriptions, and elicitation — while the platform gains multi-user HTTP auth, rate limiting, response caching and per-tool allowlists.
+
+### Added — MCP Protocol Features
+- **Resources & resource templates:** static meta resources (`google://meta/health`, `google://meta/tools`) plus URI templates for Gmail threads, Drive files, Docs documents, Sheets spreadsheets, Calendar events, Firestore documents, GCS objects and YouTube videos — all read through the existing tool pipeline (policy gates, OAuth scope enforcement, audit, retry). `resources/list`, `resources/templates/list` and `resources/read` are live.
+- **Prompts:** six reusable recipes — `triage-inbox`, `summarize-meeting`, `cloud-project-audit`, `workspace-daily-digest`, `drive-file-summary`, `iam-binding-audit` — each composing the tool surface with step-by-step instructions.
+- **Completions:** prompt argument autocompletion (`completable()`) for account aliases backed by the encrypted token store, plus resource-template variable completion for Gmail thread ids and Drive file ids.
+- **Logging & progress:** MCP logging stream notifications from tool execution (debug on success, warning on failure, respecting the client's `logging/setLevel`), and `notifications/progress` wired end-to-end — the engine emits validation/auth/execution checkpoints whenever the client supplies a `progressToken`.
+- **Subscriptions & listChanged:** `resources/subscribe`/`resources/unsubscribe` request handlers track per-session subscriptions; successful mutating tools now emit `notifications/resources/updated` for affected subscribed URIs. Dynamic Discovery tool registration publishes `tools/list_changed` through the modern `subscriptions/listen` change-event bus.
+- **Sampling & elicitation:** the server now requests LLM sampling and elicitation when clients support it. Destructive/`external_send` confirmation attempts an **interactive elicitation form** (approve/decline with the tool's redacted arguments) before falling back to the `_confirm: true` flag protocol.
+- **HTTP OAuth 2.1 resource metadata:** `/.well-known/oauth-protected-resource` (RFC 9728) endpoint; `401` responses carry `WWW-Authenticate` with the metadata URL so OAuth-capable MCP clients can discover the resource.
+- **Multi-user HTTP auth:** `MCP_HTTP_BEARER_TOKENS` maps per-user tokens to stored Google account aliases; each request is bound to that alias (tools/resources/prompts all resolve the request-scoped account without `_account`).
+
+### Added — Platform
+- `ENABLED_TOOLS` env var: optional per-tool allowlist enforced at both registration and execution (pins a server to an exact tool set on top of `ENABLED_MODULES`).
+- Per-client HTTP rate limiting (`MCP_RATE_LIMIT_RPM`, fixed-window per authenticated subject or address, `429` + `Retry-After`).
+- Optional in-memory response cache for `[read]` tools (`MCP_READ_CACHE_TTL_MS` / `MCP_READ_CACHE_MAX_ENTRIES`), invalidated wholesale after any successful mutating call.
+- **Official remote MCP proxy module** (`developer:proxy`): `google_proxy_list_servers`, `google_proxy_list_tools`, `google_proxy_call_tool` — bridges Google's managed remote MCP servers (Workspace GA product servers + Cloud products: BigQuery, Storage, Run, Compute, Firestore, Bigtable, Cloud SQL, Trace, Error Reporting, AlloyDB, Monitoring, Logging, Maps Tools, Developer Knowledge...), with OAuth or API-key auth per endpoint and request-scoped headers.
+- **Discovery engine upgrades:** new `google_meta_inspect_api` tool (resources, methods, paths, OAuth scopes of any Discovery API with on-disk caching); `google_meta_discover_apis` now reports `approvedForExecution` from the actual manifest instead of a hardcoded `false`; `DISCOVERY_CACHE_DIR` is wired in as the cache location; a `discovery` CLI (`list`, `inspect`, `manifest list|validate|add|remove`) manages the approval manifest; 3 more vetted seed entries (YouTube search, video categories, Programmable Search).
+
+### Added — Workspace tools
+- **Gmail (9):** filter list/create/delete, vacation responder get/set, send-as aliases, forwarding addresses, batch label modify, batch trash (direct REST batchModify).
+- **Drive (8):** permission list/revoke, metadata update (move/rename/star), shared drives, comments list/create, comment replies (with resolve), revision history.
+- **Docs (5):** generic `batch_update`, find-and-replace, text formatting, table insertion, page breaks.
+- **Sheets (5):** generic `batch_update` (formatting, conditional formatting, protected/named ranges...), add sheet (with header row), delete/rename sheet, A1 range formatting via repeatCell.
+- **Slides (5):** generic `batch_update`, create slide (layout choice + title), delete slide, insert text, **speaker notes reading**.
+- **Calendar (6):** RSVP to invitations (events.patch with attendee status), ACL listing, calendar create/delete, color palettes, recurring-instance expansion.
+- **Tasks (5):** update task, move/reorder (tasks.move), task list create/rename/delete.
+- **Chat (5):** create space, update space, edit/delete message, thread replies.
+- **People (4):** create/update/delete contact, contact group listing.
+- **Forms (2):** generic `batch_update`, response watches.
+- **Keep (2):** note update (title/text), archive/unarchive.
+- **Meet (2):** transcript record detail, participant detail.
+- **Apps Script (4):** `run_function` (script execution with parameters), project creation with initial files, project content update, deployment creation.
+- **Groups (4):** create/delete group, add/remove member (Cloud Identity).
+- **Admin SDK (7):** Directory users list/get, org units, domain groups; Reports audit activities; customer usage reports.
+- **Vault (3):** matters list/get, exports listing.
+- **Classroom (4):** courses list/get, course work, announcements.
+
+### Added — Cloud tools
+- **BigQuery (5):** dataset create/delete, table create/delete, job get/cancel.
+- **Storage (4):** bucket create/delete, object copy, bucket IAM policy read.
+- **Logging (4):** sink list/create/delete, log-based metric creation.
+- **Monitoring (3):** time-series queries, alert policy create/delete.
+- **IAM (2):** project IAM policy get and etag-guarded set.
+- **Compute (2):** instance stop/start.
+- **Cloud Run (1):** service scaling (concurrency/instance bounds).
+- **Scheduler (1):** job triggering. **Cloud Tasks (1):** task enqueue (HTTP target, JSON body, schedule, idempotency key).
+- **Cloud Build (1):** build trigger from GCS source with image tags.
+- **GKE (2):** node pool listing, node pool resize.
+- **Cloud DNS (2):** record change application (additions/deletions), record listing.
+- **Vertex AI (2):** streaming generation (SSE aggregated with usage stats), text embeddings (task-type aware).
+- **Cloud AI (6):** Vision image annotation (9 feature types), Natural Language sentiment/entity analysis, Speech-to-Text, Text-to-Speech.
+- **Ops & data (13):** Error Reporting events/groups, Profiler profiles, AlloyDB clusters/instances, Memorystore instances, VPC networks/subnets/firewalls (with open-ingress flagging)/forwarding rules/Cloud Armor policies, Dataflow jobs, Dataproc clusters, Composer environments.
+
+### Added — Firebase tools
+- **Firestore (4):** document update (patch with mask + preconditions), batch write (≤20 ops), aggregation queries (COUNT), index inventory.
+- **Rules (3):** ruleset source get/create, release to cloud.firestore/firebase.storage/firebase.database.
+- **Hosting (1):** channel listing.
+- **FCM (1):** multicast send to ≤50 tokens with per-token results.
+- **Management (1):** GCP project linking (addFirebase).
+
+### Added — AI / media / maps / analytics tools
+- **Gemini (5):** server-streamed generation (SSE aggregated), token counting, Files API list/get, image generation (image-capable models).
+- **YouTube (4):** playlist create, add video to playlist, comment posting, playlist item removal.
+- **Maps (4):** Street View panorama metadata, Weather API current conditions, Air Quality, Pollen forecast.
+- **Translate (4):** v3 glossary create/list/get/delete.
+- **GA4 (3):** Data API run_report (dimensions/metrics/dimension filter), Admin accounts/properties inventory.
+- **Search Console (2):** sites list, search analytics query.
+
+### Fixed / Changed
+- `google_meta_discover_apis` now reports real manifest-driven approval state (was hardcoded `false`).
+- `DISCOVERY_CACHE_DIR` is now actually read/written (Discovery document caching, 24 h TTL, 0600 perms).
+- The proxyable official MCP endpoints are now reachable through the generic proxy module instead of only being catalogued.
+- `listChanged`/resource-updated notifications emitted for dynamic discovery registration and post-mutation resources.
+- `getPrompt` wire arguments coerced to MCP string args (numeric prompt arguments now accept numeric strings).
+- Tool execution emits request-scoped progress even through HTTP stateless serving.
+- Server version/name bumped to 0.4.0; server instructions updated for prompts/resources/elicitation.
+
+### Project & Docs
+- 43 new tests (100 total): full v0.4.0 registration matrix, READ_ONLY symmetry, protocol surface over InMemory transport (capabilities, resources/templates, prompts, completions, subscriptions, confirmation gates), engine progress wiring, multi-user token parsing, rate limiter, response cache TTL/expiry, ENABLED_TOOLS allowlist, discovery inspection + manifest approval + cache persistence, and chain-recording googleapis assertions for 25+ new handlers.
+- Smoke scripts assert the new protocol surfaces (capabilities/resources/prompts) and 30+ new tools over both STDIO and HTTP, including resource-metadata and multi-user token flows.
+- README, integration catalogue, requirements, architecture, system design, security architecture, setup, deployment, development, roadmap and discovery design docs rewritten for v0.4.0; `.env.example` and `ENABLED_MODULES` defaults updated.
+
 ## [0.3.0] — 2026-12-20
 
 The headline release: **full Google Workspace, Google Cloud Platform, and Firebase integration.** The curated tool surface grows from 115 to **170 tools across 47 modules** (134 exposed in the default READ_ONLY posture, 173 total with write-enabled plus approval-gated Discovery tools), and every new module rides the same registry / policy / audit / retry pipeline as the existing ones.

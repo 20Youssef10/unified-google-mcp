@@ -27,9 +27,9 @@ Because this server bridges AI agents to sensitive Google Workspace, Cloud, and 
 
 ### 2.3 Confirmation Gates & Unintended Chaining Protection
 - **Risk classification:** Every tool declares `read`, `write`, `destructive`, or `external_send`.
-- **Two-layer confirmation:** Tools marked `destructive` or `external_send` require confirmation via MCP v2 `inputRequired` elicitation (echoing opaque `requestState`). Clients without elicitation receive a structured `CONFIRMATION_REQUIRED` preview describing the exact target, parameters, and side effects, requiring an explicit retry with `confirm: true`.
-- **FCM as external_send:** pushing a notification to devices is externally visible by definition — `google_firebase_send_message` is confirmation-gated and validates that exactly one target (token, topic, or condition) is supplied.
-- **Allowlisting:** Tools and Discovery-generated methods are deny-by-default unless explicitly enabled in configuration or the approved manifest.
+- **Interactive elicitation first:** tools marked `destructive` or `external_send` attempt an MCP elicitation form (approve/decline) that presents the redacted arguments; clients without elicitation capability receive a structured `CONFIRMATION_REQUIRED` preview describing the exact target, parameters, and side effects, requiring an explicit retry with `_confirm: true`. Declining an elicitation returns a `POLICY_DENIED` error without executing.
+- **FCM as external_send:** pushing notifications to devices is externally visible by definition — `google_firebase_send_message` and `google_firebase_send_multicast` are confirmation-gated; multicast is additionally capped at 50 tokens with per-token result reporting.
+- **Allowlisting:** `ENABLED_MODULES` gates whole modules and `ENABLED_TOOLS` (new in v0.4.0) pins an exact per-tool allowlist enforced at both registration and execution. Discovery-generated methods remain deny-by-default unless in the approved manifest.
 
 ### 2.4 Prompt Injection Hygiene
 - Retrieved external text (email bodies, Doc contents, Chat messages, Keep notes, Meet transcripts, Apps Script source, Realtime Database values, YouTube comments) is returned inside clearly typed structured fields with provenance metadata so calling models can distinguish untrusted data from instructions.
@@ -42,7 +42,11 @@ Because this server bridges AI agents to sensitive Google Workspace, Cloud, and 
 
 ### 2.5 HTTP Transport Hardening
 - Strict `Content-Length` / body size limit (default 1 MB) before JSON parsing.
-- Constant-time comparison (`crypto.timingSafeEqual`) for self-hosted HTTP Bearer auth tokens.
+- Constant-time comparison (`crypto.timingSafeEqual`, SHA-256 digests) for HTTP Bearer tokens — both the single static token and every entry of the multi-user token map.
+- **Multi-user token binding:** `MCP_HTTP_BEARER_TOKENS` binds each token to one stored Google account alias; every request is executed with that alias as the request-scoped account (enforced via `AsyncLocalStorage` so tools, resources and prompts cannot cross accounts within a request).
+- **OAuth 2.1 resource metadata (RFC 9728):** `/.well-known/oauth-protected-resource` advertises the resource and supported token types; unauthorized requests return `401` with `WWW-Authenticate` so OAuth-capable MCP clients can discover and negotiate.
+- **Rate limiting:** `MCP_RATE_LIMIT_RPM` applies a fixed-window per-subject budget (token alias or remote address); excess requests get `429` with `Retry-After`.
+- **Response caching:** `MCP_READ_CACHE_TTL_MS` caches `[read]` tool responses in memory only; the cache is cleared wholesale after any successful mutating call so stale reads cannot be served.
 - Default bind address `127.0.0.1` (explicit `HOST=0.0.0.0` required inside containers behind TLS termination).
 - Explicit `Origin` validation to guard against DNS rebinding / browser-origin CSRF attacks on local HTTP ports.
 - Container runs as a non-root user on `node:26.15.1-alpine`.

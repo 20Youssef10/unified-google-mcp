@@ -104,6 +104,18 @@ export class OAuthManager {
     return Boolean(bundle);
   }
 
+  /** Stored account aliases — used for prompt argument completion and resource discovery. */
+  async listAccounts(): Promise<string[]> {
+    if (!this.tokenStore) {
+      return [];
+    }
+    try {
+      return await this.tokenStore.listAccounts();
+    } catch {
+      return [];
+    }
+  }
+
   async getAuthenticatedClient(
     accountId: string,
     requiredScopes: readonly string[],

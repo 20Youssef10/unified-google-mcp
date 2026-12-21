@@ -1,7 +1,7 @@
 {
   "name": "unified-google-mcp",
-  "version": "0.3.0",
-  "description": "Zero-framework Unified Google Ecosystem MCP Server (SDK v2, STDIO + Streamable HTTP) — full Workspace, Cloud & Firebase coverage",
+  "version": "0.4.0",
+  "description": "Zero-framework Unified Google Ecosystem MCP Server (SDK v2, STDIO + Streamable HTTP) \u2014 full Workspace, Cloud & Firebase coverage",
   "license": "MIT",
   "type": "module",
   "engines": {
@@ -18,7 +18,8 @@
     "auth": "node dist/index.js auth",
     "start": "node dist/index.js",
     "start:stdio": "node dist/index.js",
-    "start:http": "MCP_TRANSPORT=http node dist/index.js"
+    "start:http": "MCP_TRANSPORT=http node dist/index.js",
+    "discovery": "node dist/index.js discovery"
   },
   "dependencies": {
     "@modelcontextprotocol/client": "2.6.0",

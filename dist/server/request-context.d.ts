@@ -1,0 +1,14 @@
+/**
+ * Request-scoped account binding. The HTTP transport resolves the authenticated
+ * bearer token to a stored account alias and stores it here so that every tool
+ * invocation inside that request runs against the right Google account, without
+ * clients having to pass `_account` explicitly. STDIO always uses "default".
+ */
+export interface RequestAccountScope {
+    accountAlias: string;
+    /** Authentication subject used for rate limiting (token alias or remote address). */
+    authSubject: string;
+}
+export declare function runWithAccountScope<T>(scope: RequestAccountScope, fn: () => Promise<T>): Promise<T>;
+export declare function getRequestAccount(): string | undefined;
+export declare function getRequestAuthSubject(): string | undefined;

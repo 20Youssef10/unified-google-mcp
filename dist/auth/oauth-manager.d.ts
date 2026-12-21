@@ -25,6 +25,8 @@ export declare class OAuthManager {
     exchangeCode(accountId: string, code: string, codeVerifier: string, requestedScopes: readonly string[]): Promise<StoredTokenBundle>;
     /** True when any interactive OAuth account is stored for this alias. */
     hasAccount(accountId: string): Promise<boolean>;
+    /** Stored account aliases — used for prompt argument completion and resource discovery. */
+    listAccounts(): Promise<string[]>;
     getAuthenticatedClient(accountId: string, requiredScopes: readonly string[]): Promise<OAuth2Client>;
     private refreshWithSingleFlight;
 }
