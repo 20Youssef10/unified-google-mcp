@@ -1,6 +1,6 @@
 {
   "name": "unified-google-mcp",
-  "version": "0.7.1",
+  "version": "0.8.0",
   "description": "Zero-framework Unified Google Ecosystem MCP Server (SDK v2, STDIO + Streamable HTTP) — full Workspace, Cloud & Firebase coverage",
   "license": "MIT",
   "type": "module",

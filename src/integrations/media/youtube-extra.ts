@@ -31,7 +31,7 @@ export const youtubeExtraModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([YOUTUBE_RW]);
-        const youtube = google.youtube({ version: 'v3', auth: auth as any });
+        const youtube = google.youtube({ version: 'v3', auth: auth });
         const res = await youtube.playlists.insert(
           {
             part: ['snippet', 'status'],
@@ -42,7 +42,7 @@ export const youtubeExtraModule: IntegrationModule = {
           },
           { signal: ctx.abortSignal },
         );
-        const data = res.data as any;
+        const data = res.data;
         return { playlistId: data.id, title: data.snippet?.title, privacyStatus: data.status?.privacyStatus };
       },
     },
@@ -61,7 +61,7 @@ export const youtubeExtraModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([YOUTUBE_RW]);
-        const youtube = google.youtube({ version: 'v3', auth: auth as any });
+        const youtube = google.youtube({ version: 'v3', auth: auth });
         const res = await youtube.playlistItems.insert(
           {
             part: ['snippet'],
@@ -75,7 +75,7 @@ export const youtubeExtraModule: IntegrationModule = {
           },
           { signal: ctx.abortSignal },
         );
-        const data = res.data as any;
+        const data = res.data;
         return { playlistItemId: data.id, videoId: input.videoId };
       },
     },
@@ -93,7 +93,7 @@ export const youtubeExtraModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/youtube.force-ssl']);
-        const youtube = google.youtube({ version: 'v3', auth: auth as any });
+        const youtube = google.youtube({ version: 'v3', auth: auth });
         const res = await youtube.commentThreads.insert(
           {
             part: ['snippet'],
@@ -106,7 +106,7 @@ export const youtubeExtraModule: IntegrationModule = {
           },
           { signal: ctx.abortSignal },
         );
-        const data = res.data as any;
+        const data = res.data;
         return { commentId: data.id, textDisplay: data.snippet?.topLevelComment?.snippet?.textDisplay?.slice(0, 500) };
       },
     },
@@ -121,7 +121,7 @@ export const youtubeExtraModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([YOUTUBE_RW]);
-        const youtube = google.youtube({ version: 'v3', auth: auth as any });
+        const youtube = google.youtube({ version: 'v3', auth: auth });
         await youtube.playlistItems.delete({ id: input.playlistItemId }, { signal: ctx.abortSignal });
         return { deleted: true, playlistItemId: input.playlistItemId };
       },

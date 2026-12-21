@@ -31,7 +31,7 @@ export const slidesModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([SLIDES_READ]);
-        const slides = google.slides({ version: 'v1', auth: auth as any });
+        const slides = google.slides({ version: 'v1', auth: auth });
         const res = await slides.presentations.get(
           { presentationId: input.presentationId },
           { signal: ctx.abortSignal },
@@ -55,7 +55,7 @@ export const slidesModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([SLIDES_READ]);
-        const slides = google.slides({ version: 'v1', auth: auth as any });
+        const slides = google.slides({ version: 'v1', auth: auth });
         const res = await slides.presentations.get(
           { presentationId: input.presentationId },
           { signal: ctx.abortSignal },
@@ -95,7 +95,7 @@ export const slidesModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([SLIDES_WRITE]);
-        const slides = google.slides({ version: 'v1', auth: auth as any });
+        const slides = google.slides({ version: 'v1', auth: auth });
         const res = await slides.presentations.create(
           { requestBody: { title: input.title } },
           { signal: ctx.abortSignal },
@@ -127,7 +127,7 @@ export const tasksModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([TASKS_READ]);
-        const tasks = google.tasks({ version: 'v1', auth: auth as any });
+        const tasks = google.tasks({ version: 'v1', auth: auth });
         const res = await tasks.tasklists.list({ maxResults: input.maxResults }, { signal: ctx.abortSignal });
         return { items: res.data.items ?? [] };
       },
@@ -147,7 +147,7 @@ export const tasksModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([TASKS_READ]);
-        const tasks = google.tasks({ version: 'v1', auth: auth as any });
+        const tasks = google.tasks({ version: 'v1', auth: auth });
         const res = await tasks.tasks.list(
           {
             tasklist: input.tasklist,
@@ -175,7 +175,7 @@ export const tasksModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([TASKS_WRITE]);
-        const tasks = google.tasks({ version: 'v1', auth: auth as any });
+        const tasks = google.tasks({ version: 'v1', auth: auth });
         const res = await tasks.tasks.insert(
           {
             tasklist: input.tasklist,
@@ -200,7 +200,7 @@ export const tasksModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([TASKS_WRITE]);
-        const tasks = google.tasks({ version: 'v1', auth: auth as any });
+        const tasks = google.tasks({ version: 'v1', auth: auth });
         const res = await tasks.tasks.patch(
           {
             tasklist: input.tasklist,
@@ -226,7 +226,7 @@ export const tasksModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([TASKS_WRITE]);
-        const tasks = google.tasks({ version: 'v1', auth: auth as any });
+        const tasks = google.tasks({ version: 'v1', auth: auth });
         await tasks.tasks.delete(
           { tasklist: input.tasklist, task: input.taskId },
           { signal: ctx.abortSignal },
@@ -255,7 +255,7 @@ export const chatModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CHAT_SPACES_READ]);
-        const chat = google.chat({ version: 'v1', auth: auth as any });
+        const chat = google.chat({ version: 'v1', auth: auth });
         const res = await chat.spaces.list({ pageSize: input.pageSize, pageToken: input.pageToken }, { signal: ctx.abortSignal });
         return { spaces: res.data.spaces ?? [], nextPageToken: res.data.nextPageToken ?? undefined };
       },
@@ -275,7 +275,7 @@ export const chatModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CHAT_MESSAGES_READ]);
-        const chat = google.chat({ version: 'v1', auth: auth as any });
+        const chat = google.chat({ version: 'v1', auth: auth });
         const res = await chat.spaces.messages.list(
           { parent: input.parent, pageSize: input.pageSize, pageToken: input.pageToken },
           { signal: ctx.abortSignal },
@@ -297,7 +297,7 @@ export const chatModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CHAT_MEMBERS_READ]);
-        const chat = google.chat({ version: 'v1', auth: auth as any });
+        const chat = google.chat({ version: 'v1', auth: auth });
         const res = await chat.spaces.members.list(
           { parent: input.parent, pageSize: input.pageSize },
           { signal: ctx.abortSignal },
@@ -319,7 +319,7 @@ export const chatModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CHAT_MESSAGES_CREATE]);
-        const chat = google.chat({ version: 'v1', auth: auth as any });
+        const chat = google.chat({ version: 'v1', auth: auth });
         const res = await chat.spaces.messages.create(
           {
             parent: input.parent,
@@ -354,7 +354,7 @@ export const peopleModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CONTACTS_READ]);
-        const people = google.people({ version: 'v1', auth: auth as any });
+        const people = google.people({ version: 'v1', auth: auth });
         const res = await people.people.searchContacts(
           {
             query: input.query,
@@ -383,7 +383,7 @@ export const peopleModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CONTACTS_READ]);
-        const people = google.people({ version: 'v1', auth: auth as any });
+        const people = google.people({ version: 'v1', auth: auth });
         const res = await people.people.connections.list(
           {
             resourceName: 'people/me',
@@ -407,7 +407,7 @@ export const peopleModule: IntegrationModule = {
       tier: 'extended',
       async handler(_input, ctx) {
         const auth = await ctx.getAuthClient([USERINFO_PROFILE]);
-        const people = google.people({ version: 'v1', auth: auth as any });
+        const people = google.people({ version: 'v1', auth: auth });
         const res = await people.people.get(
           { resourceName: 'people/me', personFields: 'names,emailAddresses,photos' },
           { signal: ctx.abortSignal },
@@ -441,7 +441,7 @@ export const formsModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/forms.body.readonly']);
-        const forms = google.forms({ version: 'v1', auth: auth as any });
+        const forms = google.forms({ version: 'v1', auth: auth });
         const res = await forms.forms.get({ formId: input.formId }, { signal: ctx.abortSignal });
         return res.data;
       },
@@ -461,7 +461,7 @@ export const formsModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/forms.responses.readonly']);
-        const forms = google.forms({ version: 'v1', auth: auth as any });
+        const forms = google.forms({ version: 'v1', auth: auth });
         const res = await forms.forms.responses.list(
           { formId: input.formId, pageSize: input.pageSize, pageToken: input.pageToken },
           { signal: ctx.abortSignal },

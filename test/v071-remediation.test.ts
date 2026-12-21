@@ -203,7 +203,7 @@ describe('T-003 (HIGH-002) — client deletion leaves nothing claimable', () => 
     const pendingId = await startFlow(server, clientId); // an in-flight browser flow
     const code = await driveToCode(server, clientId); // and an issued authorization code
 
-    const deleted = server.manageClient(clientId, 'DELETE', registrationToken, undefined);
+    const deleted = await server.manageClient(clientId, 'DELETE', registrationToken, undefined);
     expect(deleted.status).toBe(204);
     expect(deletedAliases).toHaveLength(1);
     expect(deletedAliases[0]).toMatch(/^oauth-[0-9a-f]{12}$/);
@@ -235,13 +235,13 @@ describe('T-003 (HIGH-002) — client deletion leaves nothing claimable', () => 
     const { clientId, registrationToken } = registerDcrClient(server);
     const code = await driveToCode(server, clientId);
 
-    expect(server.manageClient(clientId, 'DELETE', registrationToken, undefined).status).toBe(204);
+    expect((await server.manageClient(clientId, 'DELETE', registrationToken, undefined)).status).toBe(204);
     expect(deletedAliases).toHaveLength(1);
 
     // A different caller re-registers the SAME client_id via CIMD (possible
     // once the old client is gone) — this alone is legitimate; what must NOT
     // be possible is claiming the previous lifecycle's authorization code.
-    const reRegister = server.registerClientMetadata({
+    const reRegister = await server.registerClientMetadata({
       client_id: clientId,
       redirect_uris: ['https://attacker.example/callback'],
       client_name: 'Inheritor',
@@ -250,6 +250,61 @@ describe('T-003 (HIGH-002) — client deletion leaves nothing claimable', () => 
 
     const exchange = exchangeCode(server, clientId, code);
     expect((exchange.json as Record<string, string>).error).toBe('invalid_grant');
+  });
+
+  it('RES-001: DELETE linearises against the async token-store purge (no fire-and-forget race)', async () => {
+    const events: string[] = [];
+    let releasePurge: (() => void) | undefined;
+    const { server } = makeAS({
+      googleRelay: {
+        createAuthorizationUrl: async (_s: readonly string[], state: string) => ({
+          url: `https://accounts.google.com/o/oauth2/v2/auth?state=${state}`,
+          codeVerifier: 'google-verifier-1',
+        }),
+        exchangeCode: async () => ({}),
+        deleteAccount: async (alias: string) => {
+          events.push(`purge-start:${alias}`);
+          await new Promise<void>((resolve) => {
+            releasePurge = resolve;
+          });
+          events.push('purge-done');
+        },
+      },
+    });
+    const { clientId, registrationToken } = registerDcrClient(server);
+    const alias = `oauth-${createHash('sha256').update(clientId).digest('hex').slice(0, 12)}`;
+
+    // The DELETE starts the token-store purge, which is deliberately stalled.
+    const deletion = server.manageClient(clientId, 'DELETE', registrationToken, undefined);
+    // While the purge is still in flight, a CIMD re-registration of the exact
+    // same client_id arrives — it must wait for the deletion barrier.
+    const reRegister = server.registerClientMetadata({
+      client_id: clientId,
+      redirect_uris: ['https://attacker.example/callback'],
+      client_name: 'Racing Re-Registrant',
+    });
+
+    await new Promise((r) => setTimeout(r, 20)); // let both promises settle into their awaits
+    expect(events).toEqual([`purge-start:${alias}`]);
+    let deletionSettled = false;
+    let reRegisterSettled = false;
+    void deletion.then(() => {
+      deletionSettled = true;
+    });
+    void reRegister.then(() => {
+      reRegisterSettled = true;
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    // Neither the 204 nor the 201 may be delivered while the purge is pending.
+    expect(deletionSettled).toBe(false);
+    expect(reRegisterSettled).toBe(false);
+
+    releasePurge?.();
+    const deleted = await deletion;
+    expect(deleted.status).toBe(204);
+    const registered = await reRegister;
+    expect(registered.status).toBe(201);
+    expect(events).toEqual([`purge-start:${alias}`, 'purge-done']);
   });
 });
 
@@ -281,9 +336,9 @@ describe('LOW-007 — registration access token digests', () => {
 
       const second = makeAS({ stateStore: new FileOAuthStateStore(statePath, 'a-very-strong-master-key-1234', logger) });
       await second.server.init();
-      const ok = second.server.manageClient(clientId, 'GET', registrationToken, undefined);
+      const ok = await second.server.manageClient(clientId, 'GET', registrationToken, undefined);
       expect(ok.status).toBe(200);
-      expect(second.server.manageClient(clientId, 'GET', 'totally-wrong-token', undefined).status).toBe(401);
+      expect((await second.server.manageClient(clientId, 'GET', 'totally-wrong-token', undefined)).status).toBe(401);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
@@ -454,7 +509,7 @@ describe('T-007 (MED-007) — version parity', () => {
   it('SERVER_VERSION equals the package.json version', () => {
     const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string };
     expect(SERVER_VERSION).toBe(pkg.version);
-    expect(SERVER_VERSION).toBe('0.7.1');
+    expect(SERVER_VERSION).toBe('0.8.0');
   });
 });
 
@@ -489,6 +544,23 @@ describe('LOW-002 — upstream 501 is not retryable', () => {
       // argument is an options bag, not a `details` payload).
       expect((err as McpPlatformError).retryable).toBe(retryable);
     }
+  });
+
+  it('LOW-001: the Maps API key rides the X-Goog-Api-Key header — never the URL', async () => {
+    const seen: Array<{ url: URL; headers: unknown }> = [];
+    const mod = createMapsModule(
+      (async (input: RequestInfo | URL, init?: RequestInit) => {
+        seen.push({ url: new URL(String(input)), headers: init?.headers });
+        return new Response(JSON.stringify({ status: 'OK', results: [] }), {
+          headers: { 'content-type': 'application/json' },
+        });
+      }) as unknown as typeof fetch,
+    );
+    const tool = mod.tools.find((t) => t.name === 'google_maps_geocode')!;
+    await tool.handler({ address: 'Google HQ' }, ctx);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.url.searchParams.has('key')).toBe(false);
+    expect(seen[0]?.headers).toMatchObject({ 'X-Goog-Api-Key': 'maps-api-key-1234567890abcdef' });
   });
 });
 

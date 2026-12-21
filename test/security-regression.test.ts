@@ -336,9 +336,9 @@ describe('SEC-003 — OAuth AS client/token isolation', () => {
     expect(aliases.every((a) => /^oauth-[0-9a-f]{12}$/.test(a))).toBe(true);
   });
 
-  it('rejects unauthenticated overwrites of an existing unsigned CIMD client', () => {
+  it('rejects unauthenticated overwrites of an existing unsigned CIMD client', async () => {
     const { server } = makeAS();
-    const create = server.registerClientMetadata({
+    const create = await server.registerClientMetadata({
       client_id: 'cimd-client-01',
       redirect_uris: ['https://client.example/callback'],
       client_name: 'Unsigned CIMD Client',
@@ -346,7 +346,7 @@ describe('SEC-003 — OAuth AS client/token isolation', () => {
     expect(create.status).toBe(201);
 
     // Hijack attempt: same client_id, swapped redirect_uris, no proof of ownership.
-    const hijack = server.registerClientMetadata({
+    const hijack = await server.registerClientMetadata({
       client_id: 'cimd-client-01',
       redirect_uris: ['https://attacker.example/callback'],
       client_name: 'Attacker',

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { AppLogger } from '../logging/logger.js';
-import type { NormalisedToolResult, StreamChunkEvent, ToolDefinition } from '../integrations/types.js';
+import type { NormalisedToolResult, GoogleAuthClient, StreamChunkEvent, ToolDefinition } from '../integrations/types.js';
 import { enforceToolPolicy } from '../security/policy.js';
 import type { ToolRegistry } from '../registry/tool-registry.js';
 import { McpPlatformError, normaliseError } from './errors.js';
@@ -9,7 +9,7 @@ import { McpPlatformError, normaliseError } from './errors.js';
 export interface ExecutionEngineOptions {
   registry: ToolRegistry;
   logger: AppLogger;
-  getAuthClient: (accountId: string, requiredScopes: readonly string[]) => Promise<unknown>;
+  getAuthClient: (accountId: string, requiredScopes: readonly string[]) => Promise<GoogleAuthClient>;
   apiKey?: string;
   cseCx?: string;
   defaultAccountId?: string;
@@ -57,7 +57,7 @@ function raceWithAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> 
 export class ExecutionEngine {
   private readonly registry: ToolRegistry;
   private readonly logger: AppLogger;
-  private readonly getAuthClient: (accountId: string, requiredScopes: readonly string[]) => Promise<unknown>;
+  private readonly getAuthClient: (accountId: string, requiredScopes: readonly string[]) => Promise<GoogleAuthClient>;
   private readonly apiKey?: string;
   private readonly cseCx?: string;
   private readonly defaultAccountId: string;
@@ -180,7 +180,7 @@ export class ExecutionEngine {
       requestId: string;
       logger: AppLogger;
       confirmed: boolean;
-      getAuthClient: (requiredScopes: readonly string[]) => Promise<unknown>;
+      getAuthClient: (requiredScopes: readonly string[]) => Promise<GoogleAuthClient>;
       apiKey?: string;
       cseCx?: string;
       notifyProgress?: (progress: number, total?: number) => void;

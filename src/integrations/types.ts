@@ -1,4 +1,5 @@
 import type { z } from 'zod';
+import type { GoogleAuth, OAuth2Client } from 'google-auth-library';
 import type { AppLogger } from '../logging/logger.js';
 
 export type RiskLevel = 'read' | 'write' | 'destructive' | 'external_send';
@@ -7,13 +8,21 @@ export type ExposureTier = 'core' | 'extended' | 'generated';
 
 export type IntegrationMode = 'official_mcp' | 'direct_rest' | 'hybrid' | 'generated';
 
+/**
+ * The credential-bearing client a tool handler receives from `getAuthClient`:
+ * the per-account OAuth2 client (user consent) or the ADC `GoogleAuth` wrapper
+ * (service deployments). Both satisfy the `auth` option of googleapis clients
+ * (INFO-001: previously `unknown`, forcing an `as any` at every callsite).
+ */
+export type GoogleAuthClient = GoogleAuth | OAuth2Client;
+
 export interface ExecutionContext {
   accountId: string;
   requestId: string;
   logger: AppLogger;
   confirmed: boolean;
   abortSignal: AbortSignal;
-  getAuthClient: (requiredScopes: readonly string[]) => Promise<unknown>;
+  getAuthClient: (requiredScopes: readonly string[]) => Promise<GoogleAuthClient>;
   apiKey?: string;
   cseCx?: string;
   /** Optional progress reporter wired to the MCP progressToken of the originating request. */

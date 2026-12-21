@@ -33,7 +33,7 @@ export const firebaseAppDistributionModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([FIREBASE_READ]);
-        const appdist = google.firebaseappdistribution({ version: 'v1', auth: auth as any });
+        const appdist = google.firebaseappdistribution({ version: 'v1', auth: auth });
         const res = await appdist.projects.apps.releases.list(
           { parent: input.parent, pageSize: input.pageSize, pageToken: input.pageToken },
           { signal: ctx.abortSignal },

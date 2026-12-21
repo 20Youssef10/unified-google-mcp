@@ -35,7 +35,7 @@ export const groupsModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([GROUPS_READ]);
-        const cloudidentity = google.cloudidentity({ version: 'v1', auth: auth as any });
+        const cloudidentity = google.cloudidentity({ version: 'v1', auth: auth });
         const res = await cloudidentity.groups.list(
           { parent: input.parent, pageSize: input.pageSize, pageToken: input.pageToken },
           { signal: ctx.abortSignal },
@@ -58,7 +58,7 @@ export const groupsModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([GROUPS_READ]);
-        const cloudidentity = google.cloudidentity({ version: 'v1', auth: auth as any });
+        const cloudidentity = google.cloudidentity({ version: 'v1', auth: auth });
         const res = await cloudidentity.groups.memberships.list(
           { parent: input.group, pageSize: input.pageSize, pageToken: input.pageToken },
           { signal: ctx.abortSignal },

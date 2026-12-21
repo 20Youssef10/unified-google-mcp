@@ -45,7 +45,7 @@ export const cloudOpsModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([BQ_WRITE]);
-        const bq = google.bigquery({ version: 'v2', auth: auth as any });
+        const bq = google.bigquery({ version: 'v2', auth: auth });
         const res = await bq.datasets.insert(
           {
             projectId: input.project,
@@ -75,7 +75,7 @@ export const cloudOpsModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([BQ_WRITE]);
-        const bq = google.bigquery({ version: 'v2', auth: auth as any });
+        const bq = google.bigquery({ version: 'v2', auth: auth });
         await bq.datasets.delete(
           { projectId: input.project, datasetId: input.datasetId, deleteContents: input.deleteContents },
           { signal: ctx.abortSignal },
@@ -110,7 +110,7 @@ export const cloudOpsModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([BQ_WRITE]);
-        const bq = google.bigquery({ version: 'v2', auth: auth as any });
+        const bq = google.bigquery({ version: 'v2', auth: auth });
         const res = await bq.tables.insert(
           {
             projectId: input.project,
@@ -137,7 +137,7 @@ export const cloudOpsModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([BQ_WRITE]);
-        const bq = google.bigquery({ version: 'v2', auth: auth as any });
+        const bq = google.bigquery({ version: 'v2', auth: auth });
         await bq.tables.delete(
           { projectId: input.project, datasetId: input.datasetId, tableId: input.tableId },
           { signal: ctx.abortSignal },
@@ -160,7 +160,7 @@ export const cloudOpsModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([BQ_JOBS]);
-        const bq = google.bigquery({ version: 'v2', auth: auth as any });
+        const bq = google.bigquery({ version: 'v2', auth: auth });
         const res = await bq.jobs.cancel(
           { projectId: input.project, jobId: input.jobId, location: input.location },
           { signal: ctx.abortSignal },
@@ -183,7 +183,7 @@ export const cloudOpsModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([BQ_READ]);
-        const bq = google.bigquery({ version: 'v2', auth: auth as any });
+        const bq = google.bigquery({ version: 'v2', auth: auth });
         const res = await bq.jobs.get(
           { projectId: input.project, jobId: input.jobId, location: input.location },
           { signal: ctx.abortSignal },
@@ -209,7 +209,7 @@ export const cloudOpsModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([GCS_WRITE]);
-        const storage = google.storage({ version: 'v1', auth: auth as any });
+        const storage = google.storage({ version: 'v1', auth: auth });
         const res = await storage.buckets.insert(
           {
             project: input.project,
@@ -235,7 +235,7 @@ export const cloudOpsModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([GCS_WRITE]);
-        const storage = google.storage({ version: 'v1', auth: auth as any });
+        const storage = google.storage({ version: 'v1', auth: auth });
         await storage.buckets.delete({ bucket: input.bucket }, { signal: ctx.abortSignal });
         return { deleted: true, bucket: input.bucket };
       },
@@ -256,7 +256,7 @@ export const cloudOpsModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([GCS_WRITE]);
-        const storage = google.storage({ version: 'v1', auth: auth as any });
+        const storage = google.storage({ version: 'v1', auth: auth });
         const res = await storage.objects.copy(
           {
             destinationBucket: input.destinationBucket,
@@ -280,7 +280,7 @@ export const cloudOpsModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([GCS_READ]);
-        const storage = google.storage({ version: 'v1', auth: auth as any });
+        const storage = google.storage({ version: 'v1', auth: auth });
         const res = await storage.buckets.getIamPolicy({ bucket: input.bucket }, { signal: ctx.abortSignal });
         return res.data;
       },
@@ -298,7 +298,7 @@ export const cloudOpsModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/logging.read']);
-        const logging = google.logging({ version: 'v2', auth: auth as any });
+        const logging = google.logging({ version: 'v2', auth: auth });
         const res = await logging.projects.sinks.list(
           { parent: `projects/${input.project}` },
           { signal: ctx.abortSignal },
@@ -326,7 +326,7 @@ export const cloudOpsModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([LOGGING_ADMIN]);
-        const logging = google.logging({ version: 'v2', auth: auth as any });
+        const logging = google.logging({ version: 'v2', auth: auth });
         const res = await logging.projects.sinks.create(
           {
             parent: `projects/${input.project}`,
@@ -353,7 +353,7 @@ export const cloudOpsModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([LOGGING_ADMIN]);
-        const logging = google.logging({ version: 'v2', auth: auth as any });
+        const logging = google.logging({ version: 'v2', auth: auth });
         await logging.projects.sinks.delete(
           { sinkName: `${input.project}/${input.sinkName}` },
           { signal: ctx.abortSignal },
@@ -377,7 +377,7 @@ export const cloudOpsModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([MON_WRITE]);
-        const logging = google.logging({ version: 'v2', auth: auth as any });
+        const logging = google.logging({ version: 'v2', auth: auth });
         const res = await logging.projects.metrics.create(
           {
             parent: `projects/${input.project}`,
@@ -414,7 +414,7 @@ export const cloudOpsModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([MON_READ]);
-        const monitoring = google.monitoring({ version: 'v3', auth: auth as any });
+        const monitoring = google.monitoring({ version: 'v3', auth: auth });
         const endMs = Date.now();
         const startMs = endMs - input.minutes * 60_000;
         const res = await monitoring.projects.timeSeries.list(
@@ -426,7 +426,7 @@ export const cloudOpsModule: IntegrationModule = {
             'aggregation.alignmentPeriod': input.alignmentPeriod,
             'aggregation.crossSeriesReducer': 'REDUCE_NONE',
             'aggregation.perSeriesAligner': 'ALIGN_MEAN',
-          } as any,
+          },
           { signal: ctx.abortSignal },
         );
         return { timeSeries: (res.data.timeSeries ?? []).slice(0, 25), nextPageToken: res.data.nextPageToken ?? undefined };
@@ -451,7 +451,7 @@ export const cloudOpsModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([MON_WRITE]);
-        const monitoring = google.monitoring({ version: 'v3', auth: auth as any });
+        const monitoring = google.monitoring({ version: 'v3', auth: auth });
         const res = await monitoring.projects.alertPolicies.create(
           {
             name: `projects/${input.project}`,
@@ -489,7 +489,7 @@ export const cloudOpsModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([MON_WRITE]);
-        const monitoring = google.monitoring({ version: 'v3', auth: auth as any });
+        const monitoring = google.monitoring({ version: 'v3', auth: auth });
         await monitoring.projects.alertPolicies.delete(
           { name: input.alertPolicyId },
           { signal: ctx.abortSignal },
@@ -510,7 +510,7 @@ export const cloudOpsModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
-        const crm = google.cloudresourcemanager({ version: 'v3', auth: auth as any });
+        const crm = google.cloudresourcemanager({ version: 'v3', auth: auth });
         const res = await crm.projects.getIamPolicy(
           { resource: `projects/${input.project}`, requestBody: { options: { requestedPolicyVersion: 3 } } },
           { signal: ctx.abortSignal },
@@ -542,7 +542,7 @@ export const cloudOpsModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM]);
-        const crm = google.cloudresourcemanager({ version: 'v3', auth: auth as any });
+        const crm = google.cloudresourcemanager({ version: 'v3', auth: auth });
         const res = await crm.projects.setIamPolicy(
           {
             resource: `projects/${input.project}`,
@@ -570,7 +570,7 @@ export const cloudOpsModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([COMPUTE]);
-        const compute = google.compute({ version: 'v1', auth: auth as any });
+        const compute = google.compute({ version: 'v1', auth: auth });
         const res = await compute.instances.stop(
           { project: input.project, zone: input.zone, instance: input.instance },
           { signal: ctx.abortSignal },
@@ -593,7 +593,7 @@ export const cloudOpsModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([COMPUTE]);
-        const compute = google.compute({ version: 'v1', auth: auth as any });
+        const compute = google.compute({ version: 'v1', auth: auth });
         const res = await compute.instances.start(
           { project: input.project, zone: input.zone, instance: input.instance },
           { signal: ctx.abortSignal },
@@ -621,7 +621,7 @@ export const cloudOpsModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([RUN_ADMIN]);
-        const run = google.run({ version: 'v2', auth: auth as any });
+        const run = google.run({ version: 'v2', auth: auth });
         const mask: string[] = [];
         if (input.containerConcurrency !== undefined) mask.push('template.spec.containerConcurrency');
         const template: Record<string, unknown> = {};
@@ -663,7 +663,7 @@ export const cloudOpsModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/cloud-platform']);
-        const scheduler = google.cloudscheduler({ version: 'v1', auth: auth as any });
+        const scheduler = google.cloudscheduler({ version: 'v1', auth: auth });
         const res = await scheduler.projects.locations.jobs.run(
           { name: `projects/${input.project}/locations/${input.region}/jobs/${input.jobId}` },
           { signal: ctx.abortSignal },
@@ -689,7 +689,7 @@ export const cloudOpsModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/cloud-tasks']);
-        const tasks = google.cloudtasks({ version: 'v2', auth: auth as any });
+        const tasks = google.cloudtasks({ version: 'v2', auth: auth });
         const task: Record<string, unknown> = {
           httpRequest: {
             url: input.url,
@@ -732,7 +732,7 @@ export const cloudOpsModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/cloud-build']);
-        const cb = google.cloudbuild({ version: 'v1', auth: auth as any });
+        const cb = google.cloudbuild({ version: 'v1', auth: auth });
         const res = await cb.projects.builds.create(
           {
             projectId: input.project,
@@ -771,7 +771,7 @@ export const cloudOpsModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
-        const container = google.container({ version: 'v1', auth: auth as any });
+        const container = google.container({ version: 'v1', auth: auth });
         const res = await container.projects.locations.clusters.nodePools.list(
           { parent: `projects/${input.project}/locations/${input.location}/clusters/${input.cluster}` },
           { signal: ctx.abortSignal },
@@ -796,7 +796,7 @@ export const cloudOpsModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM]);
-        const container = google.container({ version: 'v1', auth: auth as any });
+        const container = google.container({ version: 'v1', auth: auth });
         const res = await container.projects.locations.clusters.nodePools.setSize(
           {
             name: `projects/${input.project}/locations/${input.location}/clusters/${input.cluster}/nodePools/${input.nodePool}`,
@@ -846,7 +846,7 @@ export const cloudOpsModule: IntegrationModule = {
           return { changed: 0, note: 'Empty change: no additions or deletions.' };
         }
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/ndev.clouddns.readwrite']);
-        const dns = google.dns({ version: 'v1', auth: auth as any });
+        const dns = google.dns({ version: 'v1', auth: auth });
         const res = await dns.changes.create(
           {
             project: input.project,
@@ -873,7 +873,7 @@ export const cloudOpsModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
-        const dns = google.dns({ version: 'v1', auth: auth as any });
+        const dns = google.dns({ version: 'v1', auth: auth });
         const res = await dns.resourceRecordSets.list(
           { project: input.project, managedZone: input.managedZone, maxResults: input.maxResults },
           { signal: ctx.abortSignal },

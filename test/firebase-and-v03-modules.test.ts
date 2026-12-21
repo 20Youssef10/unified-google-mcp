@@ -24,6 +24,7 @@ import {
 } from '../src/integrations/cloud/gcp-suite.js';
 import { firebaseManagementModule } from '../src/integrations/firebase/management.js';
 import { firebaseFirestoreModule } from '../src/integrations/firebase/firestore.js';
+import { firebaseExtraModule } from '../src/integrations/firebase/firebase-extra.js';
 import { firebaseRealtimeDbModule } from '../src/integrations/firebase/rtdb.js';
 import { firebaseAuthAdminModule } from '../src/integrations/firebase/auth.js';
 import { firebaseRemoteConfigModule } from '../src/integrations/firebase/remoteconfig.js';
@@ -346,6 +347,25 @@ describe('v0.3.0 — Firebase Integration Handlers', () => {
     expect(structuredQuery.where?.fieldFilter?.field?.fieldPath).toBe('status');
     expect(structuredQuery.where?.fieldFilter?.value?.stringValue).toBe('open');
     expect(structuredQuery.limit).toBe(10);
+  });
+
+  it('patches Firestore documents with the flattened updateMask.fieldPaths query param (v0.8.0: the mask was nested in the document body, where the API ignores it and an unmasked patch replaces the document)', async () => {
+    await runTool(
+      firebaseExtraModule,
+      'google_firestore_update_document',
+      {
+        project: 'p1',
+        documentPath: 'users/alice',
+        fields: { age: 31, city: 'Berlin' },
+      },
+      { readOnly: false },
+    );
+    const call = api.calls.at(-1);
+    expect(call?.api).toBe('firestore');
+    expect(call?.method).toBe('projects.databases.documents.patch');
+    expect(call?.params?.['updateMask.fieldPaths']).toEqual(['age', 'city']);
+    expect(call?.params?.requestBody?.updateMask).toBeUndefined();
+    expect(call?.params?.requestBody?.fields).toMatchObject({ age: { integerValue: '31' }, city: { stringValue: 'Berlin' } });
   });
 
   it('creates Firestore documents with wrapped field values', async () => {

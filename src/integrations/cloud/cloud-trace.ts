@@ -48,7 +48,7 @@ export const cloudTraceModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
-        const cloudtrace = google.cloudtrace({ version: 'v1', auth: auth as any });
+        const cloudtrace = google.cloudtrace({ version: 'v1', auth: auth });
         const res = await cloudtrace.projects.traces.list(
           {
             projectId: input.project,
@@ -86,7 +86,7 @@ export const cloudTraceModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
-        const cloudtrace = google.cloudtrace({ version: 'v1', auth: auth as any });
+        const cloudtrace = google.cloudtrace({ version: 'v1', auth: auth });
         const res = await cloudtrace.projects.traces.get(
           { projectId: input.project, traceId: input.traceId },
           { signal: ctx.abortSignal },
@@ -123,7 +123,7 @@ export const cloudTraceModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM]);
-        const cloudtrace = google.cloudtrace({ version: 'v2', auth: auth as any });
+        const cloudtrace = google.cloudtrace({ version: 'v2', auth: auth });
         const randomHex = (length: number): string => Array.from({ length }, () => Math.floor(Math.random() * 16).toString(16)).join('');
         const spans = input.spans as Array<{
           name: string;

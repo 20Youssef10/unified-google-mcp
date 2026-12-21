@@ -45,8 +45,12 @@ async function mapsLegacyJson<T extends MapsApiStatusBody>(
   for (const [k, v] of Object.entries(params)) {
     url.searchParams.set(k, v);
   }
-  url.searchParams.set('key', apiKey);
-  const res = await fetchFn(url, { signal });
+  // LOW-001: the API key travels in the X-Goog-Api-Key header instead of the
+  // query string, so URLs (and anything logging them) never contain the secret.
+  const res = await fetchFn(url, {
+    signal,
+    headers: { 'X-Goog-Api-Key': apiKey },
+  });
   if (!res.ok) {
     throw new McpPlatformError('UPSTREAM_ERROR', `Maps API HTTP ${res.status}`, {
       retryable: res.status === 429 || (res.status >= 500 && res.status !== 501),

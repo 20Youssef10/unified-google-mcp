@@ -13,7 +13,7 @@ import { ResponseCache } from '../security/response-cache.js';
 import { getRequestAccount, getRequestTraceContext } from './request-context.js';
 import { registerMcpResources } from './resources.js';
 import { registerMcpPrompts } from './prompts.js';
-import type { StreamChunkEvent, ToolDefinition } from '../integrations/types.js';
+import type { StreamChunkEvent, GoogleAuthClient, ToolDefinition } from '../integrations/types.js';
 import { gmailModule } from '../integrations/workspace/gmail.js';
 import { driveModule } from '../integrations/workspace/drive.js';
 import { calendarModule, docsModule, sheetsModule } from '../integrations/workspace/docs-sheets-calendar.js';
@@ -203,7 +203,7 @@ export function createSharedPlatform(options: CreatePlatformOptions): SharedPlat
    *    enforcement is skipped for service accounts; the cloud-platform IAM
    *    policy governs instead.
    */
-  const resolveAuthClient = async (accountId: string, requiredScopes: readonly string[]): Promise<unknown> => {
+  const resolveAuthClient = async (accountId: string, requiredScopes: readonly string[]): Promise<GoogleAuthClient> => {
     if (await oauthManager.hasAccount(accountId)) {
       return oauthManager.getAuthenticatedClient(accountId, requiredScopes);
     }

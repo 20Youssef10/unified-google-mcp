@@ -40,7 +40,7 @@ export const firebaseMessagingModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([FIREBASE_MESSAGING]);
-        const fcm = google.fcm({ version: 'v1', auth: auth as any });
+        const fcm = google.fcm({ version: 'v1', auth: auth });
         const message: Record<string, unknown> = {
           notification: { title: input.title, body: input.body },
         };

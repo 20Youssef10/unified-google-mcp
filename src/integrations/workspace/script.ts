@@ -29,7 +29,7 @@ export const appsScriptModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([SCRIPT_READ]);
-        const script = google.script({ version: 'v1', auth: auth as any });
+        const script = google.script({ version: 'v1', auth: auth });
         const res = await script.processes.list(
           { pageSize: input.pageSize, pageToken: input.pageToken },
           { signal: ctx.abortSignal },
@@ -48,7 +48,7 @@ export const appsScriptModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([SCRIPT_READ]);
-        const script = google.script({ version: 'v1', auth: auth as any });
+        const script = google.script({ version: 'v1', auth: auth });
         const res = await script.projects.get({ scriptId: input.scriptId }, { signal: ctx.abortSignal });
         return res.data;
       },
@@ -64,7 +64,7 @@ export const appsScriptModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([SCRIPT_READ]);
-        const script = google.script({ version: 'v1', auth: auth as any });
+        const script = google.script({ version: 'v1', auth: auth });
         const res = await script.projects.getContent({ scriptId: input.scriptId }, { signal: ctx.abortSignal });
         return { scriptId: input.scriptId, files: res.data.files ?? [] };
       },
@@ -84,7 +84,7 @@ export const appsScriptModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([SCRIPT_READ]);
-        const script = google.script({ version: 'v1', auth: auth as any });
+        const script = google.script({ version: 'v1', auth: auth });
         const res = await script.projects.deployments.list(
           { scriptId: input.scriptId, pageSize: input.pageSize, pageToken: input.pageToken },
           { signal: ctx.abortSignal },

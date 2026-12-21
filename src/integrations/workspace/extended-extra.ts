@@ -50,7 +50,7 @@ export const workspaceExtrasModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CAL_EVENTS]);
-        const calendar = google.calendar({ version: 'v3', auth: auth as any });
+        const calendar = google.calendar({ version: 'v3', auth: auth });
         const event = await calendar.events.get(
           { calendarId: input.calendarId, eventId: input.eventId },
           { signal: ctx.abortSignal },
@@ -86,7 +86,7 @@ export const workspaceExtrasModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CAL_READ]);
-        const calendar = google.calendar({ version: 'v3', auth: auth as any });
+        const calendar = google.calendar({ version: 'v3', auth: auth });
         const res = await calendar.acl.list(
           { calendarId: input.calendarId, maxResults: 50 },
           { signal: ctx.abortSignal },
@@ -105,18 +105,18 @@ export const workspaceExtrasModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CAL_RW]);
-        const calendar = google.calendar({ version: 'v3', auth: auth as any });
+        const calendar = google.calendar({ version: 'v3', auth: auth });
         const res = await calendar.calendars.insert(
           {
             requestBody: {
               summary: input.summary,
               description: input.description,
               timeZone: input.timeZone,
-            } as any,
+            },
           },
           { signal: ctx.abortSignal },
         );
-        return (res as any).data;
+        return (res).data;
       },
     },
     {
@@ -130,7 +130,7 @@ export const workspaceExtrasModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CAL_RW]);
-        const calendar = google.calendar({ version: 'v3', auth: auth as any });
+        const calendar = google.calendar({ version: 'v3', auth: auth });
         await calendar.calendars.delete({ calendarId: input.calendarId }, { signal: ctx.abortSignal });
         return { deleted: true, calendarId: input.calendarId };
       },
@@ -146,7 +146,7 @@ export const workspaceExtrasModule: IntegrationModule = {
       tier: 'extended',
       async handler(_input, ctx) {
         const auth = await ctx.getAuthClient([CAL_READ]);
-        const calendar = google.calendar({ version: 'v3', auth: auth as any });
+        const calendar = google.calendar({ version: 'v3', auth: auth });
         const res = await calendar.colors.get({}, { signal: ctx.abortSignal });
         return res.data;
       },
@@ -168,7 +168,7 @@ export const workspaceExtrasModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CAL_READ]);
-        const calendar = google.calendar({ version: 'v3', auth: auth as any });
+        const calendar = google.calendar({ version: 'v3', auth: auth });
         const res = await calendar.events.instances(
           {
             calendarId: input.calendarId,
@@ -202,17 +202,17 @@ export const workspaceExtrasModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([TASKS_RW]);
-        const tasks = google.tasks({ version: 'v1', auth: auth as any });
+        const tasks = google.tasks({ version: 'v1', auth: auth });
         const requestBody: Record<string, unknown> = {};
         if (input.title) requestBody.title = input.title;
         if (input.notes !== undefined) requestBody.notes = input.notes;
         if (input.due) requestBody.due = input.due;
         if (input.status) requestBody.status = input.status;
         const res = await tasks.tasks.patch(
-          { tasklist: input.tasklist, task: input.task, requestBody } as any,
+          { tasklist: input.tasklist, task: input.task, requestBody },
           { signal: ctx.abortSignal },
         );
-        return (res as any).data;
+        return (res).data;
       },
     },
     {
@@ -232,7 +232,7 @@ export const workspaceExtrasModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([TASKS_RW]);
-        const tasks = google.tasks({ version: 'v1', auth: auth as any });
+        const tasks = google.tasks({ version: 'v1', auth: auth });
         const res = await tasks.tasks.move(
           {
             tasklist: input.tasklist,
@@ -240,10 +240,10 @@ export const workspaceExtrasModule: IntegrationModule = {
             destinationTasklist: input.destinationTasklist ?? input.tasklist,
             parent: input.parent,
             previous: input.previous,
-          } as any,
+          },
           { signal: ctx.abortSignal },
         );
-        return (res as any).data;
+        return (res).data;
       },
     },
     {
@@ -257,12 +257,12 @@ export const workspaceExtrasModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([TASKS_RW]);
-        const tasks = google.tasks({ version: 'v1', auth: auth as any });
+        const tasks = google.tasks({ version: 'v1', auth: auth });
         const res = await tasks.tasklists.insert(
-          { requestBody: { title: input.title } as any },
+          { requestBody: { title: input.title } },
           { signal: ctx.abortSignal },
         );
-        return (res as any).data;
+        return (res).data;
       },
     },
     {
@@ -276,12 +276,12 @@ export const workspaceExtrasModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([TASKS_RW]);
-        const tasks = google.tasks({ version: 'v1', auth: auth as any });
+        const tasks = google.tasks({ version: 'v1', auth: auth });
         const res = await tasks.tasklists.patch(
-          { tasklist: input.tasklist, requestBody: { title: input.title } as any },
+          { tasklist: input.tasklist, requestBody: { title: input.title } },
           { signal: ctx.abortSignal },
         );
-        return (res as any).data;
+        return (res).data;
       },
     },
     {
@@ -295,7 +295,7 @@ export const workspaceExtrasModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([TASKS_RW]);
-        const tasks = google.tasks({ version: 'v1', auth: auth as any });
+        const tasks = google.tasks({ version: 'v1', auth: auth });
         await tasks.tasklists.delete({ tasklist: input.tasklist }, { signal: ctx.abortSignal });
         return { deleted: true, tasklist: input.tasklist };
       },
@@ -317,18 +317,18 @@ export const workspaceExtrasModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CHAT_BOT]);
-        const chat = google.chat({ version: 'v1', auth: auth as any });
+        const chat = google.chat({ version: 'v1', auth: auth });
         const res = await chat.spaces.create(
           {
             requestBody: {
               spaceType: input.spaceType,
               displayName: input.displayName,
               externalUserAllowed: input.externalUserAllowed,
-            } as any,
+            },
           },
           { signal: ctx.abortSignal },
         );
-        return (res as any).data;
+        return (res).data;
       },
     },
     {
@@ -345,16 +345,16 @@ export const workspaceExtrasModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/chat.spaces']);
-        const chat = google.chat({ version: 'v1', auth: auth as any });
+        const chat = google.chat({ version: 'v1', auth: auth });
         const res = await chat.spaces.patch(
           {
             name: input.name,
             updateMask: input.displayName ? 'displayName' : undefined,
             requestBody: { displayName: input.displayName },
-          } as any,
+          },
           { signal: ctx.abortSignal },
         );
-        return (res as any).data;
+        return (res).data;
       },
     },
     {
@@ -371,16 +371,16 @@ export const workspaceExtrasModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/chat.messages']);
-        const chat = google.chat({ version: 'v1', auth: auth as any });
+        const chat = google.chat({ version: 'v1', auth: auth });
         const res = await chat.spaces.messages.update(
           {
             name: input.name,
             updateMask: 'text',
-            requestBody: { text: input.text } as any,
+            requestBody: { text: input.text },
           },
           { signal: ctx.abortSignal },
         );
-        return (res as any).data;
+        return (res).data;
       },
     },
     {
@@ -396,7 +396,7 @@ export const workspaceExtrasModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/chat.messages']);
-        const chat = google.chat({ version: 'v1', auth: auth as any });
+        const chat = google.chat({ version: 'v1', auth: auth });
         await chat.spaces.messages.delete({ name: input.name }, { signal: ctx.abortSignal });
         return { deleted: true, name: input.name };
       },
@@ -416,17 +416,17 @@ export const workspaceExtrasModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/chat.messages.create']);
-        const chat = google.chat({ version: 'v1', auth: auth as any });
+        const chat = google.chat({ version: 'v1', auth: auth });
         const res = await chat.spaces.messages.create(
           {
             parent: input.space,
             threadKey: input.threadKey,
             messageId: `client-${Date.now()}`,
-            requestBody: { text: input.text } as any,
+            requestBody: { text: input.text },
           },
           { signal: ctx.abortSignal },
         );
-        return (res as any).data;
+        return (res).data;
       },
     },
 
@@ -449,15 +449,15 @@ export const workspaceExtrasModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CONTACTS]);
-        const people = google.people({ version: 'v1', auth: auth as any });
+        const people = google.people({ version: 'v1', auth: auth });
         const names: Record<string, unknown>[] = [{ givenName: input.givenName, ...(input.familyName ? { familyName: input.familyName } : {}) }];
         const requestBody: Record<string, unknown> = { names };
         if (input.emailAddress) requestBody.emailAddresses = [{ value: input.emailAddress }];
         if (input.phoneNumber) requestBody.phoneNumbers = [{ value: input.phoneNumber }];
         if (input.organization) requestBody.organizations = [{ name: input.organization }];
         if (input.note) requestBody.biographies = [{ value: input.note }];
-        const res = await people.people.createContact({ requestBody } as any, { signal: ctx.abortSignal });
-        return { resourceName: (res as any).data.resourceName, names: (res as any).data.names };
+        const res = await people.people.createContact({ requestBody }, { signal: ctx.abortSignal });
+        return { resourceName: (res).data.resourceName, names: (res).data.names };
       },
     },
     {
@@ -478,7 +478,7 @@ export const workspaceExtrasModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CONTACTS]);
-        const people = google.people({ version: 'v1', auth: auth as any });
+        const people = google.people({ version: 'v1', auth: auth });
         const existing = await people.people.get(
           { resourceName: input.resourceName, personFields: 'names,emailAddresses,phoneNumbers,biographies' },
           { signal: ctx.abortSignal },
@@ -496,11 +496,11 @@ export const workspaceExtrasModule: IntegrationModule = {
           {
             resourceName: input.resourceName,
             personFields: 'names,emailAddresses,phoneNumbers,biographies',
-            requestBody: requestBody as any,
+            requestBody: requestBody,
           },
           { signal: ctx.abortSignal },
         );
-        return { resourceName: (res as any).data.resourceName };
+        return { resourceName: (res).data.resourceName };
       },
     },
     {
@@ -514,7 +514,7 @@ export const workspaceExtrasModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CONTACTS]);
-        const people = google.people({ version: 'v1', auth: auth as any });
+        const people = google.people({ version: 'v1', auth: auth });
         await people.people.deleteContact(
           { resourceName: input.resourceName },
           { signal: ctx.abortSignal },
@@ -533,7 +533,7 @@ export const workspaceExtrasModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CONTACTS_GROUPS]);
-        const people = google.people({ version: 'v1', auth: auth as any });
+        const people = google.people({ version: 'v1', auth: auth });
         const res = await people.contactGroups.list(
           { pageSize: input.pageSize, groupFields: 'clientData,groupType,memberCount,name' },
           { signal: ctx.abortSignal },
@@ -558,15 +558,15 @@ export const workspaceExtrasModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([FORMS_RW]);
-        const forms = google.forms({ version: 'v1', auth: auth as any });
+        const forms = google.forms({ version: 'v1', auth: auth });
         const res = await forms.forms.batchUpdate(
           {
             formId: input.formId,
-            requestBody: { requests: input.requests } as any,
+            requestBody: { requests: input.requests },
           },
           { signal: ctx.abortSignal },
         );
-        return (res as any).data;
+        return (res).data;
       },
     },
     {
@@ -584,16 +584,16 @@ export const workspaceExtrasModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([FORMS_RW]);
-        const forms = google.forms({ version: 'v1', auth: auth as any });
+        const forms = google.forms({ version: 'v1', auth: auth });
         const target: Record<string, unknown> =
           input.watchTarget === 'CLOUD_PUBSUB'
             ? { cloudPubsub: { topicName: input.pubsubTopic } }
             : { formsFilterEvents: {} };
         const res = await forms.forms.watches.create(
-          { formId: input.formId, requestBody: { watch: { target } } as any },
+          { formId: input.formId, requestBody: { watch: { target } } },
           { signal: ctx.abortSignal },
         );
-        return (res as any).data;
+        return (res).data;
       },
     },
 
@@ -687,7 +687,7 @@ export const workspaceExtrasModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([MEET_READ]);
-        const meet = google.meet({ version: 'v2', auth: auth as any });
+        const meet = google.meet({ version: 'v2', auth: auth });
         const res = await meet.conferenceRecords.transcripts.get(
           { name: input.name },
           { signal: ctx.abortSignal },
@@ -708,7 +708,7 @@ export const workspaceExtrasModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([MEET_READ]);
-        const meet = google.meet({ version: 'v2', auth: auth as any });
+        const meet = google.meet({ version: 'v2', auth: auth });
         const res = await meet.conferenceRecords.participants.get(
           { name: input.name },
           { signal: ctx.abortSignal },
@@ -734,7 +734,7 @@ export const workspaceExtrasModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/script.scriptapp']);
-        const script = google.script({ version: 'v1', auth: auth as any });
+        const script = google.script({ version: 'v1', auth: auth });
         const res = await script.scripts.run(
           {
             scriptId: input.scriptId,
@@ -768,7 +768,7 @@ export const workspaceExtrasModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([SCRIPT_PROJECTS]);
-        const script = google.script({ version: 'v1', auth: auth as any });
+        const script = google.script({ version: 'v1', auth: auth });
         const created = await script.projects.create(
           {
             requestBody: {
@@ -831,7 +831,7 @@ export const workspaceExtrasModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([SCRIPT_PROJECTS]);
-        const script = google.script({ version: 'v1', auth: auth as any });
+        const script = google.script({ version: 'v1', auth: auth });
         const res = await script.projects.updateContent(
           {
             scriptId: input.scriptId,
@@ -857,7 +857,7 @@ export const workspaceExtrasModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([SCRIPT_DEPLOY]);
-        const script = google.script({ version: 'v1', auth: auth as any });
+        const script = google.script({ version: 'v1', auth: auth });
         let versionNumber = input.versionNumber;
         if (versionNumber === undefined || versionNumber <= 0) {
           const version = await script.projects.versions.create(
@@ -873,11 +873,11 @@ export const workspaceExtrasModule: IntegrationModule = {
               versionNumber,
               manifestFileName: 'appsscript',
               description: input.description,
-            } as any,
+            },
           },
           { signal: ctx.abortSignal },
         );
-        return (res as any).data;
+        return (res).data;
       },
     },
 
@@ -898,7 +898,7 @@ export const workspaceExtrasModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/cloud-identity.groups']);
-        const cloudIdentity = google.cloudidentity({ version: 'v1', auth: auth as any });
+        const cloudIdentity = google.cloudidentity({ version: 'v1', auth: auth });
         const res = await cloudIdentity.groups.create(
           {
             requestBody: {
@@ -907,11 +907,11 @@ export const workspaceExtrasModule: IntegrationModule = {
               description: input.description,
               parent: input.customer,
               labels: { 'cloudidentity.googleapis.com/groups.security': '', 'cloudidentity.googleapis.com/groups.discussion_forum': '' },
-            } as any,
+            },
           },
           { signal: ctx.abortSignal },
         );
-        return (res as any).data;
+        return (res).data;
       },
     },
     {
@@ -927,7 +927,7 @@ export const workspaceExtrasModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_IDENTITY]);
-        const cloudIdentity = google.cloudidentity({ version: 'v1', auth: auth as any });
+        const cloudIdentity = google.cloudidentity({ version: 'v1', auth: auth });
         await cloudIdentity.groups.delete({ name: input.group }, { signal: ctx.abortSignal });
         return { deleted: true, group: input.group };
       },
@@ -947,14 +947,14 @@ export const workspaceExtrasModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_IDENTITY]);
-        const cloudIdentity = google.cloudidentity({ version: 'v1', auth: auth as any });
+        const cloudIdentity = google.cloudidentity({ version: 'v1', auth: auth });
         const res = await cloudIdentity.groups.memberships.create(
           {
             parent: input.group,
             requestBody: {
               preferredMemberKey: { id: input.memberEmail },
               roles: [{ name: input.role }],
-            } as any,
+            },
           },
           { signal: ctx.abortSignal },
         );
@@ -975,7 +975,7 @@ export const workspaceExtrasModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_IDENTITY]);
-        const cloudIdentity = google.cloudidentity({ version: 'v1', auth: auth as any });
+        const cloudIdentity = google.cloudidentity({ version: 'v1', auth: auth });
         await cloudIdentity.groups.memberships.delete(
           { name: `${input.group}/memberships/${input.member.replace(/^.*\//, '')}` },
           { signal: ctx.abortSignal },

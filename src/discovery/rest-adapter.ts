@@ -59,9 +59,7 @@ export function buildApprovedDiscoveryTool(
 
       const headers: Record<string, string> = { accept: 'application/json' };
       if (entry.requiredScopes.length > 0) {
-        const auth = (await ctx.getAuthClient(entry.requiredScopes)) as {
-          getRequestHeaders?: () => Promise<Record<string, string>>;
-        };
+        const auth = await ctx.getAuthClient(entry.requiredScopes);
         if (!auth || typeof auth.getRequestHeaders !== 'function') {
           throw new McpPlatformError(
             'AUTH_REQUIRED',
@@ -70,7 +68,8 @@ export function buildApprovedDiscoveryTool(
         }
         Object.assign(headers, await auth.getRequestHeaders());
       } else if (ctx.apiKey) {
-        targetUrl.searchParams.set('key', ctx.apiKey);
+        // LOW-001: API key in the X-Goog-Api-Key header, never the query string.
+        headers['X-Goog-Api-Key'] = ctx.apiKey;
       }
 
       const sendBody = input.body !== undefined && !NO_BODY_METHODS.has(entry.httpMethod);

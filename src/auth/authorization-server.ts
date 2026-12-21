@@ -49,6 +49,9 @@ const MAX_ACCESS_TOKENS = 50_000;
 const MAX_REFRESH_TOKENS = 50_000;
 const MAX_PENDING = 1_000;
 const MAX_ROTATED = 10_000;
+/** RES-001: upper bound a client DELETE waits on the async Google token-store
+ * purge before returning 204 — linearisation is best-effort, never unbounded. */
+const ALIAS_PURGE_TIMEOUT_MS = 5_000;
 
 export interface RegisteredClient {
   clientId: string;
@@ -345,6 +348,9 @@ export class OAuthAuthorizationServer {
   private sweepTimer?: ReturnType<typeof setInterval> | undefined;
   /** Recently rotated refresh-token hashes (replay detection / family revocation). */
   private readonly rotated = new Map<string, RotatedTokenEntry>();
+  /** RES-001: in-flight per-alias Google token-store purges started by client
+   * DELETE — a re-registration of the same client_id must await its barrier. */
+  private readonly aliasPurges = new Map<string, Promise<void>>();
 
   // Token maps are keyed by SHA-256 hex digests of the raw tokens — raw
   // bearer/refresh/code values never appear in map keys or persisted state.
@@ -593,7 +599,7 @@ export class OAuthAuthorizationServer {
    * Re-posting the document updates the client when it was created via CIMD;
    * DCR-created clients are rejected here to prevent cross-protocol hijacks.
    */
-  registerClientMetadata(body: unknown): OAuthRouteResponse {
+  async registerClientMetadata(body: unknown): Promise<OAuthRouteResponse> {
     if (body === null || typeof body !== 'object' || Array.isArray(body)) {
       return errorJson(400, 'invalid_client_metadata', 'The client metadata document must be a JSON object.');
     }
@@ -627,6 +633,10 @@ export class OAuthAuthorizationServer {
     if (typeof clientIdRaw !== 'string' || !/^[A-Za-z0-9._-]{8,100}$/.test(clientIdRaw)) {
       return errorJson(400, 'invalid_client_metadata', 'client_id must be 8-100 characters of [A-Za-z0-9._-].');
     }
+    // RES-001: linearise against a concurrent/in-flight DELETE of the same
+    // client_id — a CIMD re-registration must not observe the deleted
+    // client's Google token-store alias while its purge is still running.
+    await this.awaitAliasPurge(aliasForClient(clientIdRaw));
     // A verified software statement must agree with the client_id it binds.
     if (statementPayload && typeof statementPayload.client_id === 'string' && statementPayload.client_id !== clientIdRaw) {
       return errorJson(400, 'invalid_client_metadata', 'The software_statement client_id does not match the outer client_id.');
@@ -828,7 +838,47 @@ export class OAuthAuthorizationServer {
     return { status: 201, json: response, headers: { 'cache-control': 'no-store', 'pragma': 'no-cache' } };
   }
 
-  manageClient(clientId: string, method: 'GET' | 'PUT' | 'DELETE', bearer: string | undefined, body: unknown): OAuthRouteResponse {
+  /**
+   * RES-001: start (and track) the Google token-store purge for a deleted
+   * client's alias. The returned barrier settles when the purge completes or
+   * the bounded timeout elapses (whichever first) — it never rejects, so
+   * awaiting it can never fail a client DELETE. The barrier stays in
+   * {@link aliasPurges} while in flight so that a concurrent CIMD
+   * re-registration of the same client_id awaits it before onboarding.
+   */
+  private trackAliasPurge(alias: string, clientId: string): Promise<void> {
+    const purge = this.googleRelay.deleteAccount?.(alias);
+    if (!purge) {
+      // No token-store deletion is possible (no relay wired) — nothing to linearise.
+      return Promise.resolve();
+    }
+    const guarded = purge.then(
+      () => undefined,
+      (err: unknown) => {
+        this.logger.warn({ err, event: 'oauth_as', clientId }, 'Failed to purge stored Google tokens for deleted client');
+      },
+    );
+    const barrier = Promise.race([
+      guarded,
+      new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, ALIAS_PURGE_TIMEOUT_MS);
+        timer.unref();
+      }),
+    ]);
+    const tracked = barrier.finally(() => {
+      if (this.aliasPurges.get(alias) === tracked) this.aliasPurges.delete(alias);
+    });
+    this.aliasPurges.set(alias, tracked);
+    return tracked;
+  }
+
+  /** Await any in-flight token-store purge barrier for an account alias (RES-001). */
+  private async awaitAliasPurge(alias: string): Promise<void> {
+    const barrier = this.aliasPurges.get(alias);
+    if (barrier) await barrier;
+  }
+
+  async manageClient(clientId: string, method: 'GET' | 'PUT' | 'DELETE', bearer: string | undefined, body: unknown): Promise<OAuthRouteResponse> {
     const client = this.clients.get(clientId);
     if (!client) {
       return errorJson(401, 'invalid_token', 'Unknown client id.', { 'www-authenticate': 'Bearer' });
@@ -882,18 +932,18 @@ export class OAuthAuthorizationServer {
       }
       // The deterministic per-client Google token-store alias must be purged
       // as well: the stored Google refresh tokens must not outlive the client
-      // that consented to them (best-effort — logged, never fails the 204).
+      // that consented to them. RES-001: the purge is tracked as a deletion
+      // barrier and awaited (bounded by ALIAS_PURGE_TIMEOUT_MS) so the 204 is
+      // returned only once the stored Google tokens are actually gone — a
+      // DELETE immediately followed by a re-registration of the same
+      // client_id can no longer race the async token-store file deletion.
       const alias = aliasForClient(clientId);
       revokedAliases.add(alias);
-      const purge = this.googleRelay.deleteAccount?.(alias);
-      if (purge) {
-        void purge.catch((err) => {
-          this.logger.warn({ err, event: 'oauth_as', clientId }, 'Failed to purge stored Google tokens for deleted client');
-        });
-      }
+      const purged = this.trackAliasPurge(alias, clientId);
       this.logger.info({ event: 'oauth_as', clientId }, 'OAuth client deleted');
       this.schedulePersist();
       for (const a of revokedAliases) this.onTokensRevoked?.(a);
+      await purged;
       return { status: 204, headers: { 'cache-control': 'no-store' } };
     }
     // PUT — full replacement of the editable metadata (RFC 7592).

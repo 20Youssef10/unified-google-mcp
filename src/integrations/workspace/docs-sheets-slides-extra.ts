@@ -73,12 +73,12 @@ export const docsSheetsSlidesExtraModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([DOCS_WRITE]);
-        const docs = google.docs({ version: 'v1', auth: auth as any });
+        const docs = google.docs({ version: 'v1', auth: auth });
         const res = await docs.documents.batchUpdate(
-          { documentId: input.documentId, requestBody: { requests: input.requests } as any },
+          { documentId: input.documentId, requestBody: { requests: input.requests } },
           { signal: ctx.abortSignal },
         );
-        return (res as any).data;
+        return (res).data;
       },
     },
     {
@@ -97,7 +97,7 @@ export const docsSheetsSlidesExtraModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([DOCS_WRITE]);
-        const docs = google.docs({ version: 'v1', auth: auth as any });
+        const docs = google.docs({ version: 'v1', auth: auth });
         const res = await docs.documents.batchUpdate(
           {
             documentId: input.documentId,
@@ -140,7 +140,7 @@ export const docsSheetsSlidesExtraModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([DOCS_WRITE]);
-        const docs = google.docs({ version: 'v1', auth: auth as any });
+        const docs = google.docs({ version: 'v1', auth: auth });
         const fields: string[] = [];
         if (input.bold !== undefined) fields.push('bold');
         if (input.italic !== undefined) fields.push('italic');
@@ -193,7 +193,7 @@ export const docsSheetsSlidesExtraModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([DOCS_WRITE]);
-        const docs = google.docs({ version: 'v1', auth: auth as any });
+        const docs = google.docs({ version: 'v1', auth: auth });
         const res = await docs.documents.batchUpdate(
           {
             documentId: input.documentId,
@@ -225,7 +225,7 @@ export const docsSheetsSlidesExtraModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([DOCS_WRITE]);
-        const docs = google.docs({ version: 'v1', auth: auth as any });
+        const docs = google.docs({ version: 'v1', auth: auth });
         const res = await docs.documents.batchUpdate(
           {
             documentId: input.documentId,
@@ -253,12 +253,12 @@ export const docsSheetsSlidesExtraModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([SHEETS_WRITE]);
-        const sheets = google.sheets({ version: 'v4', auth: auth as any });
+        const sheets = google.sheets({ version: 'v4', auth: auth });
         const res = await sheets.spreadsheets.batchUpdate(
-          { spreadsheetId: input.spreadsheetId, requestBody: { requests: input.requests } as any },
+          { spreadsheetId: input.spreadsheetId, requestBody: { requests: input.requests } },
           { signal: ctx.abortSignal },
         );
-        return (res as any).data;
+        return (res).data;
       },
     },
     {
@@ -276,7 +276,7 @@ export const docsSheetsSlidesExtraModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([SHEETS_WRITE]);
-        const sheets = google.sheets({ version: 'v4', auth: auth as any });
+        const sheets = google.sheets({ version: 'v4', auth: auth });
         const res = await sheets.spreadsheets.batchUpdate(
           {
             spreadsheetId: input.spreadsheetId,
@@ -310,7 +310,7 @@ export const docsSheetsSlidesExtraModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([SHEETS_WRITE]);
-        const sheets = google.sheets({ version: 'v4', auth: auth as any });
+        const sheets = google.sheets({ version: 'v4', auth: auth });
         await sheets.spreadsheets.batchUpdate(
           {
             spreadsheetId: input.spreadsheetId,
@@ -332,7 +332,7 @@ export const docsSheetsSlidesExtraModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([SHEETS_WRITE]);
-        const sheets = google.sheets({ version: 'v4', auth: auth as any });
+        const sheets = google.sheets({ version: 'v4', auth: auth });
         await sheets.spreadsheets.batchUpdate(
           {
             spreadsheetId: input.spreadsheetId,
@@ -365,7 +365,7 @@ export const docsSheetsSlidesExtraModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([SHEETS_WRITE]);
-        const sheets = google.sheets({ version: 'v4', auth: auth as any });
+        const sheets = google.sheets({ version: 'v4', auth: auth });
         const { sheetTitle, a1Only } = parseA1Range(input.range);
         const meta = await sheets.spreadsheets.get(
           { spreadsheetId: input.spreadsheetId, fields: 'properties.title,sheets(properties)' },
@@ -422,12 +422,12 @@ export const docsSheetsSlidesExtraModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([SLIDES_WRITE]);
-        const slides = google.slides({ version: 'v1', auth: auth as any });
+        const slides = google.slides({ version: 'v1', auth: auth });
         const res = await slides.presentations.batchUpdate(
-          { presentationId: input.presentationId, requestBody: { requests: input.requests } as any },
+          { presentationId: input.presentationId, requestBody: { requests: input.requests } },
           { signal: ctx.abortSignal },
         );
-        return (res as any).data;
+        return (res).data;
       },
     },
     {
@@ -446,7 +446,7 @@ export const docsSheetsSlidesExtraModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([SLIDES_WRITE]);
-        const slides = google.slides({ version: 'v1', auth: auth as any });
+        const slides = google.slides({ version: 'v1', auth: auth });
         const requests: Record<string, unknown>[] = [
           {
             createSlide: {
@@ -465,8 +465,13 @@ export const docsSheetsSlidesExtraModule: IntegrationModule = {
             { presentationId: input.presentationId, fields: 'slides' },
             { signal: ctx.abortSignal },
           );
-          const slide = ((pres as any).data.slides ?? []).find((s: { objectId?: string }) => s.objectId === objectId);
-          const titlePlaceholderId = slide?.pageElements?.find((el: { placeholder?: { type?: string } }) => el.placeholder?.type === 'TITLE')?.objectId;
+          const slide = ((pres).data.slides ?? []).find((s: { objectId?: string | null }) => s.objectId === objectId);
+          // The TITLE placeholder marker lives on the element's SHAPE —
+          // Schema$PageElement has no `placeholder` property. (The pre-v0.8.0
+          // `as any` hid this and the title insert never matched.)
+          const titlePlaceholderId = slide?.pageElements?.find(
+            (el: { shape?: { placeholder?: { type?: string | null } } }) => el.shape?.placeholder?.type === 'TITLE',
+          )?.objectId;
           if (titlePlaceholderId) {
             await slides.presentations.batchUpdate(
               {
@@ -495,7 +500,7 @@ export const docsSheetsSlidesExtraModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([SLIDES_WRITE]);
-        const slides = google.slides({ version: 'v1', auth: auth as any });
+        const slides = google.slides({ version: 'v1', auth: auth });
         await slides.presentations.batchUpdate(
           {
             presentationId: input.presentationId,
@@ -522,7 +527,7 @@ export const docsSheetsSlidesExtraModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([SLIDES_WRITE]);
-        const slides = google.slides({ version: 'v1', auth: auth as any });
+        const slides = google.slides({ version: 'v1', auth: auth });
         const res = await slides.presentations.batchUpdate(
           {
             presentationId: input.presentationId,
@@ -548,13 +553,13 @@ export const docsSheetsSlidesExtraModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([SLIDES_READ]);
-        const slides = google.slides({ version: 'v1', auth: auth as any });
+        const slides = google.slides({ version: 'v1', auth: auth });
         const res = await slides.presentations.get(
-          { presentationId: input.presentationId, fields: 'slides(objectId,pageElements,slideProperties)' } as any,
+          { presentationId: input.presentationId, fields: 'slides(objectId,pageElements,slideProperties)' },
           { signal: ctx.abortSignal },
         );
-        const notes = ((res as any).data.slides ?? []).map((slide: {
-          objectId?: string;
+        const notes = ((res).data.slides ?? []).map((slide: {
+          objectId?: string | null;
           slideProperties?: { notesPage?: { pageElements?: Array<{ shape?: { text?: { textElements?: Array<{ textRun?: { content?: string | null } }> } } }> } };
         }) => {
           const elements = slide.slideProperties?.notesPage?.pageElements ?? [];

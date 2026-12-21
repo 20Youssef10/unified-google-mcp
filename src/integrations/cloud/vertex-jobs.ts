@@ -43,7 +43,7 @@ export const vertexJobsModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM]);
-        const aiplatform = google.aiplatform({ version: 'v1', auth: auth as any });
+        const aiplatform = google.aiplatform({ version: 'v1', auth: auth });
         const res = await aiplatform.projects.locations.batchPredictionJobs.create(
           {
             parent: `projects/${input.project}/locations/${input.region}`,
@@ -64,7 +64,7 @@ export const vertexJobsModule: IntegrationModule = {
                     maxReplicaCount: input.maxReplicaCount ?? input.startingReplicaCount ?? 1,
                   }
                 : undefined,
-            } as any,
+            },
           },
           { signal: ctx.abortSignal },
         );
@@ -89,7 +89,7 @@ export const vertexJobsModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
-        const aiplatform = google.aiplatform({ version: 'v1', auth: auth as any });
+        const aiplatform = google.aiplatform({ version: 'v1', auth: auth });
         const res = await aiplatform.projects.locations.batchPredictionJobs.list(
           {
             parent: `projects/${input.project}/locations/${input.region}`,
@@ -99,14 +99,14 @@ export const vertexJobsModule: IntegrationModule = {
           },
           { signal: ctx.abortSignal },
         );
-        const jobs = ((res.data as any).batchPredictionJobs ?? []).map((job: any) => ({
+        const jobs = ((res.data).batchPredictionJobs ?? []).map((job: any) => ({
           name: job.name,
           displayName: job.displayName,
           state: job.state,
           createTime: job.createTime,
           model: job.model,
         }));
-        return { jobs, nextPageToken: (res.data as any).nextPageToken ?? undefined };
+        return { jobs, nextPageToken: (res.data).nextPageToken ?? undefined };
       },
     },
     {
@@ -122,7 +122,7 @@ export const vertexJobsModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
-        const aiplatform = google.aiplatform({ version: 'v1', auth: auth as any });
+        const aiplatform = google.aiplatform({ version: 'v1', auth: auth });
         const res = await aiplatform.projects.locations.batchPredictionJobs.get({ name: input.name }, { signal: ctx.abortSignal });
         return res.data;
       },
@@ -140,7 +140,7 @@ export const vertexJobsModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM]);
-        const aiplatform = google.aiplatform({ version: 'v1', auth: auth as any });
+        const aiplatform = google.aiplatform({ version: 'v1', auth: auth });
         await aiplatform.projects.locations.batchPredictionJobs.cancel({ name: input.name }, { signal: ctx.abortSignal });
         return { cancelled: true, name: input.name };
       },
@@ -169,7 +169,7 @@ export const vertexJobsModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM]);
-        const aiplatform = google.aiplatform({ version: 'v1', auth: auth as any });
+        const aiplatform = google.aiplatform({ version: 'v1', auth: auth });
         const res = await aiplatform.projects.locations.tuningJobs.create(
           {
             parent: `projects/${input.project}/locations/${input.region}`,
@@ -215,7 +215,7 @@ export const vertexJobsModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
-        const aiplatform = google.aiplatform({ version: 'v1', auth: auth as any });
+        const aiplatform = google.aiplatform({ version: 'v1', auth: auth });
         const res = await aiplatform.projects.locations.tuningJobs.list(
           {
             parent: `projects/${input.project}/locations/${input.region}`,
@@ -225,7 +225,7 @@ export const vertexJobsModule: IntegrationModule = {
           },
           { signal: ctx.abortSignal },
         );
-        const jobs = ((res.data as any).tuningJobs ?? []).map((job: any) => ({
+        const jobs = ((res.data).tuningJobs ?? []).map((job: any) => ({
           name: job.name,
           description: job.description,
           state: job.state,
@@ -233,7 +233,7 @@ export const vertexJobsModule: IntegrationModule = {
           tunedModel: job.tunedModelEndpoint ?? job.tunedModel?.endpoint,
           createTime: job.createTime,
         }));
-        return { tuningJobs: jobs, nextPageToken: (res.data as any).nextPageToken ?? undefined };
+        return { tuningJobs: jobs, nextPageToken: (res.data).nextPageToken ?? undefined };
       },
     },
     {
@@ -249,7 +249,7 @@ export const vertexJobsModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
-        const aiplatform = google.aiplatform({ version: 'v1', auth: auth as any });
+        const aiplatform = google.aiplatform({ version: 'v1', auth: auth });
         const res = await aiplatform.projects.locations.tuningJobs.get({ name: input.name }, { signal: ctx.abortSignal });
         return res.data;
       },
@@ -267,7 +267,7 @@ export const vertexJobsModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM]);
-        const aiplatform = google.aiplatform({ version: 'v1', auth: auth as any });
+        const aiplatform = google.aiplatform({ version: 'v1', auth: auth });
         await aiplatform.projects.locations.tuningJobs.cancel({ name: input.name }, { signal: ctx.abortSignal });
         return { cancelled: true, name: input.name };
       },

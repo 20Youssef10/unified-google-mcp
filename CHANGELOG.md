@@ -2,6 +2,34 @@
 
 All notable changes to this project are documented in this file. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.8.0] — 2026-12-21
+
+The **leftovers-cleanup release** responding to the v0.7.1 re-audit: every open finding is closed — RES-001 (delete→re-register race), RES-003 (docs drift), LOW-001 (query-string API keys) and INFO-001 (all 367 `as any` casts eliminated). Tool surface unchanged (363 tools / 67 modules). The cast removal surfaced and fixed **two genuine latent bugs** that `as any` had been hiding (see Fixed — latent).
+
+### Fixed — Security (OAuth lifecycle linearisation)
+- **RES-001 — fire-and-forget token-store purge on `DELETE /oauth/register/{client_id}` (`src/auth/authorization-server.ts`)**: the Google token-alias purge (`googleRelay.deleteAccount`) was dispatched `void purge.catch(...)` — a re-registration of the same client_id within the milliseconds before the async file deletion landed could still race it. The DELETE branch is now **`async`** and awaits the purge (bounded by `ALIAS_PURGE_TIMEOUT_MS = 5 s` — never an unbounded hang), tracked in a per-alias `aliasPurges` barrier map; a concurrent CIMD re-registration of the same client_id **awaits the barrier before onboarding** (`registerClientMetadata` is async and linearises first). The delete → re-register sequence is now strictly serialised. Regression test: a deliberately stalled purge proves neither the 204 nor the re-registration 201 is delivered while the purge is in flight.
+
+### Fixed — Low (API key exposure in URLs)
+- **LOW-001 — query-string API keys (`src/discovery/rest-adapter.ts`, `src/integrations/services/services.ts` ×4, `src/integrations/maps/maps.ts`, `src/integrations/maps/maps-extra.ts` ×4)**: all 10 remaining `?key=` callsites now send `GOOGLE_API_KEY` / `GOOGLE_CSE_KEY` as the **`X-Goog-Api-Key` header** — request URLs (and anything logging or caching them) no longer contain the secret. Endpoints covered: Maps legacy web services, Street View metadata, Weather, Air Quality, Pollen, Translate v2 languages, Programmable Search, Books ×2, and every Discovery REST adapter tool (generated tools with OAuth continue to use bearer headers as before).
+
+### Fixed — Info (type-safety backlog)
+- **INFO-001 — all 367 `as any` casts eliminated from `src/`** (verified: `grep -ro ' as any' src/` → 0). Root cause fixed first: `ExecutionContext.getAuthClient` (and the engine/create-server/proxy plumbing) is now typed `Promise<GoogleAuth | OAuth2Client>` (`GoogleAuthClient` in `src/integrations/types.ts`) instead of `Promise<unknown>` — the 305 `auth as any` client constructions at googleapis callsites became directly assignable. The ~60 response/requestBody casts were removed and the six load-bearing mismatches fixed with precise types (googleapis `Schema$*` interfaces, e.g. `firestore_v1.Schema$Value` for Firestore value wrapping).
+
+### Fixed — Latent bugs surfaced by the cast removal (behaviour-relevant)
+- **`google_firestore_update_document` (`src/integrations/firebase/firebase-extra.ts`)**: the `updateMask` was nested **inside the document body**, where the Firestore API ignores it — the patch ran **unmasked**, i.e. REPLACED the document with only the supplied fields (silent data loss of other fields, contradicting the tool's "leaves other fields untouched" promise). Now sent as the flattened `'updateMask.fieldPaths'` query param the endpoint actually honours. Regression test asserts the param shape.
+- **`google_slides_create_slide` (`src/integrations/workspace/docs-sheets-slides-extra.ts`)**: the TITLE placeholder lookup read `el.placeholder` — a property that does not exist on `Schema$PageElement` (it lives on `el.shape.placeholder`) — so the optional `title` argument was **never inserted**. Fixed path + regression test (createSlide → get → insertText into the title placeholder's objectId).
+- **`google_proxy_call_tool` auth bridge (`src/integrations/mcp-proxy/proxy-module.ts`)**: the previous `as any`-adjacent structural cast assumed `getAccessToken()` always resolves `{ token }`; `GoogleAuth` (ADC deployments) resolves the **bare token string**, so ADC-backed proxy calls always threw AUTH_REQUIRED. Both shapes are now handled explicitly.
+
+### Docs
+- **RES-003**: the v0.7.1 entry's test count for `test/v071-remediation.test.ts` corrected 14 → 16.
+
+### Tests
+- 225 tests passing across 9 files (was 221): +1 RES-001 delete/re-register linearisation, +1 LOW-001 header-vs-URL assertion (Maps), +1 Firestore mask shape, +1 Slides title-placeholder path. OAuth AS `manageClient`/`registerClientMetadata` are now async — all direct test call sites awaited (four test files updated accordingly).
+- Gates on Node v24.23.0: `tsc --noEmit` clean, 225/225 tests, `npm run build` clean, `npm audit --omit=dev --audit-level=high` → 0 vulnerabilities.
+
+### Migration notes
+- `manageClient()` and `registerClientMetadata()` on `OAuthAuthorizationServer` now return Promises (the HTTP routes already awaited everything — only direct library callers notice). `DELETE /oauth/register/{client_id}` may take up to ~5 s longer when a token-store purge is slow. `google_firestore_update_document` now performs a true masked patch (previously it replaced the whole document); `google_slides_create_slide` with `title` now actually inserts the title. No environment variables changed.
+
 ## [0.7.1] — 2026-12-21
 
 The **audit-response release** for the v0.7.0 read-only engineering & security audit (1 Critical build-breaking regression / 3 High / 7 Medium / 7 Low / 3 Info). Remediation batch T-001 through T-015; tool surface unchanged (363 tools / 67 modules).
@@ -34,7 +62,7 @@ The **audit-response release** for the v0.7.0 read-only engineering & security a
 - **T-015 — decrypt-path scrypt memoisation (`src/auth/crypto-envelope.ts`)**: derived keys are memoised by `hash(masterKey)+salt` (LRU 4) for decryptions — repeated reads of the same encrypted file no longer re-run scrypt (N=16384, ~50-100 ms) on every token-store lookup (`resolveAuthClient` alone did two per tool call). The encrypt path stays uncached (fresh random salt per write).
 
 ### Tests
-- New **`test/v071-remediation.test.ts`** (14 tests) covering this batch: the FIREBASE_DATABASE_RO regression, stateless multi-account subscription isolation, concurrent Google-callback single-exchange, client-DELETE purge (pending/codes/Google alias via deleteAccount), deleted-client_id re-registration inheritance, registration-token hashed-at-rest + restored-token authentication, preset whitelist rejection at startup, MCP_TRUST_PROXY_HOPS bucket separation (hops=1 vs spoofed headers vs hops=0), manifest-add ENOENT-only semantics (corrupt file never wiped), version parity (`SERVER_VERSION === package.json`), 501-never-retryable, and the 5 000-task cap with `clear()`.
+- New **`test/v071-remediation.test.ts`** (16 tests) covering this batch: the FIREBASE_DATABASE_RO regression, stateless multi-account subscription isolation, concurrent Google-callback single-exchange, client-DELETE purge (pending/codes/Google alias via deleteAccount), deleted-client_id re-registration inheritance, registration-token hashed-at-rest + restored-token authentication, preset whitelist rejection at startup, MCP_TRUST_PROXY_HOPS bucket separation (hops=1 vs spoofed headers vs hops=0), manifest-add ENOENT-only semantics (corrupt file never wiped), version parity (`SERVER_VERSION === package.json`), 501-never-retryable, and the 5 000-task cap with `clear()`.
 - **The v0.7.0 suite could not run at all** (CRIT-001 broke the module graph on import — the v0.7.1 CI gate on Node 24 is the first green run): `tsc --noEmit` clean, **221 tests passing across 9 files**, `npm run build` clean, `npm audit --omit=dev --audit-level=high` → 0 vulnerabilities, STDIO smoke boot verified (`readOnly: true`). One latent v0.7.0 test bug fixed (SEC-003 alias test registered redirect URIs that failed RFC 6749 exact matching and made the helper throw).
 
 ### Migration notes

@@ -68,7 +68,7 @@ export const firebaseRealtimeDbModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
-        const firebasedatabase = google.firebasedatabase({ version: 'v1beta', auth: auth as any });
+        const firebasedatabase = google.firebasedatabase({ version: 'v1beta', auth: auth });
         const res = await firebasedatabase.projects.locations.instances.list(
           { parent: `projects/${input.project}/locations/-`, pageSize: input.pageSize },
           { signal: ctx.abortSignal },

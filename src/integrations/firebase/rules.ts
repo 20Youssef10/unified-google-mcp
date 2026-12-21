@@ -31,7 +31,7 @@ export const firebaseRulesModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([FIREBASE_READ]);
-        const rules = google.firebaserules({ version: 'v1', auth: auth as any });
+        const rules = google.firebaserules({ version: 'v1', auth: auth });
         const res = await rules.projects.rulesets.list(
           { name: `projects/${input.project}`, pageSize: input.pageSize, pageToken: input.pageToken },
           { signal: ctx.abortSignal },
@@ -54,7 +54,7 @@ export const firebaseRulesModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([FIREBASE_READ]);
-        const rules = google.firebaserules({ version: 'v1', auth: auth as any });
+        const rules = google.firebaserules({ version: 'v1', auth: auth });
         const res = await rules.projects.releases.list(
           { name: `projects/${input.project}`, pageSize: input.pageSize, pageToken: input.pageToken },
           { signal: ctx.abortSignal },

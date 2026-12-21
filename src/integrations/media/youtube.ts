@@ -40,7 +40,7 @@ export const youtubeModule: IntegrationModule = {
                 { cause: err },
               );
             });
-        const youtube = google.youtube({ version: 'v3', auth: auth as any });
+        const youtube = google.youtube({ version: 'v3', auth: auth });
         const res = await youtube.search.list(
           {
             part: ['snippet'],
@@ -78,7 +78,7 @@ export const youtubeModule: IntegrationModule = {
                 { cause: err },
               );
             });
-        const youtube = google.youtube({ version: 'v3', auth: auth as any });
+        const youtube = google.youtube({ version: 'v3', auth: auth });
         const res = await youtube.videos.list(
           { part: ['snippet', 'statistics', 'contentDetails', 'status'], id: input.videoIds },
           { signal: ctx.abortSignal },
@@ -126,7 +126,7 @@ export const youtubeModule: IntegrationModule = {
                 { cause: err },
               );
             });
-        const youtube = google.youtube({ version: 'v3', auth: auth as any });
+        const youtube = google.youtube({ version: 'v3', auth: auth });
         const params: Record<string, unknown> = { part: ['snippet', 'statistics', 'contentDetails', 'brandingSettings'] };
         if (input.channelId) params['id'] = [input.channelId];
         else if (input.handle) params['forHandle'] = input.handle;
@@ -158,7 +158,7 @@ export const youtubeModule: IntegrationModule = {
                 { cause: err },
               );
             });
-        const youtube = google.youtube({ version: 'v3', auth: auth as any });
+        const youtube = google.youtube({ version: 'v3', auth: auth });
         const res = await youtube.playlistItems.list(
           {
             part: ['snippet', 'contentDetails'],
@@ -204,7 +204,7 @@ export const youtubeModule: IntegrationModule = {
                 { cause: err },
               );
             });
-        const youtube = google.youtube({ version: 'v3', auth: auth as any });
+        const youtube = google.youtube({ version: 'v3', auth: auth });
         const res = await youtube.commentThreads.list(
           {
             part: ['snippet'],
@@ -243,7 +243,7 @@ export const youtubeModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([YOUTUBE_READ]);
-        const youtube = google.youtube({ version: 'v3', auth: auth as any });
+        const youtube = google.youtube({ version: 'v3', auth: auth });
         const res = await youtube.subscriptions.list(
           { part: ['snippet'], mine: input.mine, maxResults: input.maxResults },
           { signal: ctx.abortSignal },

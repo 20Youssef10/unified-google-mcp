@@ -90,9 +90,8 @@ export function createServicesModule(options: ServicesModuleOptions = {}): Integ
             throw new McpPlatformError('AUTH_REQUIRED', 'Translate requires GOOGLE_API_KEY.');
           }
           const url = new URL('https://translation.googleapis.com/language/translate/v2/languages');
-          url.searchParams.set('key', ctx.apiKey);
           url.searchParams.set('target', 'en');
-          const res = await fetchFn(url, { signal: ctx.abortSignal });
+          const res = await fetchFn(url, { signal: ctx.abortSignal, headers: { 'X-Goog-Api-Key': ctx.apiKey } });
           if (!res.ok) {
             throw new McpPlatformError('UPSTREAM_ERROR', `Translate languages HTTP ${res.status}`, {
               retryable: res.status === 429 || (res.status >= 500 && res.status !== 501),
@@ -126,7 +125,6 @@ export function createServicesModule(options: ServicesModuleOptions = {}): Integ
             );
           }
           const url = new URL('https://customsearch.googleapis.com/customsearch/v1');
-          url.searchParams.set('key', key);
           url.searchParams.set('cx', cx);
           url.searchParams.set('q', input.query);
           url.searchParams.set('num', String(input.num));
@@ -134,7 +132,7 @@ export function createServicesModule(options: ServicesModuleOptions = {}): Integ
           if (input.start !== undefined) {
             url.searchParams.set('start', String(input.start));
           }
-          const res = await fetchFn(url, { signal: ctx.abortSignal });
+          const res = await fetchFn(url, { signal: ctx.abortSignal, headers: { 'X-Goog-Api-Key': key } });
           if (!res.ok) {
             const detail = await res.text().catch(() => '');
             throw new McpPlatformError('UPSTREAM_ERROR', `Custom Search HTTP ${res.status}: ${detail.slice(0, 300)}`, {
@@ -176,10 +174,10 @@ export function createServicesModule(options: ServicesModuleOptions = {}): Integ
           if (input.startIndex !== undefined) {
             url.searchParams.set('startIndex', String(input.startIndex));
           }
-          if (ctx.apiKey) {
-            url.searchParams.set('key', ctx.apiKey);
-          }
-          const res = await fetchFn(url, { signal: ctx.abortSignal });
+          const res = await fetchFn(url, {
+            signal: ctx.abortSignal,
+            ...(ctx.apiKey ? { headers: { 'X-Goog-Api-Key': ctx.apiKey } } : {}),
+          });
           if (!res.ok) {
             throw new McpPlatformError('UPSTREAM_ERROR', `Books API HTTP ${res.status}`, {
               retryable: res.status === 429 || (res.status >= 500 && res.status !== 501),
@@ -232,10 +230,10 @@ export function createServicesModule(options: ServicesModuleOptions = {}): Integ
         tier: 'extended',
         async handler(input, ctx) {
           const url = new URL(`https://www.googleapis.com/books/v1/volumes/${encodeURIComponent(input.volumeId)}`);
-          if (ctx.apiKey) {
-            url.searchParams.set('key', ctx.apiKey);
-          }
-          const res = await fetchFn(url, { signal: ctx.abortSignal });
+          const res = await fetchFn(url, {
+            signal: ctx.abortSignal,
+            ...(ctx.apiKey ? { headers: { 'X-Goog-Api-Key': ctx.apiKey } } : {}),
+          });
           if (!res.ok) {
             throw new McpPlatformError('UPSTREAM_ERROR', `Books API HTTP ${res.status}`, {
               retryable: res.status === 429 || (res.status >= 500 && res.status !== 501),

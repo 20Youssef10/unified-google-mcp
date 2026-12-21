@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { McpPlatformError } from '../../engine/errors.js';
-import type { IntegrationModule } from '../types.js';
+import type { GoogleAuthClient, IntegrationModule } from '../types.js';
 import { OfficialGoogleMcpConnector } from './remote-mcp-client.js';
 import { OFFICIAL_GOOGLE_MCP_ENDPOINTS, PROXYABLE_CLOUD_ENDPOINTS } from './official-endpoints.js';
 
@@ -46,7 +46,7 @@ function endpointFor(key: string): string {
 
 async function buildHeaders(
   key: string,
-  ctx: { apiKey?: string; getAuthClient: (scopes: readonly string[]) => Promise<unknown> },
+  ctx: { apiKey?: string; getAuthClient: (scopes: readonly string[]) => Promise<GoogleAuthClient> },
 ): Promise<Record<string, string>> {
   if (API_KEY_ENDPOINTS.has(key)) {
     if (!ctx.apiKey) {
@@ -57,11 +57,14 @@ async function buildHeaders(
   // Fixed per-endpoint scope — callers cannot escalate (SEC-005).
   const requiredScopes = ENDPOINT_DEFAULT_SCOPES[key as keyof typeof OFFICIAL_GOOGLE_MCP_ENDPOINTS] ?? [CLOUD_PLATFORM];
   const client = await ctx.getAuthClient(requiredScopes);
-  const token = await (client as { getAccessToken?: () => Promise<{ token?: string | null }> }).getAccessToken?.();
-  if (!token?.token) {
+  // GoogleAuth.getAccessToken() resolves to the bare token string; OAuth2Client
+  // resolves to { token } — both shapes are accepted (INFO-001: typed, no cast).
+  const obtained = await client.getAccessToken();
+  const tokenValue = typeof obtained === 'string' ? obtained : obtained?.token;
+  if (!tokenValue) {
     throw new McpPlatformError('AUTH_REQUIRED', 'Failed to obtain an OAuth access token for the proxy call.');
   }
-  return { Authorization: `Bearer ${token.token}` };
+  return { Authorization: `Bearer ${tokenValue}` };
 }
 
 /**

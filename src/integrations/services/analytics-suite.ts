@@ -46,7 +46,7 @@ export const analyticsModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/analytics.readonly']);
-        const dataApi = google.analyticsdata({ version: 'v1beta', auth: auth as any });
+        const dataApi = google.analyticsdata({ version: 'v1beta', auth: auth });
         const requestBody: Record<string, unknown> = {
           dateRanges: input.dateRanges,
           dimensions: input.dimensions.map((name: string) => ({ name })),
@@ -65,10 +65,10 @@ export const analyticsModule: IntegrationModule = {
           };
         }
         const res = await dataApi.properties.runReport(
-          { property: `properties/${input.propertyId}`, requestBody } as any,
+          { property: `properties/${input.propertyId}`, requestBody },
           { signal: ctx.abortSignal },
         );
-        const rows = ((res as any).data.rows ?? []).map((row: { dimensionValues?: Array<{ value?: string }>; metricValues?: Array<{ value?: string }> }) => {
+        const rows = ((res).data.rows ?? []).map((row: { dimensionValues?: Array<{ value?: string | null }>; metricValues?: Array<{ value?: string | null }> }) => {
           const record: Record<string, string> = {};
           (row.dimensionValues ?? []).forEach((v, i) => {
             record[`d_${input.dimensions[i] ?? `dim${i}`}`] = v.value ?? '';
@@ -92,7 +92,7 @@ export const analyticsModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/analytics.readonly']);
-        const adminApi = google.analyticsadmin({ version: 'v1beta', auth: auth as any });
+        const adminApi = google.analyticsadmin({ version: 'v1beta', auth: auth });
         const res = await adminApi.accounts.list(
           { pageSize: input.pageSize, showDeleted: false },
           { signal: ctx.abortSignal },
@@ -111,13 +111,13 @@ export const analyticsModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/analytics.readonly']);
-        const adminApi = google.analyticsadmin({ version: 'v1beta', auth: auth as any });
+        const adminApi = google.analyticsadmin({ version: 'v1beta', auth: auth });
         const parent = input.account.includes('/') ? input.account : `accounts/${input.account}`;
         const res = await adminApi.properties.list(
-          { filter: `parent:${parent}`, pageSize: 200, showDeleted: false } as any,
+          { filter: `parent:${parent}`, pageSize: 200, showDeleted: false },
           { signal: ctx.abortSignal },
         );
-        return { properties: (res as any).data.properties ?? [] };
+        return { properties: (res).data.properties ?? [] };
       },
     },
 
@@ -133,7 +133,7 @@ export const analyticsModule: IntegrationModule = {
       tier: 'extended',
       async handler(_input, ctx) {
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/webmasters.readonly']);
-        const sc = google.searchconsole({ version: 'v1', auth: auth as any });
+        const sc = google.searchconsole({ version: 'v1', auth: auth });
         const res = await sc.sites.list({}, { signal: ctx.abortSignal });
         return { siteEntry: res.data.siteEntry ?? [] };
       },
@@ -155,7 +155,7 @@ export const analyticsModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/webmasters.readonly']);
-        const sc = google.searchconsole({ version: 'v1', auth: auth as any });
+        const sc = google.searchconsole({ version: 'v1', auth: auth });
         const res = await sc.searchanalytics.query(
           {
             siteUrl: input.siteUrl,

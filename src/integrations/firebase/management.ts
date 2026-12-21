@@ -31,7 +31,7 @@ export const firebaseManagementModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([FIREBASE_READ]);
-        const firebase = google.firebase({ version: 'v1beta1', auth: auth as any });
+        const firebase = google.firebase({ version: 'v1beta1', auth: auth });
         const res = await firebase.projects.list(
           { pageSize: input.pageSize, pageToken: input.pageToken },
           { signal: ctx.abortSignal },
@@ -54,7 +54,7 @@ export const firebaseManagementModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([FIREBASE_READ]);
-        const firebase = google.firebase({ version: 'v1beta1', auth: auth as any });
+        const firebase = google.firebase({ version: 'v1beta1', auth: auth });
         const res = await firebase.projects.searchApps(
           { parent: `projects/${input.project}`, pageSize: input.pageSize, pageToken: input.pageToken },
           { signal: ctx.abortSignal },
@@ -75,7 +75,7 @@ export const firebaseManagementModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([FIREBASE_READ]);
-        const firebase = google.firebase({ version: 'v1beta1', auth: auth as any });
+        const firebase = google.firebase({ version: 'v1beta1', auth: auth });
         const res = await firebase.projects.getAdminSdkConfig(
           { name: `projects/${input.project}/adminSdkConfig` },
           { signal: ctx.abortSignal },

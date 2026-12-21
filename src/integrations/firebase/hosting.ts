@@ -31,7 +31,7 @@ export const firebaseHostingModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([FIREBASE_READ]);
-        const hosting = google.firebasehosting({ version: 'v1beta1', auth: auth as any });
+        const hosting = google.firebasehosting({ version: 'v1beta1', auth: auth });
         const res = await hosting.projects.sites.list(
           { parent: `projects/${input.project}`, pageSize: input.pageSize, pageToken: input.pageToken },
           { signal: ctx.abortSignal },
@@ -54,7 +54,7 @@ export const firebaseHostingModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([FIREBASE_READ]);
-        const hosting = google.firebasehosting({ version: 'v1beta1', auth: auth as any });
+        const hosting = google.firebasehosting({ version: 'v1beta1', auth: auth });
         const res = await hosting.sites.releases.list(
           { parent: input.site, pageSize: input.pageSize, pageToken: input.pageToken },
           { signal: ctx.abortSignal },

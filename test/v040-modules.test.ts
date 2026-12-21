@@ -364,6 +364,36 @@ describe('v0.4.0 — Workspace handler assertions', () => {
     expect(patch?.params.requestBody.attendees[0].responseStatus).toBe('accepted');
   });
 
+  it('fills the slide title via the SHAPE-level TITLE placeholder (v0.8.0: el.placeholder never existed on Schema$PageElement, so the title insert never fired)', async () => {
+    api.calls.length = 0;
+    api.responses['presentations.batchUpdate'] = { replies: [{ createSlide: { objectId: 'slide7' } }] };
+    api.responses['presentations.get'] = {
+      slides: [
+        {
+          objectId: 'slide7',
+          pageElements: [
+            { objectId: 'title9', shape: { placeholder: { type: 'TITLE' } } },
+            { objectId: 'body1', shape: { placeholder: { type: 'BODY' } } },
+          ],
+        },
+      ],
+    };
+    await runTool(
+      docsSheetsSlidesExtraModule,
+      'google_slides_create_slide',
+      { presentationId: 'P1', layout: 'TITLE_ONLY', title: 'Quarterly Review' },
+      { readOnly: false },
+    );
+    // createSlide → presentations.get → insertText into the title placeholder.
+    const insert = api.calls.at(-1);
+    expect(insert?.method).toBe('presentations.batchUpdate');
+    expect(insert?.params.requestBody.requests[0].insertText).toMatchObject({
+      objectId: 'title9',
+      insertionIndex: 0,
+      text: 'Quarterly Review',
+    });
+  });
+
   it('runs an Apps Script function with parameters', async () => {
     api.responses['scripts.run'] = { done: true, response: { result: 42 } };
     const result = await runTool(

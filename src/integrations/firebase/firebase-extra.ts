@@ -1,4 +1,4 @@
-import { google } from 'googleapis';
+import { google, type firestore_v1 } from 'googleapis';
 import { z } from 'zod';
 import type { IntegrationModule } from '../types.js';
 
@@ -14,7 +14,7 @@ function documentsRoot(project: string, databaseId: string): string {
   return `projects/${project}/databases/${databaseId}/documents`;
 }
 
-function wrapValue(value: unknown): Record<string, unknown> {
+function wrapValue(value: unknown): firestore_v1.Schema$Value {
   if (typeof value === 'number') {
     return Number.isInteger(value) ? { integerValue: String(value) } : { doubleValue: value };
   }
@@ -27,8 +27,8 @@ function wrapValue(value: unknown): Record<string, unknown> {
   return { stringValue: String(value) };
 }
 
-function toFirestoreFields(fields: Record<string, unknown>): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
+function toFirestoreFields(fields: Record<string, unknown>): Record<string, firestore_v1.Schema$Value> {
+  const out: Record<string, firestore_v1.Schema$Value> = {};
   for (const [key, value] of Object.entries(fields)) {
     out[key] = wrapValue(value);
   }
@@ -65,7 +65,7 @@ export const firebaseExtraModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([FIREBASE_WRITE]);
-        const firestore = google.firestore({ version: 'v1', auth: auth as any });
+        const firestore = google.firestore({ version: 'v1', auth: auth });
         const updateMask = Object.keys(input.fields).join(',');
         if (!updateMask) {
           return { updated: false, note: 'No fields supplied.' };
@@ -73,15 +73,16 @@ export const firebaseExtraModule: IntegrationModule = {
         const res = await firestore.projects.databases.documents.patch(
           {
             name: firestoreDocPath(input.project, input.documentPath, input.databaseId),
-            requestBody: {
-              fields: toFirestoreFields(input.fields),
-              updateMask: { fieldPaths: Object.keys(input.fields) },
-            } as any,
+            // updateMask.fieldPaths is a flattened query param (documents.patch mask) —
+            // it was previously nested inside the document body, where the API ignores
+            // it and an unmasked patch REPLACES the document (the `as any` hid this).
+            requestBody: { fields: toFirestoreFields(input.fields) },
+            'updateMask.fieldPaths': Object.keys(input.fields),
             'currentDocument.exists': input.createIfMissing ? undefined : true,
-          } as any,
+          },
           { signal: ctx.abortSignal },
         );
-        const data = res.data as any as { name?: string; updateTime?: string };
+        const data = res.data as { name?: string; updateTime?: string };
         return { name: data.name, updateTime: data.updateTime };
       },
     },
@@ -114,7 +115,7 @@ export const firebaseExtraModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([FIREBASE_WRITE]);
-        const firestore = google.firestore({ version: 'v1', auth: auth as any });
+        const firestore = google.firestore({ version: 'v1', auth: auth });
         const writes = input.writes.map((w: { documentPath?: string; fields?: Record<string, unknown>; updateMask?: string[]; deletePath?: string }) => {
           if ('deletePath' in w && w.deletePath) {
             return { delete: firestoreDocPath(input.project, w.deletePath, input.databaseId) };
@@ -137,7 +138,7 @@ export const firebaseExtraModule: IntegrationModule = {
           },
           { signal: ctx.abortSignal },
         );
-        return res.data as any;
+        return res.data;
       },
     },
     {
@@ -158,7 +159,7 @@ export const firebaseExtraModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/cloud-platform.read-only']);
-        const firestore = google.firestore({ version: 'v1', auth: auth as any });
+        const firestore = google.firestore({ version: 'v1', auth: auth });
         const structuredQuery: Record<string, unknown> = {
           from: [{ collectionId: input.collectionId }],
         };
@@ -175,7 +176,7 @@ export const firebaseExtraModule: IntegrationModule = {
                 aggregations: [{ count: {} }],
                 structuredQuery,
               },
-            } as any,
+            },
           },
           { signal: ctx.abortSignal },
         );
@@ -201,7 +202,7 @@ export const firebaseExtraModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/cloud-platform.read-only']);
-        const firestore = google.firestore({ version: 'v1', auth: auth as any });
+        const firestore = google.firestore({ version: 'v1', auth: auth });
         const res = await firestore.projects.databases.collectionGroups.indexes.list(
           {
             parent: `projects/${input.project}/databases/${input.databaseId}/collectionGroups/${input.collectionId}`,
@@ -225,7 +226,7 @@ export const firebaseExtraModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/firebase.readonly']);
-        const rules = google.firebaserules({ version: 'v1', auth: auth as any });
+        const rules = google.firebaserules({ version: 'v1', auth: auth });
         const res = await rules.projects.rulesets.get(
           { name: input.rulesetName },
           { signal: ctx.abortSignal },
@@ -255,7 +256,7 @@ export const firebaseExtraModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/firebase']);
-        const rules = google.firebaserules({ version: 'v1', auth: auth as any });
+        const rules = google.firebaserules({ version: 'v1', auth: auth });
         const res = await rules.projects.rulesets.create(
           {
             name: `projects/${input.project}`,
@@ -288,7 +289,7 @@ export const firebaseExtraModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/firebase']);
-        const rules = google.firebaserules({ version: 'v1', auth: auth as any });
+        const rules = google.firebaserules({ version: 'v1', auth: auth });
         const res = await rules.projects.releases.create(
           {
             name: `projects/${input.project}/releases/${input.releaseName}`,
@@ -315,7 +316,7 @@ export const firebaseExtraModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/firebase.readonly']);
-        const hosting = google.firebasehosting({ version: 'v1beta1', auth: auth as any });
+        const hosting = google.firebasehosting({ version: 'v1beta1', auth: auth });
         const res = await hosting.sites.channels.list(
           { parent: `sites/${input.site}`, pageSize: input.pageSize },
           { signal: ctx.abortSignal },
@@ -342,7 +343,7 @@ export const firebaseExtraModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([FIREBASE_MESSAGING]);
-        const fcm = google.fcm({ version: 'v1', auth: auth as any });
+        const fcm = google.fcm({ version: 'v1', auth: auth });
         const messageBase: Record<string, unknown> = {
           data: input.data ?? {},
         };
@@ -359,7 +360,7 @@ export const firebaseExtraModule: IntegrationModule = {
               },
               { signal: ctx.abortSignal },
             );
-            results.push({ token: token.slice(0, 12) + '…', ok: true, messageId: (res.data as any).name ?? undefined });
+            results.push({ token: token.slice(0, 12) + '…', ok: true, messageId: (res.data).name ?? undefined });
           } catch (err) {
             results.push({
               token: token.slice(0, 12) + '…',
@@ -388,12 +389,12 @@ export const firebaseExtraModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM, 'https://www.googleapis.com/auth/firebase']);
-        const firebase = google.firebase({ version: 'v1beta1', auth: auth as any });
+        const firebase = google.firebase({ version: 'v1beta1', auth: auth });
         const res = await firebase.projects.addFirebase(
           { project: `projects/${input.project}` },
           { signal: ctx.abortSignal },
         );
-        return res.data as any;
+        return res.data;
       },
     },
   ],

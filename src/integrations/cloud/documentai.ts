@@ -33,7 +33,7 @@ export const documentAiModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM]);
-        const documentai = google.documentai({ version: 'v1', auth: auth as any });
+        const documentai = google.documentai({ version: 'v1', auth: auth });
         const res = await documentai.projects.locations.processors.list(
           {
             parent: `projects/${input.project}/locations/${input.location}`,
@@ -58,7 +58,7 @@ export const documentAiModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM]);
-        const documentai = google.documentai({ version: 'v1', auth: auth as any });
+        const documentai = google.documentai({ version: 'v1', auth: auth });
         const res = await documentai.projects.locations.processors.get({ name: input.name }, { signal: ctx.abortSignal });
         return res.data;
       },
@@ -77,7 +77,7 @@ export const documentAiModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM]);
-        const documentai = google.documentai({ version: 'v1', auth: auth as any });
+        const documentai = google.documentai({ version: 'v1', auth: auth });
         const res = await documentai.projects.locations.processors.processorVersions.list(
           { parent: input.parent, pageSize: input.pageSize },
           { signal: ctx.abortSignal },
@@ -101,7 +101,7 @@ export const documentAiModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM]);
-        const documentai = google.documentai({ version: 'v1', auth: auth as any });
+        const documentai = google.documentai({ version: 'v1', auth: auth });
         const res = await documentai.projects.locations.processors.process(
           {
             name: input.name,
@@ -145,7 +145,7 @@ export const documentAiModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM]);
-        const documentai = google.documentai({ version: 'v1', auth: auth as any });
+        const documentai = google.documentai({ version: 'v1', auth: auth });
         const requestBody: Record<string, unknown> = {
           documentOutputConfig: { gcsOutputConfig: { gcsUri: input.outputGcsUri } },
         };

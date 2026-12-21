@@ -739,7 +739,7 @@ describe('v0.6.0 — CIMD client metadata documents (2026-07-28)', () => {
 
   it('onboards public clients from an unsigned metadata document and completes the flow', async () => {
     const { server } = makeAS();
-    const response = server.registerClientMetadata({
+    const response = await server.registerClientMetadata({
       client_id: 'cimd-client-01',
       redirect_uris: ['https://client.example/callback'],
       client_name: 'Unsigned CIMD Client',
@@ -759,23 +759,20 @@ describe('v0.6.0 — CIMD client metadata documents (2026-07-28)', () => {
     expect(server.authenticate(accessToken)).toMatchObject({ clientId: 'cimd-client-01' });
   });
 
-  it('rejects invalid documents and cross-protocol hijacks of DCR client ids', () => {
+  it('rejects invalid documents and cross-protocol hijacks of DCR client ids', async () => {
     const { server } = makeAS();
-    expect(server.registerClientMetadata({ client_id: 'short', redirect_uris: ['https://client.example/cb'] }).status).toBe(400);
-    expect(
-      server.registerClientMetadata({ client_id: 'cimd-client-02', redirect_uris: ['http://evil.example/cb'] }).json,
-    ).toMatchObject({ error: 'invalid_redirect_uri' });
-    expect(
-      server.registerClientMetadata({ client_id: 'cimd-client-03', redirect_uris: ['https://client.example/cb'], token_endpoint_auth_method: 'client_secret_post' }).status,
-    ).toBe(400);
+    expect((await server.registerClientMetadata({ client_id: 'short', redirect_uris: ['https://client.example/cb'] })).status).toBe(400);
+    const badRedirect = await server.registerClientMetadata({ client_id: 'cimd-client-02', redirect_uris: ['http://evil.example/cb'] });
+    expect(badRedirect.json).toMatchObject({ error: 'invalid_redirect_uri' });
+    const badAuthMethod = await server.registerClientMetadata({ client_id: 'cimd-client-03', redirect_uris: ['https://client.example/cb'], token_endpoint_auth_method: 'client_secret_post' });
+    expect(badAuthMethod.status).toBe(400);
 
     const { clientId } = registerDcrClient(server);
-    expect(
-      server.registerClientMetadata({ client_id: clientId, redirect_uris: ['https://evil.example/cb'] }).status,
-    ).toBe(400);
+    const crossProtocol = await server.registerClientMetadata({ client_id: clientId, redirect_uris: ['https://evil.example/cb'] });
+    expect(crossProtocol.status).toBe(400);
   });
 
-  it('rejects signed software statements when no trusted publisher JWKS is configured', () => {
+  it('rejects signed software statements when no trusted publisher JWKS is configured', async () => {
     const { server } = makeAS();
     const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
     const jwk = publicKey.export({ format: 'jwk' }) as Record<string, unknown>;
@@ -788,7 +785,7 @@ describe('v0.6.0 — CIMD client metadata documents (2026-07-28)', () => {
 
     // A self-supplied jwks — even a genuinely matching one — must never make the
     // statement verifiable when the server has no out-of-band trust anchor.
-    const response = server.registerClientMetadata({
+    const response = await server.registerClientMetadata({
       client_id: 'cimd-selfsigned-01',
       software_statement: jws,
       jwks: { keys: [jwk] },
@@ -796,7 +793,7 @@ describe('v0.6.0 — CIMD client metadata documents (2026-07-28)', () => {
     expect(response.json).toMatchObject({ error: 'invalid_software_statement' });
   });
 
-  it('verifies RS256 software statements against the TRUSTED publisher JWKS and folds their claims in', () => {
+  it('verifies RS256 software statements against the TRUSTED publisher JWKS and folds their claims in', async () => {
     const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
     const trustedJwks = { keys: [publicKey.export({ format: 'jwk' })] };
     const { server } = makeAS({ softwareStatementJwks: trustedJwks });
@@ -809,7 +806,7 @@ describe('v0.6.0 — CIMD client metadata documents (2026-07-28)', () => {
     const signature = signer.sign(privateKey).toString('base64url');
     const jws = `${header}.${payload}.${signature}`;
 
-    const ok = server.registerClientMetadata({
+    const ok = await server.registerClientMetadata({
       client_id: 'cimd-signed-01',
       software_statement: jws,
     });
@@ -827,27 +824,24 @@ describe('v0.6.0 — CIMD client metadata documents (2026-07-28)', () => {
     const attackerSigner = createSign('RSA-SHA256');
     attackerSigner.update(`${header}.${payload}`);
     const attackerJws = `${header}.${payload}.${attackerSigner.sign(attackerPriv).toString('base64url')}`;
-    expect(
-      server.registerClientMetadata({
-        client_id: 'cimd-attacker-01',
-        software_statement: attackerJws,
-        jwks: { keys: [attackerPub.export({ format: 'jwk' })] },
-      }).json,
-    ).toMatchObject({ error: 'invalid_software_statement' });
+    const attackerRegister = await server.registerClientMetadata({
+      client_id: 'cimd-attacker-01',
+      software_statement: attackerJws,
+      jwks: { keys: [attackerPub.export({ format: 'jwk' })] },
+    });
+    expect(attackerRegister.json).toMatchObject({ error: 'invalid_software_statement' });
 
     // Tampered signature fails verification against the trusted keys.
     const tampered = `${header}.${payload}.${'A'.repeat(signature.length)}`;
-    expect(
-      server.registerClientMetadata({ client_id: 'cimd-signed-02', software_statement: tampered }).json,
-    ).toMatchObject({ error: 'invalid_software_statement' });
+    const tamperedRegister = await server.registerClientMetadata({ client_id: 'cimd-signed-02', software_statement: tampered });
+    expect(tamperedRegister.json).toMatchObject({ error: 'invalid_software_statement' });
 
     // Statement-bound clients cannot be updated unsigned.
-    expect(
-      server.registerClientMetadata({ client_id: 'cimd-signed-01', redirect_uris: ['https://unsigned.example/cb'] }).status,
-    ).toBe(400);
+    const unsignedUpdate = await server.registerClientMetadata({ client_id: 'cimd-signed-01', redirect_uris: ['https://unsigned.example/cb'] });
+    expect(unsignedUpdate.status).toBe(400);
   });
 
-  it('verifies ES256 (P-256) software statements against the trusted JWKS', () => {
+  it('verifies ES256 (P-256) software statements against the trusted JWKS', async () => {
     const { publicKey, privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
     const trustedJwks = { keys: [publicKey.export({ format: 'jwk' })] };
     const { server } = makeAS({ softwareStatementJwks: trustedJwks });
@@ -858,7 +852,7 @@ describe('v0.6.0 — CIMD client metadata documents (2026-07-28)', () => {
     const signature = signer.sign({ key: privateKey, dsaEncoding: 'ieee-p1363' }, 'base64url');
     const jws = `${header}.${payload}.${signature}`;
 
-    const ok = server.registerClientMetadata({ client_id: 'cimd-es-01', software_statement: jws });
+    const ok = await server.registerClientMetadata({ client_id: 'cimd-es-01', software_statement: jws });
     expect(ok.status).toBe(201);
     expect(ok.json).toMatchObject({ software_statement_verified: true, redirect_uris: ['https://es.example/cb'] });
   });

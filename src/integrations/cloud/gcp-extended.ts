@@ -32,7 +32,7 @@ export const cloudPlatformModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
-        const crm = google.cloudresourcemanager({ version: 'v3', auth: auth as any });
+        const crm = google.cloudresourcemanager({ version: 'v3', auth: auth });
         const res = await crm.projects.get({ name: `projects/${input.projectId}` }, { signal: ctx.abortSignal });
         return res.data;
       },
@@ -51,7 +51,7 @@ export const cloudPlatformModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([PUBSUB_RO]);
-        const pubsub = google.pubsub({ version: 'v1', auth: auth as any });
+        const pubsub = google.pubsub({ version: 'v1', auth: auth });
         const res = await pubsub.projects.topics.list(
           { project: `projects/${input.project}`, pageSize: input.pageSize },
           { signal: ctx.abortSignal },
@@ -73,7 +73,7 @@ export const cloudPlatformModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([PUBSUB_RO]);
-        const pubsub = google.pubsub({ version: 'v1', auth: auth as any });
+        const pubsub = google.pubsub({ version: 'v1', auth: auth });
         const res = await pubsub.projects.subscriptions.list(
           { project: `projects/${input.project}`, pageSize: input.pageSize },
           { signal: ctx.abortSignal },
@@ -95,7 +95,7 @@ export const cloudPlatformModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/pubsub']);
-        const pubsub = google.pubsub({ version: 'v1', auth: auth as any });
+        const pubsub = google.pubsub({ version: 'v1', auth: auth });
         const res = await pubsub.projects.topics.publish(
           {
             topic: input.topic,
@@ -123,7 +123,7 @@ export const cloudPlatformModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
-        const run = google.run({ version: 'v2', auth: auth as any });
+        const run = google.run({ version: 'v2', auth: auth });
         const res = await run.projects.locations.services.list(
           { parent: `projects/${input.project}/locations/${input.region}`, pageSize: input.pageSize },
           { signal: ctx.abortSignal },
@@ -146,7 +146,7 @@ export const cloudPlatformModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
-        const run = google.run({ version: 'v2', auth: auth as any });
+        const run = google.run({ version: 'v2', auth: auth });
         const res = await run.projects.locations.services.get(
           { name: `projects/${input.project}/locations/${input.region}/services/${input.serviceId}` },
           { signal: ctx.abortSignal },
@@ -169,7 +169,7 @@ export const cloudPlatformModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
-        const compute = google.compute({ version: 'v1', auth: auth as any });
+        const compute = google.compute({ version: 'v1', auth: auth });
         if (input.zone) {
           const res = await compute.instances.list(
             { project: input.project, zone: input.zone, maxResults: input.maxResults },
@@ -203,7 +203,7 @@ export const cloudPlatformModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
-        const iam = google.iam({ version: 'v1', auth: auth as any });
+        const iam = google.iam({ version: 'v1', auth: auth });
         const res = await iam.projects.serviceAccounts.list(
           { name: `projects/${input.project}`, pageSize: input.pageSize },
           { signal: ctx.abortSignal },
@@ -225,7 +225,7 @@ export const cloudPlatformModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
-        const sm = google.secretmanager({ version: 'v1', auth: auth as any });
+        const sm = google.secretmanager({ version: 'v1', auth: auth });
         const res = await sm.projects.secrets.list(
           { parent: `projects/${input.project}`, pageSize: input.pageSize },
           { signal: ctx.abortSignal },
@@ -250,7 +250,7 @@ export const cloudPlatformModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
-        const fs = google.firestore({ version: 'v1', auth: auth as any });
+        const fs = google.firestore({ version: 'v1', auth: auth });
         const parent = `projects/${input.project}/databases/${input.databaseId}/documents` +
           (input.documentPath ? `/${input.documentPath}` : '');
         const res = await fs.projects.databases.documents.list(
@@ -274,7 +274,7 @@ export const cloudPlatformModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
-        const monitoring = google.monitoring({ version: 'v3', auth: auth as any });
+        const monitoring = google.monitoring({ version: 'v3', auth: auth });
         const res = await monitoring.projects.alertPolicies.list(
           { name: `projects/${input.project}`, pageSize: input.pageSize },
           { signal: ctx.abortSignal },
@@ -295,7 +295,7 @@ export const cloudPlatformModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
-        const sqladmin = google.sqladmin({ version: 'v1beta4', auth: auth as any });
+        const sqladmin = google.sqladmin({ version: 'v1beta4', auth: auth });
         const res = await sqladmin.instances.list(
           { project: input.project },
           { signal: ctx.abortSignal },
@@ -316,7 +316,7 @@ export const cloudPlatformModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
-        const billing = google.cloudbilling({ version: 'v1', auth: auth as any });
+        const billing = google.cloudbilling({ version: 'v1', auth: auth });
         const res = await billing.projects.getBillingInfo(
           { name: `projects/${input.project}` },
           { signal: ctx.abortSignal },
@@ -338,7 +338,7 @@ export const cloudPlatformModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
-        const su = google.serviceusage({ version: 'v1', auth: auth as any });
+        const su = google.serviceusage({ version: 'v1', auth: auth });
         const res = await su.services.list(
           {
             parent: `projects/${input.project}`,
@@ -364,7 +364,7 @@ export const cloudPlatformModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
-        const billing = google.cloudbilling({ version: 'v1', auth: auth as any });
+        const billing = google.cloudbilling({ version: 'v1', auth: auth });
         const res = await billing.services.skus.list(
           { parent: input.parent, pageSize: input.pageSize },
           { signal: ctx.abortSignal },

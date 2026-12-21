@@ -863,23 +863,23 @@ describe('v0.5.0 — OAuth 2.1 authorization server (RFC 8414 / 7591 / 6749 + PK
   it('supports RFC 7592 client management with the registration access token', async () => {
     const { server } = makeServer();
     const { clientId, registrationToken } = registerClient(server);
-    const read = server.manageClient(clientId, 'GET', registrationToken, undefined);
+    const read = await server.manageClient(clientId, 'GET', registrationToken, undefined);
     expect(read.status).toBe(200);
     expect((read.json as Record<string, unknown>).redirect_uris).toEqual(['https://client.example/callback']);
 
-    const updated = server.manageClient(clientId, 'PUT', registrationToken, {
+    const updated = await server.manageClient(clientId, 'PUT', registrationToken, {
       redirect_uris: ['https://client.example/cb2'],
       client_name: 'Renamed Client',
     });
     expect(updated.status).toBe(200);
     expect((updated.json as Record<string, unknown>).redirect_uris).toEqual(['https://client.example/cb2']);
 
-    const wrongToken = server.manageClient(clientId, 'GET', 'attacker-token-00000000000000', undefined);
+    const wrongToken = await server.manageClient(clientId, 'GET', 'attacker-token-00000000000000', undefined);
     expect(wrongToken.status).toBe(401);
 
-    const deleted = server.manageClient(clientId, 'DELETE', registrationToken, undefined);
+    const deleted = await server.manageClient(clientId, 'DELETE', registrationToken, undefined);
     expect(deleted.status).toBe(204);
-    const afterDelete = server.manageClient(clientId, 'GET', registrationToken, undefined);
+    const afterDelete = await server.manageClient(clientId, 'GET', registrationToken, undefined);
     expect(afterDelete.status).toBe(401);
   });
 

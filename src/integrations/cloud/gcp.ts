@@ -32,7 +32,7 @@ export const cloudStorageModule: IntegrationModule = {
       tier: 'core',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([GCS_READ]);
-        const storage = google.storage({ version: 'v1', auth: auth as any });
+        const storage = google.storage({ version: 'v1', auth: auth });
         const res = await storage.buckets.list(
           { project: input.project, maxResults: input.maxResults, pageToken: input.pageToken },
           { signal: ctx.abortSignal },
@@ -56,7 +56,7 @@ export const cloudStorageModule: IntegrationModule = {
       tier: 'core',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([GCS_READ]);
-        const storage = google.storage({ version: 'v1', auth: auth as any });
+        const storage = google.storage({ version: 'v1', auth: auth });
         const res = await storage.objects.list(
           { bucket: input.bucket, prefix: input.prefix, maxResults: input.maxResults, pageToken: input.pageToken },
           { signal: ctx.abortSignal },
@@ -78,7 +78,7 @@ export const cloudStorageModule: IntegrationModule = {
       tier: 'core',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([GCS_READ]);
-        const storage = google.storage({ version: 'v1', auth: auth as any });
+        const storage = google.storage({ version: 'v1', auth: auth });
         const res = await storage.objects.get(
           { bucket: input.bucket, object: input.object },
           { signal: ctx.abortSignal },
@@ -100,7 +100,7 @@ export const cloudStorageModule: IntegrationModule = {
       tier: 'core',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([GCS_READ]);
-        const storage = google.storage({ version: 'v1', auth: auth as any });
+        const storage = google.storage({ version: 'v1', auth: auth });
         const meta = await storage.objects.get(
           { bucket: input.bucket, object: input.object },
           { signal: ctx.abortSignal },
@@ -148,7 +148,7 @@ export const cloudStorageModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([GCS_WRITE]);
-        const storage = google.storage({ version: 'v1', auth: auth as any });
+        const storage = google.storage({ version: 'v1', auth: auth });
         const res = await storage.objects.insert(
           {
             bucket: input.bucket,
@@ -175,7 +175,7 @@ export const cloudStorageModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([GCS_WRITE]);
-        const storage = google.storage({ version: 'v1', auth: auth as any });
+        const storage = google.storage({ version: 'v1', auth: auth });
         await storage.objects.delete(
           { bucket: input.bucket, object: input.object },
           { signal: ctx.abortSignal },
@@ -208,7 +208,7 @@ export const bigqueryModule: IntegrationModule = {
       tier: 'core',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([BQ_READ]);
-        const bq = google.bigquery({ version: 'v2', auth: auth as any });
+        const bq = google.bigquery({ version: 'v2', auth: auth });
         const res = await bq.datasets.list(
           { projectId: input.projectId, maxResults: input.maxResults, pageToken: input.pageToken },
           { signal: ctx.abortSignal },
@@ -231,7 +231,7 @@ export const bigqueryModule: IntegrationModule = {
       tier: 'core',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([BQ_READ]);
-        const bq = google.bigquery({ version: 'v2', auth: auth as any });
+        const bq = google.bigquery({ version: 'v2', auth: auth });
         const res = await bq.tables.list(
           { projectId: input.projectId, datasetId: input.datasetId, maxResults: input.maxResults },
           { signal: ctx.abortSignal },
@@ -254,7 +254,7 @@ export const bigqueryModule: IntegrationModule = {
       tier: 'core',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([BQ_READ]);
-        const bq = google.bigquery({ version: 'v2', auth: auth as any });
+        const bq = google.bigquery({ version: 'v2', auth: auth });
         const res = await bq.tables.get(
           { projectId: input.projectId, datasetId: input.datasetId, tableId: input.tableId },
           { signal: ctx.abortSignal },
@@ -287,7 +287,7 @@ export const bigqueryModule: IntegrationModule = {
       tier: 'core',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([BQ_READ]);
-        const bq = google.bigquery({ version: 'v2', auth: auth as any });
+        const bq = google.bigquery({ version: 'v2', auth: auth });
         const res = await bq.jobs.query(
           {
             projectId: input.projectId,
@@ -325,7 +325,7 @@ export const bigqueryModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([BQ_INSERT]);
-        const bq = google.bigquery({ version: 'v2', auth: auth as any });
+        const bq = google.bigquery({ version: 'v2', auth: auth });
         await bq.tabledata.insertAll(
           {
             projectId: input.projectId,
@@ -366,7 +366,7 @@ export const cloudLoggingModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([LOGGING_READ]);
-        const logging = google.logging({ version: 'v2', auth: auth as any });
+        const logging = google.logging({ version: 'v2', auth: auth });
         const res = await logging.entries.list(
           {
             requestBody: {

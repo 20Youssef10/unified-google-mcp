@@ -47,7 +47,7 @@ export const driveModule: IntegrationModule = {
       tier: 'core',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([DRIVE_FILE]);
-        const drive = google.drive({ version: 'v3', auth: auth as any });
+        const drive = google.drive({ version: 'v3', auth: auth });
         const res = await drive.files.list(
           {
             q: input.query,
@@ -76,7 +76,7 @@ export const driveModule: IntegrationModule = {
       tier: 'core',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([DRIVE_FILE]);
-        const drive = google.drive({ version: 'v3', auth: auth as any });
+        const drive = google.drive({ version: 'v3', auth: auth });
         const res = await drive.files.get(
           { fileId: input.fileId, fields: FILE_FIELDS },
           { signal: ctx.abortSignal },
@@ -97,7 +97,7 @@ export const driveModule: IntegrationModule = {
       tier: 'core',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([DRIVE_FILE]);
-        const drive = google.drive({ version: 'v3', auth: auth as any });
+        const drive = google.drive({ version: 'v3', auth: auth });
         const meta = await drive.files.get(
           { fileId: input.fileId, fields: 'name, mimeType, size' },
           { signal: ctx.abortSignal },
@@ -153,7 +153,7 @@ export const driveModule: IntegrationModule = {
       tier: 'core',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([DRIVE_FILE]);
-        const drive = google.drive({ version: 'v3', auth: auth as any });
+        const drive = google.drive({ version: 'v3', auth: auth });
         const res = await drive.files.create(
           {
             requestBody: {
@@ -182,7 +182,7 @@ export const driveModule: IntegrationModule = {
       tier: 'core',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([DRIVE_FILE]);
-        const drive = google.drive({ version: 'v3', auth: auth as any });
+        const drive = google.drive({ version: 'v3', auth: auth });
         const res = await drive.files.create(
           {
             requestBody: {
@@ -210,7 +210,7 @@ export const driveModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([DRIVE_FILE]);
-        const drive = google.drive({ version: 'v3', auth: auth as any });
+        const drive = google.drive({ version: 'v3', auth: auth });
         const res = await drive.files.copy(
           { fileId: input.fileId, requestBody: { name: input.newName } },
           { signal: ctx.abortSignal },
@@ -242,7 +242,7 @@ export const driveModule: IntegrationModule = {
           throw new McpPlatformError('INVALID_ARGUMENT', 'domain is required for domain permission type.');
         }
         const auth = await ctx.getAuthClient([DRIVE_FILE]);
-        const drive = google.drive({ version: 'v3', auth: auth as any });
+        const drive = google.drive({ version: 'v3', auth: auth });
         const res = await drive.permissions.create(
           {
             fileId: input.fileId,
@@ -272,7 +272,7 @@ export const driveModule: IntegrationModule = {
       tier: 'core',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([DRIVE_FILE]);
-        const drive = google.drive({ version: 'v3', auth: auth as any });
+        const drive = google.drive({ version: 'v3', auth: auth });
         await drive.files.delete({ fileId: input.fileId }, { signal: ctx.abortSignal });
         return { deleted: true, fileId: input.fileId };
       },

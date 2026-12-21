@@ -172,7 +172,7 @@ export function createCloudAiModule(fetchFn: typeof fetch = fetch): IntegrationM
       async handler(input, ctx) {
         assertSafeVertexInputs(input.region, input.project, input.model);
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
-        const aiplatform = google.aiplatform({ version: 'v1', auth: auth as any });
+        const aiplatform = google.aiplatform({ version: 'v1', auth: auth });
         const modelPath = `projects/${input.project}/locations/${input.region}/publishers/google/models/${input.model}`;
         const responses = await Promise.all(
           input.texts.map((text: string) =>
@@ -186,7 +186,7 @@ export function createCloudAiModule(fetchFn: typeof fetch = fetch): IntegrationM
                 },
               },
               { signal: ctx.abortSignal },
-            ).then((res) => res.data as any as { values?: number[] }),
+            ).then((res) => res.data as { values?: number[] }),
           ),
         );
         return {
@@ -215,7 +215,7 @@ export function createCloudAiModule(fetchFn: typeof fetch = fetch): IntegrationM
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/cloud-vision']);
-        const vision = google.vision({ version: 'v1', auth: auth as any });
+        const vision = google.vision({ version: 'v1', auth: auth });
         const res = await vision.images.annotate(
           {
             requestBody: {
@@ -250,7 +250,7 @@ export function createCloudAiModule(fetchFn: typeof fetch = fetch): IntegrationM
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/cloud-language']);
-        const language = google.language({ version: 'v1', auth: auth as any });
+        const language = google.language({ version: 'v1', auth: auth });
         const res = await language.documents.analyzeSentiment(
           {
             requestBody: {
@@ -276,7 +276,7 @@ export function createCloudAiModule(fetchFn: typeof fetch = fetch): IntegrationM
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/cloud-language']);
-        const language = google.language({ version: 'v1', auth: auth as any });
+        const language = google.language({ version: 'v1', auth: auth });
         const res = await language.documents.analyzeEntities(
           {
             requestBody: {
@@ -306,7 +306,7 @@ export function createCloudAiModule(fetchFn: typeof fetch = fetch): IntegrationM
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/cloud-platform']);
-        const speech = google.speech({ version: 'v1', auth: auth as any });
+        const speech = google.speech({ version: 'v1', auth: auth });
         const res = await speech.speech.recognize(
           {
             requestBody: {
@@ -343,7 +343,7 @@ export function createCloudAiModule(fetchFn: typeof fetch = fetch): IntegrationM
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM]);
-        const tts = google.texttospeech({ version: 'v1', auth: auth as any });
+        const tts = google.texttospeech({ version: 'v1', auth: auth });
         const res = await tts.text.synthesize(
           {
             requestBody: {

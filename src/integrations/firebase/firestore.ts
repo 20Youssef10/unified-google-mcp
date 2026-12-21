@@ -42,7 +42,7 @@ export const firebaseFirestoreModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
-        const firestore = google.firestore({ version: 'v1', auth: auth as any });
+        const firestore = google.firestore({ version: 'v1', auth: auth });
         const res = await firestore.projects.databases.documents.listCollectionIds(
           {
             parent: documentsRoot(input.project, input.documentPath, input.databaseId),
@@ -70,7 +70,7 @@ export const firebaseFirestoreModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
-        const firestore = google.firestore({ version: 'v1', auth: auth as any });
+        const firestore = google.firestore({ version: 'v1', auth: auth });
         const res = await firestore.projects.databases.documents.list(
           {
             parent: documentsRoot(input.project, input.documentPath, input.databaseId),
@@ -97,7 +97,7 @@ export const firebaseFirestoreModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
-        const firestore = google.firestore({ version: 'v1', auth: auth as any });
+        const firestore = google.firestore({ version: 'v1', auth: auth });
         const res = await firestore.projects.databases.documents.get(
           { name: firestoreDocPath(input.project, input.documentPath, input.databaseId) },
           { signal: ctx.abortSignal },
@@ -126,7 +126,7 @@ export const firebaseFirestoreModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
-        const firestore = google.firestore({ version: 'v1', auth: auth as any });
+        const firestore = google.firestore({ version: 'v1', auth: auth });
         const structuredQuery: Record<string, unknown> = {
           from: [{ collectionId: input.collectionId }],
           where: {
@@ -163,7 +163,7 @@ export const firebaseFirestoreModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([FIREBASE_WRITE]);
-        const firestore = google.firestore({ version: 'v1', auth: auth as any });
+        const firestore = google.firestore({ version: 'v1', auth: auth });
         const res = await firestore.projects.databases.documents.createDocument(
           {
             parent: documentsRoot(input.project, input.documentPath, input.databaseId),
@@ -191,7 +191,7 @@ export const firebaseFirestoreModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([FIREBASE_WRITE]);
-        const firestore = google.firestore({ version: 'v1', auth: auth as any });
+        const firestore = google.firestore({ version: 'v1', auth: auth });
         await firestore.projects.databases.documents.delete(
           { name: firestoreDocPath(input.project, input.documentPath, input.databaseId) },
           { signal: ctx.abortSignal },
