@@ -13,6 +13,42 @@
  */
 import { createHash } from 'node:crypto';
 /**
+ * Meta-parameters that never participate in the cache key: the account is
+ * keyed separately (accountId) and confirmation/streaming flags are transport
+ * concerns, not tool semantics.
+ */
+const META_ARG_KEYS = new Set(['_account', '_confirm', '_stream']);
+/**
+ * Recursively key-sorts a JSON value so that argument objects with identical
+ * content hash identically at every nesting depth. (A plain
+ * `JSON.stringify(value, keyArray)` replacer only affects the top level and
+ * silently strips nested keys that are absent at the top level — distinct
+ * nested args would collide on one cache key.)
+ */
+function canonicalise(value, depth) {
+    if (depth <= 0)
+        return '[truncated]';
+    if (Array.isArray(value))
+        return value.map((item) => canonicalise(item, depth - 1));
+    if (value !== null && typeof value === 'object') {
+        const out = {};
+        for (const key of Object.keys(value).sort()) {
+            out[key] = canonicalise(value[key], depth - 1);
+        }
+        return out;
+    }
+    return value;
+}
+function stableArgsString(rawArgs) {
+    const bare = {};
+    for (const [key, value] of Object.entries(rawArgs)) {
+        if (META_ARG_KEYS.has(key))
+            continue;
+        bare[key] = value;
+    }
+    return JSON.stringify(canonicalise(bare, 32));
+}
+/**
  * Google Workspace services whose cached data is subject to the Workspace AI
  * Tools Addendum 30-day retention limit for external agents.
  */
@@ -59,7 +95,7 @@ export class ResponseCache {
         return this.store.size;
     }
     key(toolName, accountId, rawArgs) {
-        const stable = JSON.stringify(rawArgs, Object.keys(rawArgs).sort());
+        const stable = stableArgsString(rawArgs);
         const digest = createHash('sha256').update(`${accountId}\u0000${stable}`).digest('hex').slice(0, 32);
         return `${toolName}\u0000${digest}`;
     }

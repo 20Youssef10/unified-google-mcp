@@ -315,7 +315,15 @@ describe('v0.6.0 — deferred tool discovery facade', () => {
       toolName: 'google_meta_invoke_tool',
       rawArgs: { tool: 'google_test_flaky', args: { value: 'hi' } },
     });
-    expect(invoked.data).toEqual({ echoed: 'hi' });
+    // The facade returns the TARGET's full normalised envelope, so the target's
+    // untrusted-content tagging and identity survive the indirection.
+    expect(invoked.data).toMatchObject({
+      ok: true,
+      service: 'test',
+      tool: 'google_test_flaky',
+      data: { echoed: 'hi' },
+      untrustedContent: true,
+    });
 
     // The target's confirmation gate applies even though the facade is [read].
     await expect(
@@ -326,7 +334,15 @@ describe('v0.6.0 — deferred tool discovery facade', () => {
       rawArgs: { tool: 'google_test_delete_everything', args: {} },
       confirmed: true,
     });
-    expect(confirmed.data).toEqual({ gone: true });
+    expect(confirmed.data).toMatchObject({ ok: true, tool: 'google_test_delete_everything', data: { gone: true } });
+
+    // A nested _confirm inside the target arguments must NOT bypass the gate.
+    await expect(
+      engine.execute({
+        toolName: 'google_meta_invoke_tool',
+        rawArgs: { tool: 'google_test_delete_everything', args: { _confirm: true } },
+      }),
+    ).rejects.toThrow(/confirmation/i);
 
     await expect(
       engine.execute({ toolName: 'google_meta_invoke_tool', rawArgs: { tool: 'google_test_missing', args: {} } }),
@@ -353,6 +369,118 @@ describe('v0.6.0 — deferred tool discovery facade', () => {
     expect(missing.isError).toBe(true);
     const payload = JSON.parse((missing.content as Array<{ text: string }>)[0].text);
     expect(payload.code).toBe('NOT_FOUND');
+    await close();
+  });
+
+  it('forwards confirmation at the facade level and reports the invoked target identity', async () => {
+    const config = loadConfig({ READ_ONLY: 'false', ENABLED_MODULES: '' });
+    const shared = createSharedPlatform({ config, logger });
+    shared.registry.registerModule({
+      id: 'test:tools',
+      category: 'meta',
+      displayName: 'Test tools',
+      mode: 'direct_rest',
+      requiredScopes: [],
+      tools: [destructiveTool],
+    });
+    const server = buildMcpServer(shared);
+    const { client, close } = await connectClient(server);
+
+    // Nested _confirm must not confirm; the call errors with CONFIRMATION_REQUIRED.
+    const smuggled = await client.callTool({
+      name: 'google_meta_invoke_tool',
+      arguments: { tool: 'google_test_delete_everything', args: { _confirm: true } },
+    });
+    const smuggledPayload = JSON.parse((smuggled.content as Array<{ text: string }>)[0].text);
+    expect(smuggled.isError).toBe(true);
+    expect(smuggledPayload.code).toBe('CONFIRMATION_REQUIRED');
+
+    // Facade-level _confirm executes the target and reports the TARGET's identity.
+    const confirmed = await client.callTool({
+      name: 'google_meta_invoke_tool',
+      arguments: { tool: 'google_test_delete_everything', args: {}, _confirm: true },
+    });
+    const confirmedPayload = JSON.parse((confirmed.content as Array<{ text: string }>)[0].text);
+    expect(confirmed.isError).toBeFalsy();
+    expect(confirmedPayload).toMatchObject({
+      ok: true,
+      service: 'test',
+      tool: 'google_test_delete_everything',
+      data: { gone: true },
+    });
+    await close();
+  });
+
+  it('applies the TARGET\'s cache and invalidation semantics through the facade', async () => {
+    const config = loadConfig({ READ_ONLY: 'false', MCP_READ_CACHE_TTL_MS: '60000', ENABLED_MODULES: '' });
+    const shared = createSharedPlatform({ config, logger });
+    const counter = { reads: 0, writes: 0 };
+    shared.registry.registerModule({
+      id: 'test:cache',
+      category: 'meta',
+      displayName: 'Test tools',
+      mode: 'direct_rest',
+      requiredScopes: [],
+      tools: [
+        {
+          name: 'google_test_list_widgets',
+          service: 'test',
+          title: 'List widgets',
+          description: 'Reads widgets.',
+          inputSchema: z.object({}),
+          requiredScopes: [],
+          riskLevel: 'read',
+          tier: 'core',
+          handler: async () => {
+            counter.reads += 1;
+            return { widgets: ['a'] };
+          },
+        },
+        {
+          name: 'google_test_write_widget',
+          service: 'test',
+          title: 'Write widget',
+          description: 'Writes a widget.',
+          inputSchema: z.object({}),
+          requiredScopes: [],
+          riskLevel: 'write',
+          tier: 'core',
+          handler: async () => {
+            counter.writes += 1;
+            return { written: true };
+          },
+        },
+      ],
+    });
+    const server = buildMcpServer(shared);
+    const { client, close } = await connectClient(server);
+
+    const readViaFacade = async () => {
+      const res = await client.callTool({
+        name: 'google_meta_invoke_tool',
+        arguments: { tool: 'google_test_list_widgets', args: {} },
+      });
+      return JSON.parse((res.content as Array<{ text: string }>)[0].text);
+    };
+
+    const first = await readViaFacade();
+    expect(first.cache).toBeUndefined();
+    expect(counter.reads).toBe(1);
+    const second = await readViaFacade();
+    // Cached under the TARGET tool's identity, not the facade's.
+    expect(second.cache).toMatchObject({ hit: true });
+    expect(second.tool).toBe('google_test_list_widgets');
+    expect(counter.reads).toBe(1);
+
+    // A mutating target invoked via the facade invalidates the cached reads of its service.
+    const mutated = await client.callTool({
+      name: 'google_meta_invoke_tool',
+      arguments: { tool: 'google_test_write_widget', args: {} },
+    });
+    expect(mutated.isError).toBeFalsy();
+    const third = await readViaFacade();
+    expect(third.cache).toBeUndefined();
+    expect(counter.reads).toBe(2);
     await close();
   });
 });
@@ -581,7 +709,7 @@ describe('v0.6.0 — OAuth AS state persistence (FileOAuthStateStore)', () => {
     }
   });
 
-  it('refuses to decrypt state under the wrong master key and starts empty', async () => {
+  it('refuses to start with an undecryptable state file (wrong master key)', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'oauth-as-state-2-'));
     const statePath = join(dir, 'state.enc.json');
     try {
@@ -589,12 +717,10 @@ describe('v0.6.0 — OAuth AS state persistence (FileOAuthStateStore)', () => {
       registerDcrClient(first.server);
       await new Promise((resolve) => setTimeout(resolve, 400));
 
+      // Fail closed: a wrong master key must abort startup, never silently
+      // continue with an empty state.
       const second = makeAS({ stateStore: new FileOAuthStateStore(statePath, 'wrong-master-key-99999999999', logger) });
-      await second.server.init();
-      const authorize = await second.server.authorize(
-        new URLSearchParams({ client_id: 'unknown', redirect_uri: 'https://client.example/callback', response_type: 'code', state: CLIENT_STATE, code_challenge: CODE_CHALLENGE, code_challenge_method: 'S256' }),
-      );
-      expect(authorize.status).toBe(400); // unknown client — the state was not loadable
+      await expect(second.server.init()).rejects.toThrow();
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
@@ -647,10 +773,31 @@ describe('v0.6.0 — CIMD client metadata documents (2026-07-28)', () => {
     ).toBe(400);
   });
 
-  it('verifies RS256 software statements against the supplied JWKS and folds their claims in', () => {
+  it('rejects signed software statements when no trusted publisher JWKS is configured', () => {
     const { server } = makeAS();
     const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
     const jwk = publicKey.export({ format: 'jwk' }) as Record<string, unknown>;
+    const header = Buffer.from(JSON.stringify({ alg: 'RS256' })).toString('base64url');
+    const payload = Buffer.from(JSON.stringify({ redirect_uris: ['https://signed.example/cb'] })).toString('base64url');
+    const signer = createSign('RSA-SHA256');
+    signer.update(`${header}.${payload}`);
+    const signature = signer.sign(privateKey).toString('base64url');
+    const jws = `${header}.${payload}.${signature}`;
+
+    // A self-supplied jwks — even a genuinely matching one — must never make the
+    // statement verifiable when the server has no out-of-band trust anchor.
+    const response = server.registerClientMetadata({
+      client_id: 'cimd-selfsigned-01',
+      software_statement: jws,
+      jwks: { keys: [jwk] },
+    });
+    expect(response.json).toMatchObject({ error: 'invalid_software_statement' });
+  });
+
+  it('verifies RS256 software statements against the TRUSTED publisher JWKS and folds their claims in', () => {
+    const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+    const trustedJwks = { keys: [publicKey.export({ format: 'jwk' })] };
+    const { server } = makeAS({ softwareStatementJwks: trustedJwks });
     const header = Buffer.from(JSON.stringify({ alg: 'RS256' })).toString('base64url');
     const payload = Buffer.from(
       JSON.stringify({ redirect_uris: ['https://signed.example/cb'], client_name: 'Signed Client' }),
@@ -663,7 +810,6 @@ describe('v0.6.0 — CIMD client metadata documents (2026-07-28)', () => {
     const ok = server.registerClientMetadata({
       client_id: 'cimd-signed-01',
       software_statement: jws,
-      jwks: { keys: [jwk] },
     });
     expect(ok.status).toBe(201);
     expect(ok.json).toMatchObject({
@@ -673,10 +819,24 @@ describe('v0.6.0 — CIMD client metadata documents (2026-07-28)', () => {
       client_name: 'Signed Client',
     });
 
-    // Tampered signature fails verification.
+    // Self-supplied jwks cannot forge statements: an attacker signing with
+    // their own key and supplying the matching jwks is still rejected.
+    const { publicKey: attackerPub, privateKey: attackerPriv } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+    const attackerSigner = createSign('RSA-SHA256');
+    attackerSigner.update(`${header}.${payload}`);
+    const attackerJws = `${header}.${payload}.${attackerSigner.sign(attackerPriv).toString('base64url')}`;
+    expect(
+      server.registerClientMetadata({
+        client_id: 'cimd-attacker-01',
+        software_statement: attackerJws,
+        jwks: { keys: [attackerPub.export({ format: 'jwk' })] },
+      }).json,
+    ).toMatchObject({ error: 'invalid_software_statement' });
+
+    // Tampered signature fails verification against the trusted keys.
     const tampered = `${header}.${payload}.${'A'.repeat(signature.length)}`;
     expect(
-      server.registerClientMetadata({ client_id: 'cimd-signed-02', software_statement: tampered, jwks: { keys: [jwk] } }).json,
+      server.registerClientMetadata({ client_id: 'cimd-signed-02', software_statement: tampered }).json,
     ).toMatchObject({ error: 'invalid_software_statement' });
 
     // Statement-bound clients cannot be updated unsigned.
@@ -685,10 +845,10 @@ describe('v0.6.0 — CIMD client metadata documents (2026-07-28)', () => {
     ).toBe(400);
   });
 
-  it('verifies ES256 (P-256) software statements', () => {
-    const { server } = makeAS();
+  it('verifies ES256 (P-256) software statements against the trusted JWKS', () => {
     const { publicKey, privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
-    const jwk = publicKey.export({ format: 'jwk' }) as Record<string, unknown>;
+    const trustedJwks = { keys: [publicKey.export({ format: 'jwk' })] };
+    const { server } = makeAS({ softwareStatementJwks: trustedJwks });
     const header = Buffer.from(JSON.stringify({ alg: 'ES256' })).toString('base64url');
     const payload = Buffer.from(JSON.stringify({ redirect_uris: ['https://es.example/cb'] })).toString('base64url');
     const signer = createSign('SHA256');
@@ -696,7 +856,7 @@ describe('v0.6.0 — CIMD client metadata documents (2026-07-28)', () => {
     const signature = signer.sign({ key: privateKey, dsaEncoding: 'ieee-p1363' }, 'base64url');
     const jws = `${header}.${payload}.${signature}`;
 
-    const ok = server.registerClientMetadata({ client_id: 'cimd-es-01', software_statement: jws, jwks: { keys: [jwk] } });
+    const ok = server.registerClientMetadata({ client_id: 'cimd-es-01', software_statement: jws });
     expect(ok.status).toBe(201);
     expect(ok.json).toMatchObject({ software_statement_verified: true, redirect_uris: ['https://es.example/cb'] });
   });

@@ -18,6 +18,7 @@ import { ToolRegistry } from '../src/registry/tool-registry.js';
 import { ExecutionEngine } from '../src/engine/execution-engine.js';
 import { buildSafeDiscoveryUrl, createDiscoveryMetaModule } from '../src/discovery/discovery-engine.js';
 import { createPlatform } from '../src/server/create-server.js';
+import { runWithAccountScope } from '../src/server/request-context.js';
 
 describe('M1 — Config & Logger', () => {
   it('loads safe defaults', () => {
@@ -136,6 +137,44 @@ describe('M2 — Security Policy & Error Normalisation', () => {
     expect(rateErr.code).toBe('RATE_LIMITED');
     expect(rateErr.retryable).toBe(true);
     expect(normaliseError({ name: 'AbortError' }).code).toBe('TIMEOUT');
+    // 501 means the endpoint is not implemented there — never retryable.
+    const notImplemented = normaliseError({ response: { status: 501 } });
+    expect(notImplemented.code).toBe('UPSTREAM_ERROR');
+    expect(notImplemented.retryable).toBe(false);
+    expect(normaliseError({ response: { status: 503 } }).retryable).toBe(true);
+  });
+
+  it('redacts sensitive fields at any nesting depth in confirmation previews', () => {
+    const destructiveTool = {
+      name: 'google_test_destroy',
+      service: 'test',
+      title: 'Destroy',
+      description: 'Destroys things',
+      inputSchema: z.object({}),
+      requiredScopes: [],
+      riskLevel: 'destructive' as const,
+      tier: 'core' as const,
+      handler: async () => ({}),
+    };
+    try {
+      enforceToolPolicy(
+        destructiveTool,
+        { name: 'op', body: { accessToken: 'tok-1', nested: { apiKey: 'key-2' } }, config: { password: 'pw' } },
+        { readOnly: false, requireConfirmation: true },
+        false,
+      );
+      expect.unreachable('the confirmation gate must throw');
+    } catch (err) {
+      expect(err).toBeInstanceOf(McpPlatformError);
+      const details = (err as McpPlatformError).details as { previewArgs: Record<string, unknown> };
+      expect(details.previewArgs).toMatchObject({
+        name: 'op',
+        body: { accessToken: '[REDACTED]', nested: { apiKey: '[REDACTED]' } },
+        config: { password: '[REDACTED]' },
+      });
+      expect(JSON.stringify(details.previewArgs)).not.toContain('tok-1');
+      expect(JSON.stringify(details.previewArgs)).not.toContain('key-2');
+    }
   });
 
   it('retries transient 429 errors inside ExecutionEngine', async () => {
@@ -286,5 +325,40 @@ describe('MCP SDK v2 Integration & Workflow', () => {
     expect(response.status).toBe(200);
     const text = await response.text();
     expect(text).toContain(process.version);
+  });
+});
+
+describe('v0.6.1 — Request-scoped account binding (cross-account impersonation guard)', () => {
+  it('rejects _account overrides of the authenticated request binding and accepts matches', async () => {
+    const logger = createLogger({ level: 'silent' });
+    const config = loadConfig({ READ_ONLY: 'true', ENABLED_MODULES: '' });
+    const { server } = createPlatform({ config, logger });
+    const { InMemoryTransport } = await import('@modelcontextprotocol/server');
+    const { Client } = await import('@modelcontextprotocol/client');
+    const [serverTransport, clientTransport] = InMemoryTransport.createLinkedPair();
+    await server.connect(serverTransport);
+    const client = new Client({ name: 'binding-test-client', version: '1.0.0' }, {});
+    await client.connect(clientTransport);
+    try {
+      // A request authenticated as "alice" cannot act as "bob" by passing
+      // _account — the request binding always wins.
+      const denied = await runWithAccountScope(
+        { accountAlias: 'alice', authSubject: 'alias:alice' },
+        () => client.callTool({ name: 'google_meta_health', arguments: { _account: 'bob' } }),
+      );
+      expect(denied.isError).toBe(true);
+      const deniedPayload = JSON.parse((denied.content as Array<{ text: string }>)[0].text);
+      expect(deniedPayload.code).toBe('POLICY_DENIED');
+
+      // A matching _account is accepted.
+      const ok = await runWithAccountScope(
+        { accountAlias: 'alice', authSubject: 'alias:alice' },
+        () => client.callTool({ name: 'google_meta_health', arguments: { _account: 'alice' } }),
+      );
+      expect(ok.isError).toBeFalsy();
+    } finally {
+      await client.close();
+      await server.close();
+    }
   });
 });

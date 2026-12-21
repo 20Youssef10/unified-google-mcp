@@ -2,6 +2,42 @@
 
 All notable changes to this project are documented in this file. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.6.1] — 2026-12-21
+
+The **audit-response release**: six critical security/logic fixes, a hardened deferred-tools facade, OAuth AS hardening, and a docs-accuracy pass. Tool surface unchanged (363 curated / 230 read-only / 389 incl. Discovery); 179 tests.
+
+### Fixed — Critical security & logic
+- **Cross-account impersonation via `_account`:** the request-scoped account binding (authenticated HTTP deployments) now always wins over a caller-supplied `_account`; passing a *different* alias than the bound one is rejected with `POLICY_DENIED`. `resolveAuthClient` no longer silently falls back to the server's own ADC/service-account credentials for an explicitly named, unstored alias (ADC remains the fallback for the `default` alias only, or when no OAuth accounts are stored at all) — unknown explicit aliases fail closed with `AUTH_REQUIRED`.
+- **Cache-key collision:** the response cache key now serialises arguments with recursive key-sorting at every nesting depth (the old `JSON.stringify(args, keyArray)` replacer stripped nested keys, so e.g. `{filter:{query:'A'}}` and `{filter:{query:'B'}}` collided on one cached response). Meta-parameters (`_account`/`_confirm`/`_stream`) are excluded from the key.
+- **`google_meta_invoke_tool` guard parity:** the facade now resolves its target and applies the *target's* full semantics — mutating targets are never cached as reads, `invalidateService` + `resources/updated` notifications fire for the target's service, the target's `untrustedContent` tagging and result identity (`service`/`tool`) survive, task handles are created for the target, and `notifyProgress`/`notifyStreamChunk`/`abortSignal` are forwarded. `_confirm`/`_account`/`_stream` are declared on the facade's schema (meta-parameters ride at the facade level); a *nested* `_confirm`/`_account` inside the target arguments is stripped and can no longer bypass the confirmation or account gates. `google_meta_get_tool_schema` documents the meta-parameters per tool.
+- **CIMD software-statement trust anchor:** `software_statement` signatures are now verified against a server-configured trusted publisher JWKS (`MCP_HTTP_OAUTH_SOFTWARE_STATEMENT_JWKS`, inline JSON) — never the client-supplied `jwks` document, which previously let any caller forge a statement with their own key pair. Without a configured anchor, signed statements are rejected (unsigned metadata documents + PKCE remain the default onboarding path).
+- **HTTP startup in OAuth-server-only mode:** the transport guard now accepts `MCP_HTTP_OAUTH_SERVER_ENABLED` (previously only bearer tokens / unauthenticated loopback), so the README's OAuth Quick Start boots instead of throwing.
+- **`MCP_DEFERRED_TOOLS` on STDIO:** `startStdioServer` now passes `deferredTools` like the HTTP transport does (the flag was silently ignored on STDIO).
+
+### Fixed — Hardening & operational
+- **Docker / reverse-proxy host validation:** the hostname of `MCP_HTTP_PUBLIC_URL` is accepted by Host-header validation, so `HOST=0.0.0.0` deployments behind a public hostname work.
+- **OAuth routes fail soft:** the authorization-server route surface is wrapped in error handling — malformed `%`-escapes and unparseable requests map to `400`, oversized bodies to `413` (previously unhandled promise rejections).
+- **FileOAuthStateStore fails closed:** an undecryptable state file (wrong master key, corrupt envelope) aborts startup instead of silently continuing with empty state; the envelope version is now checked (matching the token store). Docs now state the file store is **single-instance** (in-process lock) — multi-replica deployments should implement the `OAuthStateStore` interface on a shared backend.
+- **Bounded rate limiter:** the fixed-window map is capped at 10k tracked subjects (expired-window sweep + oldest-subject eviction), so distinct-subject floods can no longer grow memory without bound.
+- **Deep redaction:** confirmation previews (`CONFIRMATION_REQUIRED` details) redact sensitive keys at *any* nesting depth (`body.accessToken`, `config.apiKey`, ...) with a depth bound.
+- **`registerDynamicTool` duplicate guard:** Discovery manifest entries can no longer silently replace a curated tool of the same name (throws, mirroring `registerModule`); `registerApprovedDiscoveryTools` and `google_meta_list_modules` report actually-registered / filtered counts instead of raw manifest and `mod.tools.length` counts.
+- **501 is never retryable** (error normalisation, Discovery adapters); the Discovery REST adapter maps upstream statuses onto the error taxonomy (`400→INVALID_ARGUMENT`, `401→AUTH_REQUIRED`, `403→SCOPE_DENIED`, `404→NOT_FOUND`, `429→RATE_LIMITED`) instead of collapsing every non-2xx into `UPSTREAM_ERROR`.
+- **Abort-listener leak on retry backoff** removed (listener detached when the sleep timer completes normally).
+- **Empty Keep PATCH** rejected with `INVALID_ARGUMENT` when neither `title` nor `text` is supplied.
+- **RFC 9728 metadata fixes:** `WWW-Authenticate` emits `resource_metadata="…"` (was the non-spec `resource_metadata_url`); the fabricated `resource_documentation`/`service_documentation` links (missing owner/org segment) are replaced by an optional `MCP_HTTP_DOCUMENTATION_URL` and simply omitted when unset.
+- **Timeout/config alignment:** `ExecutionEngine` default timeout is 30 000 ms (matching `MCP_TOOL_TIMEOUT_MS`); the HTTP `server.requestTimeout` scales with the configured tool timeout (was fixed at 30 s, colliding with timeouts up to 600 s); `MCP_READ_CACHE_TTL_MS` ceiling raised to the 30-day Workspace clamp (was 900 000 ms, making the clamp unreachable); the env JSDoc no longer claims the cache is "shared by all clients" (it is account-scoped).
+- **Gmail batchModify uses an injectable `fetch` indirection** (testable seam, consistent with the other direct-REST modules).
+
+### Changed — Naming & consistency
+- **Split service names unified** so cache invalidation actually spans modules: `cloud_compute`→`compute`, `cloud_gke`→`gke`, `script`→`apps_script` (e.g. a Compute/GKE mutation now invalidates the cached instance/cluster reads of the same service).
+- **Discovery manifest fixes:** the Programmable Search entry now uses the real Custom Search JSON API method (`search.cse.list` @ `customsearch/v1`, root `https://customsearch.googleapis.com/` — the previous `cse.siterank` @ `customsearch/v1/cse` does not exist); the six `google_<api>_discovery_*` tool names are normalised to the `google_discovery_<api>_*` convention (`google_discovery_pagespeedonline_run_audit`, `google_discovery_translate_list_languages`, `google_discovery_books_get_volume`, `google_discovery_youtube_search_videos`, `google_discovery_customsearch_query`, `google_discovery_youtube_get_video_categories`).
+- **Phantom module ids removed:** `services:books` and `services:translate` never existed as module ids (the tools live inside `services:search`) — dropped from `DEFAULT_ENABLED_MODULES` and `.env.example`.
+- **`npm run start:http` is Windows-portable** via `scripts/start-http.mjs` (no POSIX-only inline env syntax); a `.gitignore` now ships with the repo.
+- Dead code removed: unused `sha256Hex` export and unused `google.keep` client constructions; the duplicated scrypt/AES-256-GCM/atomic-write logic of the token and AS state stores is extracted into a shared `src/auth/crypto-envelope.ts` (single implementation, per-store AAD domains).
+
+### Docs
+- README tool-count arithmetic corrected (389 = 363 curated **+** 26 Discovery); integration-catalogue/requirements updated to 363/67/230; development guide states 179 tests and describes the real Zod usage (inputs validated, outputs normalised into a permissive passthrough envelope); CONTRIBUTING aligns Node to `>=24.0.0` (`.nvmrc` pins 26.15.1) and no longer claims a configured linter (CI runs typecheck/test/build/audit).
+
 ## [0.6.0] — 2026-12-20
 
 The **review-response release**: scoped meta-parameter schemas, accurate `idempotentHint`, per-(account, service) cache invalidation, progressive tool discovery, MCP Tasks for long-running operations, `outputSchema` declarations, OAuth authorization-server state persistence, CIMD onboarding, and the Workspace 2027 purge hooks. The curated tool surface grows from 357 to **363 tools across 67 modules** (230 exposed in the default READ_ONLY posture, **389 total registered including the 26 approval-gated Discovery tools**).

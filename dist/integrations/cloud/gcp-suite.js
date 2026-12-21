@@ -193,7 +193,7 @@ export const gkeModule = {
     tools: [
         {
             name: 'google_cloud_gke_list_clusters',
-            service: 'cloud_gke',
+            service: 'gke',
             title: 'List GKE Clusters',
             description: 'List GKE clusters across all zones/regions of a project (aggregated).',
             inputSchema: z.object({
@@ -211,7 +211,7 @@ export const gkeModule = {
         },
         {
             name: 'google_cloud_gke_get_cluster',
-            service: 'cloud_gke',
+            service: 'gke',
             title: 'Get GKE Cluster',
             description: 'Fetch one GKE cluster configuration: node pools, networking, release channel.',
             inputSchema: z.object({

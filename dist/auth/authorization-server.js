@@ -23,10 +23,10 @@ import { assertValidAccountId } from './encrypted-token-store.js';
  *   5. /mcp accepts those local tokens as the HTTP bearer authentication
  *      (request-scoped account binding), alongside the static token maps.
  *
- * Everything is in-memory (clients, pending authorizations, codes, local
- * tokens); Google refresh tokens persist in the encrypted token store, so a
- * restart only requires re-running the client authorization, not a new
- * Google consent.
+ * Everything is in-memory by default (clients, pending authorizations, codes,
+ * local tokens) unless an `OAuthStateStore` is configured; Google refresh
+ * tokens persist in the encrypted token store, so a restart only requires
+ * re-running the client authorization, not a new Google consent.
  */
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]', '::1']);
 const AUTH_CODE_TTL_SECONDS = 600;
@@ -109,7 +109,8 @@ function sanitizeAlias(raw) {
 }
 /**
  * Verify a JWS (compact) software statement from a CIMD client metadata
- * document against the supplied JWKS. RS256 (RSA) and ES256 (EC P-256/P-384)
+ * document against a TRUSTED JWKS (server-side configuration — never the
+ * client's own supplied key set). RS256 (RSA) and ES256 (EC P-256/P-384)
  * are supported; `exp`/`nbf` claims are enforced when present.
  */
 function verifySoftwareStatement(token, jwks) {
@@ -185,6 +186,8 @@ export class OAuthAuthorizationServer {
     clock;
     googleRelay;
     stateStore;
+    softwareStatementJwks;
+    serviceDocumentationUrl;
     onTokensRevoked;
     persistTimer;
     clients = new Map();
@@ -200,21 +203,18 @@ export class OAuthAuthorizationServer {
         this.clock = options.clock ?? Date.now;
         this.googleRelay = options.googleRelay;
         this.stateStore = options.stateStore;
+        this.softwareStatementJwks = options.softwareStatementJwks;
+        this.serviceDocumentationUrl = options.serviceDocumentationUrl;
         this.onTokensRevoked = options.onTokensRevoked;
     }
-    /** Load persisted state (call once, before serving requests). */
+    /** Load persisted state (call once, before serving requests). Fails closed — an undecryptable state file aborts startup instead of silently starting from empty state. */
     async init() {
         if (!this.stateStore)
             return;
-        try {
-            const snapshot = await this.stateStore.load();
-            if (snapshot)
-                this.restore(snapshot);
-            this.logger.info({ event: 'oauth_as', clients: this.clients.size, accessTokens: this.accessTokens.size, refreshTokens: this.refreshTokens.size }, 'OAuth AS state restored from persistence');
-        }
-        catch (err) {
-            this.logger.warn({ err, event: 'oauth_as' }, 'OAuth AS state restore failed; starting from empty state');
-        }
+        const snapshot = await this.stateStore.load();
+        if (snapshot)
+            this.restore(snapshot);
+        this.logger.info({ event: 'oauth_as', clients: this.clients.size, accessTokens: this.accessTokens.size, refreshTokens: this.refreshTokens.size }, 'OAuth AS state restored from persistence');
     }
     /** Serialise the durable part of the state (pending browser flows are deliberately not persisted). */
     snapshot() {
@@ -291,7 +291,7 @@ export class OAuthAuthorizationServer {
             grant_types_supported: ['authorization_code', 'refresh_token'],
             token_endpoint_auth_methods_supported: ['none', 'client_secret_post', 'client_secret_basic'],
             code_challenge_methods_supported: ['S256'],
-            service_documentation: 'https://github.com/unified-google-mcp#readme',
+            ...(this.serviceDocumentationUrl ? { service_documentation: this.serviceDocumentationUrl } : {}),
             authorization_response_iss_parameter_supported: true,
         };
     }
@@ -299,22 +299,29 @@ export class OAuthAuthorizationServer {
     /**
      * Client ID Metadata Document onboarding: the client self-asserts its
      * identity via a metadata document (optionally a JWS-signed software
-     * statement verified against the supplied JWKS). Unlike RFC 7591 DCR the
-     * client_id is caller-chosen, no registration access token is issued, and
-     * clients authenticate at runtime with PKCE only. Re-posting the document
-     * updates the client when it was created via CIMD; DCR-created clients are
-     * rejected here to prevent cross-protocol hijacks.
+     * statement verified against the server's TRUSTED publisher JWKS —
+     * client-supplied jwks documents are never used for verification). Unlike
+     * RFC 7591 DCR the client_id is caller-chosen, no registration access
+     * token is issued, and clients authenticate at runtime with PKCE only.
+     * Re-posting the document updates the client when it was created via CIMD;
+     * DCR-created clients are rejected here to prevent cross-protocol hijacks.
      */
     registerClientMetadata(body) {
         if (body === null || typeof body !== 'object' || Array.isArray(body)) {
             return errorJson(400, 'invalid_client_metadata', 'The client metadata document must be a JSON object.');
         }
         const doc = { ...body };
-        // Optional signed software statement — its claims override the outer document.
+        // Optional signed software statement — verified against the SERVER's
+        // trusted publisher JWKS (never the client-supplied jwks document, which
+        // would let any caller forge a statement with their own key pair). Its
+        // verified claims override the outer document.
         const softwareStatement = typeof doc.software_statement === 'string' ? doc.software_statement : undefined;
         let statementPayload;
         if (softwareStatement) {
-            const verified = verifySoftwareStatement(softwareStatement, doc.jwks);
+            if (!this.softwareStatementJwks) {
+                return errorJson(400, 'invalid_software_statement', 'Signed software statements are not accepted: no trusted software-publisher JWKS is configured on this server. Onboard with an unsigned metadata document instead (PKCE still protects the flow).');
+            }
+            const verified = verifySoftwareStatement(softwareStatement, this.softwareStatementJwks);
             if (!verified.ok) {
                 return errorJson(400, 'invalid_software_statement', verified.error ?? 'The software statement could not be verified.');
             }

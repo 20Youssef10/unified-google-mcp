@@ -74,7 +74,7 @@ export function normaliseError(error) {
                 cause: error,
             });
         }
-        if (status !== undefined && status >= 500 && status <= 504) {
+        if (status !== undefined && status >= 500 && status <= 504 && status !== 501) {
             return new McpPlatformError('UPSTREAM_ERROR', `Google API unavailable (${status}): ${apiMessage}`, {
                 retryable: true,
                 cause: error,

@@ -57,10 +57,22 @@ export interface AuthorizationServerOptions {
     googleRelay: GoogleRelay;
     /**
      * Optional persistence backend for the authorization-server state (clients,
-     * pending codes, issued tokens). When set, state survives restarts and can
-     * be shared by replicas behind a common store; default remains in-memory.
+     * pending codes, issued tokens). When set, state survives restarts of this
+     * single instance; default remains in-memory.
      */
     stateStore?: OAuthStateStore;
+    /**
+     * Trusted software-publisher JWKS (configured out-of-band, e.g.
+     * MCP_HTTP_OAUTH_SOFTWARE_STATEMENT_JWKS) against which CIMD
+     * `software_statement` signatures are verified. Client-supplied `jwks`
+     * documents are NEVER trusted for signature verification — a self-supplied
+     * key set would let any caller forge a statement. When unset, signed
+     * software statements are rejected; onboarding uses unsigned metadata
+     * documents (PKCE still protects the runtime flow).
+     */
+    softwareStatementJwks?: unknown;
+    /** Optional human-readable documentation URL advertised in RFC 8414 metadata (service_documentation). */
+    serviceDocumentationUrl?: string;
     /** Fired after a successful token revocation / client deletion — wired by the HTTP transport to purge cached account data. */
     onTokensRevoked?: (accountAlias: string) => void;
 }
@@ -72,6 +84,8 @@ export declare class OAuthAuthorizationServer {
     private readonly clock;
     private readonly googleRelay;
     private readonly stateStore?;
+    private readonly softwareStatementJwks?;
+    private readonly serviceDocumentationUrl?;
     private readonly onTokensRevoked?;
     private persistTimer?;
     private readonly clients;
@@ -80,7 +94,7 @@ export declare class OAuthAuthorizationServer {
     private readonly accessTokens;
     private readonly refreshTokens;
     constructor(options: AuthorizationServerOptions);
-    /** Load persisted state (call once, before serving requests). */
+    /** Load persisted state (call once, before serving requests). Fails closed — an undecryptable state file aborts startup instead of silently starting from empty state. */
     init(): Promise<void>;
     /** Serialise the durable part of the state (pending browser flows are deliberately not persisted). */
     snapshot(): OAuthStateSnapshot;
@@ -91,11 +105,12 @@ export declare class OAuthAuthorizationServer {
     /**
      * Client ID Metadata Document onboarding: the client self-asserts its
      * identity via a metadata document (optionally a JWS-signed software
-     * statement verified against the supplied JWKS). Unlike RFC 7591 DCR the
-     * client_id is caller-chosen, no registration access token is issued, and
-     * clients authenticate at runtime with PKCE only. Re-posting the document
-     * updates the client when it was created via CIMD; DCR-created clients are
-     * rejected here to prevent cross-protocol hijacks.
+     * statement verified against the server's TRUSTED publisher JWKS —
+     * client-supplied jwks documents are never used for verification). Unlike
+     * RFC 7591 DCR the client_id is caller-chosen, no registration access
+     * token is issued, and clients authenticate at runtime with PKCE only.
+     * Re-posting the document updates the client when it was created via CIMD;
+     * DCR-created clients are rejected here to prevent cross-protocol hijacks.
      */
     registerClientMetadata(body: unknown): OAuthRouteResponse;
     /** Read back the stored CIMD metadata document for one client. */

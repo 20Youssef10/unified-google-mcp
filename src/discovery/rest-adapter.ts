@@ -6,6 +6,31 @@ import { buildSafeDiscoveryUrl, type ApprovedDiscoveryEntry } from './discovery-
 const NO_BODY_METHODS = new Set(['GET', 'HEAD', 'DELETE']);
 
 /**
+ * Map an upstream HTTP status to the platform error taxonomy instead of
+ * collapsing every non-2xx response into UPSTREAM_ERROR. 501 is never
+ * retryable (the endpoint is not implemented there).
+ */
+function statusError(status: number, toolName: string): McpPlatformError {
+  const retryable = status === 429 || (status >= 500 && status !== 501);
+  switch (status) {
+    case 400:
+      return new McpPlatformError('INVALID_ARGUMENT', `Discovery tool "${toolName}" rejected the request (HTTP 400).`);
+    case 401:
+      return new McpPlatformError('AUTH_REQUIRED', `Discovery tool "${toolName}" requires authentication (HTTP 401).`);
+    case 403:
+      return new McpPlatformError('SCOPE_DENIED', `Discovery tool "${toolName}" was denied (HTTP 403 — scope or permission).`);
+    case 404:
+      return new McpPlatformError('NOT_FOUND', `Discovery tool "${toolName}" target not found (HTTP 404).`);
+    case 429:
+      return new McpPlatformError('RATE_LIMITED', `Discovery tool "${toolName}" rate limited (HTTP 429).`, { retryable: true });
+    default:
+      return new McpPlatformError('UPSTREAM_ERROR', `Discovery tool "${toolName}" upstream error (HTTP ${status}).`, {
+        retryable,
+      });
+  }
+}
+
+/**
  * Converts an explicitly approved Discovery manifest entry into a controlled
  * ToolDefinition executed through a strict origin-locked HTTPS adapter.
  */
@@ -61,9 +86,7 @@ export function buildApprovedDiscoveryTool(
       });
 
       if (!res.ok) {
-        throw new McpPlatformError('UPSTREAM_ERROR', `Discovery tool HTTP ${res.status}`, {
-          retryable: res.status >= 500 || res.status === 429,
-        });
+        throw statusError(res.status, entry.toolName);
       }
       if (res.status === 204) {
         return { ok: true, status: 204 };

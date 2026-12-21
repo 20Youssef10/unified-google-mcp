@@ -13,6 +13,8 @@ interface WindowState {
 }
 
 const WINDOW_MS = 60_000;
+/** Hard cap on tracked subjects so the map cannot grow without bound when more than 10k distinct subjects are active within a minute. */
+const MAX_TRACKED_SUBJECTS = 10_000;
 
 export class RateLimiter {
   private readonly rpm: number;
@@ -26,6 +28,28 @@ export class RateLimiter {
     return this.rpm > 0;
   }
 
+  /** Number of distinct subjects currently tracked (for tests/monitoring). */
+  get trackedSubjects(): number {
+    return this.windows.size;
+  }
+
+  /**
+   * Drop expired windows; if the map is still at capacity (all subjects active
+   * within the current window), evict the oldest-tracked subjects first —
+   * memory stays bounded at MAX_TRACKED_SUBJECTS even under a distinct-subject
+   * flood (an evicted subject simply gets a fresh window on its next call).
+   */
+  private sweep(now: number): void {
+    for (const [key, state] of this.windows) {
+      if (now - state.windowStart >= WINDOW_MS) this.windows.delete(key);
+    }
+    while (this.windows.size >= MAX_TRACKED_SUBJECTS) {
+      const oldest = this.windows.keys().next().value;
+      if (oldest === undefined) break;
+      this.windows.delete(oldest);
+    }
+  }
+
   /**
    * Consume one slot for the subject.
    * @returns allowed, plus seconds to wait (0 when allowed) for the Retry-After header.
@@ -35,12 +59,10 @@ export class RateLimiter {
     const now = Date.now();
     const current = this.windows.get(subject);
     if (!current || now - current.windowStart >= WINDOW_MS) {
-      this.windows.set(subject, { windowStart: now, count: 1 });
-      if (this.windows.size > 10_000) {
-        for (const [key, state] of this.windows) {
-          if (now - state.windowStart >= WINDOW_MS) this.windows.delete(key);
-        }
+      if (this.windows.size >= MAX_TRACKED_SUBJECTS) {
+        this.sweep(now);
       }
+      this.windows.set(subject, { windowStart: now, count: 1 });
       return { allowed: true, retryAfterSeconds: 0 };
     }
     if (current.count < this.rpm) {

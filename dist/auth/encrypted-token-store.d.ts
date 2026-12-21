@@ -4,6 +4,7 @@ export declare function assertValidAccountId(accountId: string): void;
  * Local file-backed TokenStore encrypted at rest with AES-256-GCM + AAD.
  * Uses pinned async scrypt parameters, accountId allowlist validation,
  * prototype-free maps, in-process lock, atomic temp files with fsync, and 0600/0700 perms.
+ * (Envelope crypto lives in crypto-envelope.ts, shared with the OAuth AS state store.)
  */
 export declare class EncryptedFileTokenStore implements TokenStore {
     private readonly filePath;
@@ -11,8 +12,6 @@ export declare class EncryptedFileTokenStore implements TokenStore {
     private lockChain;
     constructor(filePath: string, masterKey: string);
     private withLock;
-    private encrypt;
-    private decrypt;
     private readAll;
     private writeAll;
     get(accountId: string): Promise<StoredTokenBundle | undefined>;

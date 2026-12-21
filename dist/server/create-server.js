@@ -55,15 +55,15 @@ import { developerKnowledgeModule } from '../integrations/developer/developer-kn
 import { createProxyModule } from '../integrations/mcp-proxy/proxy-module.js';
 import { createDiscoveryMetaModule, loadApprovedManifest } from '../discovery/discovery-engine.js';
 import { buildApprovedDiscoveryTool } from '../discovery/rest-adapter.js';
-import { createMetaModule } from './meta-module.js';
+import { createMetaModule, STREAMING_TOOLS } from './meta-module.js';
 import { createTasksModule, McpTaskManager } from './tasks.js';
 import { createWorkflowModule } from '../workflows/workspace-report.js';
 import { createCloudInventoryWorkflowModule } from '../workflows/cloud-inventory.js';
-export const SERVER_VERSION = '0.6.0';
+export const SERVER_VERSION = '0.6.1';
 const SERVER_INSTRUCTIONS = [
     'Unified Google Ecosystem MCP server.',
     'Every tool prefixes its risk level in its description: [read], [write], [destructive], or [external_send].',
-    'Destructive and external_send tools require user confirmation — pass _confirm: true, or answer the interactive confirmation form if your client supports elicitation.',
+    'Destructive and external_send tools require user confirmation — pass _confirm: true, or answer the interactive confirmation form if your client supports elicitation. When invoking through google_meta_invoke_tool, pass _confirm (and _account / _stream) at the facade level, not inside the target arguments.',
     'Pass _account: "<alias>" to choose a stored Google account; defaults to "default" (or the authenticated HTTP bearer alias).',
     'Streaming tools (google_gemini_generate_stream, google_vertex_generate_content_stream) accept _stream: true to receive each generation chunk live; chunks arrive both as legacy notifications/message events and as google/tool_chunk notifications, and the aggregated result is still returned at the end.',
     'Long-running operations (Vertex batch prediction / tuning jobs) return a task handle — poll it with google_task_get, list with google_task_list, cancel with google_task_cancel.',
@@ -72,11 +72,6 @@ const SERVER_INSTRUCTIONS = [
     'Prompts (triage-inbox, summarize-meeting, cloud-project-audit, ...) and resources (gmail://threads/{id}, drive://files/{id}, calendar://calendars/{calendarId}/events/{eventId}, ...) are available via the prompts and resources capabilities.',
     'Start with google_meta_search_tools or google_meta_list_tools to discover tools by service.',
 ].join(' ');
-/** Tools whose results stream chunk-by-chunk (the only ones carrying `_stream`). */
-const STREAMING_TOOLS = new Set([
-    'google_gemini_generate_stream',
-    'google_vertex_generate_content_stream',
-]);
 /**
  * Verbs that make a mutating call idempotent: repeating it leaves the system
  * in the same state (update / set / delete / archive / cancel / ...).
@@ -144,12 +139,21 @@ export function createSharedPlatform(options) {
      * Auth resolution strategy:
      * 1. A stored OAuth account for the alias (user consent, per-scope enforcement).
      * 2. If none is stored and ADC is available (service account), fall back to ADC
-     *    for headless/service deployments. OAuth scope enforcement is skipped for
-     *    service accounts; the cloud-platform IAM policy governs instead.
+     *    for the default alias only (headless/service deployments where ADC is the
+     *    auth backend). Explicit unknown aliases fail closed. OAuth scope
+     *    enforcement is skipped for service accounts; the cloud-platform IAM
+     *    policy governs instead.
      */
     const resolveAuthClient = async (accountId, requiredScopes) => {
         if (await oauthManager.hasAccount(accountId)) {
             return oauthManager.getAuthenticatedClient(accountId, requiredScopes);
+        }
+        // ADC fallback is only safe for the default alias (single-user local /
+        // headless service deployments where ADC *is* the auth backend). An
+        // explicit unknown alias must fail closed instead of silently running as
+        // the server's own service-account credentials.
+        if (accountId !== 'default' && (await oauthManager.listAccounts()).length > 0) {
+            throw new McpPlatformError('AUTH_REQUIRED', `No stored OAuth account "${accountId}". Authenticate it with "auth login" (or pass a stored alias) instead of relying on the server's service account.`);
         }
         if (requiredScopes.length === 0) {
             throw new McpPlatformError('AUTH_REQUIRED', `No stored OAuth account "${accountId}" and no OAuth scopes requested; authenticate with "auth login" first.`);
@@ -348,6 +352,33 @@ async function attemptElicitationConfirm(server, err) {
         return { confirmed: false };
     }
 }
+/**
+ * Resolve a google_meta_invoke_tool call to its target: the target tool
+ * definition plus its arguments with any smuggled nested meta-parameters
+ * (_account/_confirm/_stream) removed — those must ride on the facade call
+ * itself so the normal policy gates stay in control.
+ */
+function resolveFacadeTarget(shared, args) {
+    const targetName = typeof args.tool === 'string' ? args.tool.trim() : '';
+    if (!targetName) {
+        return {
+            error: new McpPlatformError('INVALID_ARGUMENT', 'google_meta_invoke_tool requires "tool" (the registered tool name to execute).'),
+        };
+    }
+    const target = shared.registry.getTool(targetName);
+    if (!target) {
+        return { error: new McpPlatformError('NOT_FOUND', `Unknown or disabled tool: ${targetName}`) };
+    }
+    const rawTargetArgs = args.args && typeof args.args === 'object' && !Array.isArray(args.args)
+        ? args.args
+        : {};
+    const nestedStreamRequested = rawTargetArgs._stream === true;
+    const sanitized = { ...rawTargetArgs };
+    delete sanitized._account;
+    delete sanitized._confirm;
+    delete sanitized._stream;
+    return { tool: target, args: sanitized, nestedStreamRequested };
+}
 export function buildMcpServer(shared, options = {}) {
     const server = new McpServer({
         name: 'unified-google-ecosystem-mcp',
@@ -415,14 +446,48 @@ export function buildMcpServer(shared, options = {}) {
             },
         }, async (rawArgs, ctx) => {
             const args = (rawArgs ?? {});
-            const accountId = (typeof args._account === 'string' && args._account) || getRequestAccount() || 'default';
+            // Request-scoped account binding (authenticated HTTP) always wins over
+            // a caller-supplied _account: on multi-user deployments alice must not
+            // be able to read or mutate bob's data by passing _account: "bob".
+            const boundAccount = getRequestAccount();
+            const requestedAlias = typeof args._account === 'string' ? args._account.trim() : '';
+            if (boundAccount && requestedAlias && requestedAlias !== boundAccount) {
+                const mcpErr = new McpPlatformError('POLICY_DENIED', `The authenticated request is bound to account "${boundAccount}"; passing _account "${requestedAlias}" is not permitted on this deployment.`);
+                void ctx.mcpReq?.log?.('warning', { tool: tool.name, code: mcpErr.code, message: mcpErr.message });
+                return {
+                    isError: true,
+                    content: [{ type: 'text', text: JSON.stringify(mcpErr.toJSON(), null, 2) }],
+                    structuredContent: mcpErr.toJSON(),
+                };
+            }
+            const accountId = boundAccount ?? (requestedAlias || 'default');
+            // Facade indirection: google_meta_invoke_tool resolves its TARGET tool
+            // so the target's own cache/confirmation/invalidation/untrusted-content
+            // semantics apply — the facade itself is never treated as a plain [read]
+            // tool of service "meta" for guard purposes.
+            const facadeTarget = tool.name === 'google_meta_invoke_tool' ? resolveFacadeTarget(shared, args) : undefined;
+            if (facadeTarget?.error) {
+                const mcpErr = facadeTarget.error;
+                void ctx.mcpReq?.log?.('warning', { tool: tool.name, code: mcpErr.code, message: mcpErr.message });
+                return {
+                    isError: true,
+                    content: [{ type: 'text', text: JSON.stringify(mcpErr.toJSON(), null, 2) }],
+                    structuredContent: mcpErr.toJSON(),
+                };
+            }
+            const effectiveTool = facadeTarget?.tool ?? tool;
+            const effectiveArgs = facadeTarget
+                ? facadeTarget.args
+                : args;
+            const streamRequested = args._stream === true ||
+                (facadeTarget?.nestedStreamRequested ?? false);
             const progressToken = ctx.mcpReq?._meta?.progressToken;
             const extras = progressToken === undefined ? undefined : { progressToken };
             const trace = getRequestTraceContext();
             try {
-                const cacheable = tool.riskLevel === 'read' && shared.responseCache.enabled;
+                const cacheable = effectiveTool.riskLevel === 'read' && shared.responseCache.enabled;
                 if (cacheable) {
-                    const cached = shared.responseCache.get(tool.name, accountId, args);
+                    const cached = shared.responseCache.get(effectiveTool.name, accountId, effectiveArgs);
                     if (cached !== undefined) {
                         const cachedResult = cached;
                         const withCacheMeta = {
@@ -437,32 +502,34 @@ export function buildMcpServer(shared, options = {}) {
                 }
                 sendProgress(server, extras, 10, 100);
                 const result = await shared.engine.execute({
-                    toolName: tool.name,
-                    rawArgs: args,
+                    toolName: effectiveTool.name,
+                    rawArgs: effectiveArgs,
                     accountId,
+                    ...(facadeTarget ? { confirmed: args._confirm === true } : {}),
                     notifyProgress: (progress, total) => sendProgress(server, extras, progress, total),
-                    ...(args._stream === true ? { notifyStreamChunk: makeStreamChunkNotifier(server, tool.name) } : {}),
+                    ...(streamRequested ? { notifyStreamChunk: makeStreamChunkNotifier(server, effectiveTool.name) } : {}),
                 });
                 sendProgress(server, extras, 100, 100);
                 // Long-running operations: attach a durable MCP task handle.
-                const taskSummary = shared.tasks.onCreateResult(tool, accountId, result.data);
+                const taskSummary = shared.tasks.onCreateResult(effectiveTool, accountId, result.data);
                 if (taskSummary)
                     result.task = taskSummary;
                 if (cacheable) {
-                    shared.responseCache.set(tool.name, accountId, args, result, tool.service);
+                    shared.responseCache.set(effectiveTool.name, accountId, effectiveArgs, result, effectiveTool.service);
                 }
-                if (tool.riskLevel !== 'read') {
+                if (effectiveTool.riskLevel !== 'read') {
                     // Scoped invalidation: only this service's cached reads for this account.
-                    shared.responseCache.invalidateService(accountId, tool.service);
-                    for (const uri of resourceTracker.urisForService(tool.service)) {
+                    shared.responseCache.invalidateService(accountId, effectiveTool.service);
+                    for (const uri of resourceTracker.urisForService(effectiveTool.service)) {
                         void server.server.sendResourceUpdated({ uri }).catch(() => undefined);
                         shared.getChangeNotifier()?.resourceUpdated(uri);
                     }
                 }
                 void ctx.mcpReq?.log?.('debug', {
-                    tool: tool.name,
-                    service: tool.service,
-                    riskLevel: tool.riskLevel,
+                    tool: effectiveTool.name,
+                    service: effectiveTool.service,
+                    riskLevel: effectiveTool.riskLevel,
+                    ...(facadeTarget ? { invokedVia: tool.name } : {}),
                     ...(trace.traceparent !== undefined ? { traceparent: trace.traceparent } : {}),
                     ...(trace.tracestate !== undefined ? { tracestate: trace.tracestate } : {}),
                 });
@@ -480,19 +547,19 @@ export function buildMcpServer(shared, options = {}) {
                     if (elicitation.confirmed) {
                         try {
                             const result = await shared.engine.execute({
-                                toolName: tool.name,
-                                rawArgs: { ...args, _confirm: true },
+                                toolName: effectiveTool.name,
+                                rawArgs: { ...effectiveArgs, _confirm: true },
                                 accountId,
                                 notifyProgress: (progress, total) => sendProgress(server, extras, progress, total),
                                 // The confirmation retry must keep streaming chunks too.
-                                ...(args._stream === true ? { notifyStreamChunk: makeStreamChunkNotifier(server, tool.name) } : {}),
+                                ...(streamRequested ? { notifyStreamChunk: makeStreamChunkNotifier(server, effectiveTool.name) } : {}),
                             });
                             sendProgress(server, extras, 100, 100);
-                            const taskSummary = shared.tasks.onCreateResult(tool, accountId, result.data);
+                            const taskSummary = shared.tasks.onCreateResult(effectiveTool, accountId, result.data);
                             if (taskSummary)
                                 result.task = taskSummary;
-                            shared.responseCache.invalidateService(accountId, tool.service);
-                            for (const uri of resourceTracker.urisForService(tool.service)) {
+                            shared.responseCache.invalidateService(accountId, effectiveTool.service);
+                            for (const uri of resourceTracker.urisForService(effectiveTool.service)) {
                                 void server.server.sendResourceUpdated({ uri }).catch(() => undefined);
                                 shared.getChangeNotifier()?.resourceUpdated(uri);
                             }
@@ -509,11 +576,11 @@ export function buildMcpServer(shared, options = {}) {
                         }
                     }
                     else if (elicitation.declined) {
-                        mcpErr = new McpPlatformError('POLICY_DENIED', `User declined the confirmation for "${tool.name}".`);
+                        mcpErr = new McpPlatformError('POLICY_DENIED', `User declined the confirmation for "${effectiveTool.name}".`);
                     }
                 }
                 void ctx.mcpReq?.log?.('warning', {
-                    tool: tool.name,
+                    tool: effectiveTool.name,
                     code: mcpErr.code,
                     message: mcpErr.message,
                     ...(trace.traceparent !== undefined ? { traceparent: trace.traceparent } : {}),
@@ -534,12 +601,15 @@ export function createPlatform(options) {
 }
 export async function registerApprovedDiscoveryTools(shared, config, fetchFn) {
     const manifest = await loadApprovedManifest(config.DISCOVERY_APPROVED_MANIFEST);
+    let registered = 0;
     for (const entry of manifest.entries) {
-        shared.registry.registerDynamicTool(buildApprovedDiscoveryTool(entry, fetchFn));
+        if (shared.registry.registerDynamicTool(buildApprovedDiscoveryTool(entry, fetchFn))) {
+            registered += 1;
+        }
     }
-    if (manifest.entries.length > 0) {
+    if (registered > 0) {
         shared.notifyToolsChanged();
     }
-    return manifest.entries.length;
+    return registered;
 }
 //# sourceMappingURL=create-server.js.map

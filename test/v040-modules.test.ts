@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mkdtemp, rm, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { z } from 'zod';
 import { loadConfig } from '../src/config/env.js';
 import { createLogger } from '../src/logging/logger.js';
 import { createPlatform } from '../src/server/create-server.js';
@@ -280,6 +281,12 @@ describe('v0.4.0 — Workspace handler assertions', () => {
     } finally {
       globalThis.fetch = keep;
     }
+  });
+
+  it('rejects a Keep update with neither title nor text (no empty PATCH)', async () => {
+    await expect(
+      runTool(workspaceExtrasModule, 'google_keep_update_note', { name: 'notes/abc123' }, { readOnly: false }),
+    ).rejects.toThrow(/title or text/i);
   });
 
   it('lists Drive permissions and revokes one', async () => {
@@ -804,6 +811,75 @@ describe('v0.4.0 — Platform hardening', () => {
     cache.set('tool', 'default', {}, { ok: true });
     await new Promise((resolve) => setTimeout(resolve, 5));
     expect(cache.get('tool', 'default', {})).toBeUndefined();
+  });
+
+  it('never collides distinct nested arguments on one cache key', () => {
+    const cache = new ResponseCache({ ttlMs: 60_000, maxEntries: 8 });
+    cache.set('tool', 'default', { filter: { query: 'A' } }, { ok: true, data: { which: 'A' } });
+    // Different nested values must NOT serialise to the same cache key (the
+    // old top-level-only replacer stripped nested keys and collided them).
+    expect(cache.get('tool', 'default', { filter: { query: 'B' } })).toBeUndefined();
+    expect(cache.get('tool', 'default', { filter: { query: 'A' } })).toMatchObject({ data: { which: 'A' } });
+
+    // Key order is irrelevant at every nesting level.
+    cache.set('tool2', 'default', { a: 1, nested: { x: 1, y: 2 } }, { ok: true, data: { stamp: 1 } });
+    expect(cache.get('tool2', 'default', { nested: { y: 2, x: 1 }, a: 1 })).toMatchObject({ data: { stamp: 1 } });
+
+    // Meta-parameters are excluded from the cache key.
+    expect(cache.get('tool', 'default', { filter: { query: 'A' }, _account: 'default', _confirm: true })).toMatchObject({
+      data: { which: 'A' },
+    });
+  });
+
+  it('bounds the rate limiter subject map under a distinct-subject flood', () => {
+    const limiter = new RateLimiter({ requestsPerMinute: 10 });
+    for (let i = 0; i < 10_500; i += 1) {
+      limiter.consume(`subject-${i}`);
+    }
+    expect(limiter.trackedSubjects).toBeLessThanOrEqual(10_000);
+  });
+
+  it('refuses duplicate dynamic tool registrations and reports filtered counts', () => {
+    const registry = new ToolRegistry({ policy: { readOnly: false, requireConfirmation: true } });
+    const dynamicTool = {
+      name: 'google_discovery_test_query',
+      service: 'discovery_test',
+      title: 'Test',
+      description: 'Test dynamic tool',
+      inputSchema: z.object({}),
+      requiredScopes: [],
+      riskLevel: 'read' as const,
+      tier: 'generated' as const,
+      handler: async () => ({}),
+    };
+    expect(registry.registerDynamicTool(dynamicTool)).toBe(true);
+    // A duplicate name (e.g. a manifest entry shadowing a curated tool) throws
+    // instead of silently replacing it.
+    expect(() => registry.registerDynamicTool(dynamicTool)).toThrow(/duplicate tool registration/i);
+    // Risk filtering declines the tool and reports false.
+    const readOnlyRegistry = new ToolRegistry({ policy: { readOnly: true, requireConfirmation: true } });
+    expect(
+      readOnlyRegistry.registerDynamicTool({ ...dynamicTool, name: 'google_discovery_other', riskLevel: 'destructive' as const }),
+    ).toBe(false);
+    expect(registry.getTool('google_discovery_other')).toBeUndefined();
+
+    // getModuleToolCount reports the FILTERED count, not mod.tools.length.
+    const coreOnly = new ToolRegistry({
+      policy: { readOnly: false, requireConfirmation: true },
+      includeTiers: new Set(['core']),
+    });
+    coreOnly.registerModule({
+      id: 'test:curated',
+      category: 'meta',
+      displayName: 'Curated',
+      mode: 'direct_rest',
+      requiredScopes: [],
+      tools: [
+        dynamicTool,
+        { ...dynamicTool, name: 'google_test_kept', tier: 'core' as const },
+      ],
+    });
+    expect(coreOnly.getModuleToolCount('test:curated')).toBe(1);
   });
 });
 

@@ -12,12 +12,34 @@ const MUTATING_RISKS: ReadonlySet<RiskLevel> = new Set(['write', 'destructive', 
 const CONFIRMATION_RISKS: ReadonlySet<RiskLevel> = new Set(['destructive', 'external_send']);
 const SENSITIVE_PREVIEW_KEYS = /token|secret|password|key|authorization|cookie/i;
 
-function redactPreviewArgs(args: Record<string, unknown>): Record<string, unknown> {
+const MAX_REDACTION_DEPTH = 6;
+
+/**
+ * Recursively redact sensitive keys at ANY nesting depth (body.accessToken,
+ * config.apiKey, ...) so CONFIRMATION_REQUIRED previews never leak nested
+ * credentials. Depth-bounded, which also makes cyclic structures safe.
+ */
+function redactPreviewValue(value: unknown, depth: number): unknown {
+  if (depth <= 0) return '[truncated]';
+  if (Array.isArray(value)) {
+    return value.length <= 20 ? value.map((item) => redactPreviewValue(item, depth - 1)) : '[truncated]';
+  }
+  if (value !== null && typeof value === 'object') {
+    return redactPreviewRecord(value as Record<string, unknown>, depth - 1);
+  }
+  return value;
+}
+
+function redactPreviewRecord(args: Record<string, unknown>, depth: number): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(args)) {
-    out[k] = SENSITIVE_PREVIEW_KEYS.test(k) ? '[REDACTED]' : v;
+    out[k] = SENSITIVE_PREVIEW_KEYS.test(k) ? '[REDACTED]' : redactPreviewValue(v, depth);
   }
   return out;
+}
+
+function redactPreviewArgs(args: Record<string, unknown>): Record<string, unknown> {
+  return redactPreviewRecord(args, MAX_REDACTION_DEPTH);
 }
 
 export function isRiskAllowed(riskLevel: RiskLevel, policy: PolicyConfig): boolean {

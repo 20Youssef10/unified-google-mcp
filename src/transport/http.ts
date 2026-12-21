@@ -59,7 +59,11 @@ async function readBody(req: IncomingMessage, limitBytes: number): Promise<strin
   let received = 0;
   for await (const chunk of req) {
     received += (chunk as Buffer).length;
-    if (received > limitBytes) throw new Error('Body too large.');
+    if (received > limitBytes) {
+      const err = new Error('Body too large.') as Error & { statusCode?: number };
+      err.statusCode = 413;
+      throw err;
+    }
     chunks.push(chunk as Buffer);
   }
   return Buffer.concat(chunks).toString('utf8');
@@ -70,9 +74,13 @@ function parseForm(body: string): Record<string, string> {
   for (const pair of body.split('&')) {
     const sep = pair.indexOf('=');
     if (sep < 0) continue;
-    const key = decodeURIComponent(pair.slice(0, sep).replace(/\+/g, ' '));
-    const value = decodeURIComponent(pair.slice(sep + 1).replace(/\+/g, ' '));
-    out[key] = value;
+    try {
+      const key = decodeURIComponent(pair.slice(0, sep).replace(/\+/g, ' '));
+      const value = decodeURIComponent(pair.slice(sep + 1).replace(/\+/g, ' '));
+      out[key] = value;
+    } catch {
+      // Malformed % escapes in one pair never abort the whole form.
+    }
   }
   return out;
 }
@@ -138,7 +146,10 @@ async function handleOAuthAuthorizationServerRoutes(
     return oauthServer.registerClientMetadata(body);
   }
   if (path.startsWith('/oauth/client-metadata/') && req.method === 'GET') {
-    const clientId = decodeURIComponent(path.slice('/oauth/client-metadata/'.length));
+    const clientId = safeDecodeURIComponent(path.slice('/oauth/client-metadata/'.length));
+    if (clientId === undefined) {
+      return { status: 400, json: { error: 'invalid_client_id', error_description: 'The client id path segment is not validly encoded.' }, headers: { 'cache-control': 'no-store' } };
+    }
     return oauthServer.clientMetadataDocument(clientId);
   }
 
@@ -151,7 +162,15 @@ async function handleOAuthAuthorizationServerRoutes(
   }
 
   if (path === '/oauth/register' || path.startsWith('/oauth/register/')) {
-    const clientId = path === '/oauth/register' ? undefined : decodeURIComponent(path.slice('/oauth/register/'.length));
+    const rawClientId = path === '/oauth/register' ? undefined : path.slice('/oauth/register/'.length);
+    let clientId: string | undefined;
+    if (rawClientId !== undefined) {
+      const decoded = safeDecodeURIComponent(rawClientId);
+      if (decoded === undefined) {
+        return { status: 400, json: { error: 'invalid_client_id', error_description: 'The client id path segment is not validly encoded.' }, headers: { 'cache-control': 'no-store' } };
+      }
+      clientId = decoded;
+    }
     if (!clientId && req.method === 'POST') {
       const body = await readJsonBody(req, config.MCP_MAX_BODY_BYTES);
       return oauthServer.registerClient(body);
@@ -183,6 +202,14 @@ async function handleOAuthAuthorizationServerRoutes(
   return undefined;
 }
 
+function safeDecodeURIComponent(value: string): string | undefined {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return undefined;
+  }
+}
+
 async function readJsonBody(req: IncomingMessage, limitBytes: number): Promise<unknown> {
   const raw = await readBody(req, limitBytes);
   if (!raw) return {};
@@ -198,10 +225,11 @@ export async function startHttpServer(config: AppConfig, logger: AppLogger) {
   if (
     !config.MCP_HTTP_BEARER_TOKEN &&
     !(config.MCP_HTTP_BEARER_TOKENS && config.MCP_HTTP_BEARER_TOKENS.size > 0) &&
+    !config.MCP_HTTP_OAUTH_SERVER_ENABLED &&
     !(loopback && config.ALLOW_UNAUTHENTICATED_LOOPBACK)
   ) {
     throw new Error(
-      'MCP_HTTP_BEARER_TOKEN (or MCP_HTTP_BEARER_TOKENS) is required for HTTP transport (or set ALLOW_UNAUTHENTICATED_LOOPBACK=true on loopback only).',
+      'MCP_HTTP_BEARER_TOKEN (or MCP_HTTP_BEARER_TOKENS, or MCP_HTTP_OAUTH_SERVER_ENABLED) is required for HTTP transport (or set ALLOW_UNAUTHENTICATED_LOOPBACK=true on loopback only).',
     );
   }
 
@@ -233,7 +261,23 @@ export async function startHttpServer(config: AppConfig, logger: AppLogger) {
         exchangeCode: (accountId, code, codeVerifier, scopes) =>
           shared.oauthManager.exchangeCode(accountId, code, codeVerifier, scopes),
       },
-      // Pluggable state persistence (multi-replica deployments / restarts).
+      ...(config.MCP_HTTP_DOCUMENTATION_URL ? { serviceDocumentationUrl: config.MCP_HTTP_DOCUMENTATION_URL } : {}),
+      // Trusted publisher JWKS for CIMD software statements — self-supplied
+      // client jwks documents are never used for signature verification.
+      ...(config.MCP_HTTP_OAUTH_SOFTWARE_STATEMENT_JWKS
+        ? (() => {
+            try {
+              return { softwareStatementJwks: JSON.parse(config.MCP_HTTP_OAUTH_SOFTWARE_STATEMENT_JWKS) };
+            } catch (err) {
+              throw new Error(
+                `MCP_HTTP_OAUTH_SOFTWARE_STATEMENT_JWKS must be a JSON object like {"keys":[...]}: ${
+                  err instanceof Error ? err.message : String(err)
+                }`,
+              );
+            }
+          })()
+        : {}),
+      // Pluggable state persistence (single-instance restarts).
       ...(config.MCP_HTTP_OAUTH_STATE_PATH
         ? {
             stateStore: new FileOAuthStateStore(
@@ -274,9 +318,25 @@ export async function startHttpServer(config: AppConfig, logger: AppLogger) {
 
   const rateLimiter = new RateLimiter({ requestsPerMinute: config.MCP_RATE_LIMIT_RPM });
 
-  const allowedHosts = loopback
-    ? ['127.0.0.1', 'localhost', '[::1]']
-    : [normalizedHost, '127.0.0.1', 'localhost'];
+  // The public URL hostname (when configured) is always accepted so Docker /
+  // reverse-proxy deployments (HOST=0.0.0.0 behind a public hostname) pass
+  // Host-header validation.
+  const publicUrlHost = (() => {
+    if (!config.MCP_HTTP_PUBLIC_URL) return undefined;
+    try {
+      const hostname = new URL(config.MCP_HTTP_PUBLIC_URL).hostname;
+      return hostname.includes(':') ? `[${hostname}]` : hostname;
+    } catch {
+      return undefined;
+    }
+  })();
+  const allowedHosts = [
+    ...new Set(
+      loopback
+        ? ['127.0.0.1', 'localhost', '[::1]']
+        : [normalizedHost, ...(publicUrlHost ? [publicUrlHost] : []), '127.0.0.1', 'localhost'],
+    ),
+  ];
   const validateHost = hostHeaderValidation(allowedHosts);
 
   interface AuthResolution {
@@ -317,7 +377,7 @@ export async function startHttpServer(config: AppConfig, logger: AppLogger) {
 
   const resourceMetadata = () => ({
     resource: config.MCP_HTTP_PUBLIC_URL ?? `http://${normalizedHost}:${config.PORT}/mcp`,
-    resource_documentation: 'https://github.com/unified-google-mcp#readme',
+    ...(config.MCP_HTTP_DOCUMENTATION_URL ? { resource_documentation: config.MCP_HTTP_DOCUMENTATION_URL } : {}),
     scopes_required: ['mcp:google-ecosystem'],
     ...(oauthServer
       ? { authorization_servers: [serverBaseUrl] }
@@ -361,7 +421,25 @@ export async function startHttpServer(config: AppConfig, logger: AppLogger) {
     // OAuth 2.1 authorization-server surface (RFC 8414 / RFC 7591 / RFC 7592
     // / RFC 6749 + RFC 7636 / RFC 7009) — only when explicitly enabled.
     if (oauthServer) {
-      const oauthResponse = await handleOAuthAuthorizationServerRoutes(oauthServer, url, req, config);
+      let oauthResponse: OAuthRouteResponse | undefined;
+      try {
+        oauthResponse = await handleOAuthAuthorizationServerRoutes(oauthServer, url, req, config);
+      } catch (err) {
+        // Malformed bodies / oversized payloads / bad %-escapes must map to
+        // 400/413 responses, never unhandled rejections.
+        const bodyStatus = (err as { statusCode?: number }).statusCode;
+        const status = bodyStatus === 413 ? 413 : 400;
+        logger.warn({ err: err instanceof Error ? err.message : String(err) }, 'OAuth route error');
+        if (status === 413) {
+          sendJson(res, 413, { error: 'invalid_request', error_description: 'Request body too large.' });
+        } else {
+          sendJson(res, 400, {
+            error: 'invalid_request',
+            error_description: 'The OAuth request could not be parsed (malformed encoding or body).',
+          });
+        }
+        return;
+      }
       if (oauthResponse) {
         await sendOAuthResponse(res, oauthResponse);
         return;
@@ -388,10 +466,10 @@ export async function startHttpServer(config: AppConfig, logger: AppLogger) {
           error_description: oauthServer
             ? 'Provide a bearer token issued by this server (OAuth 2.1 authorization-code flow) or one of the MCP_HTTP_BEARER_TOKENS static tokens.'
             : 'Provide a valid bearer token. MCP_HTTP_BEARER_TOKENS defines the accepted per-user tokens.',
-          resource_metadata_url: `${serverBaseUrl}/.well-known/oauth-protected-resource`,
+          resource_metadata: `${serverBaseUrl}/.well-known/oauth-protected-resource`,
         },
         {
-          'www-authenticate': `Bearer resource_metadata_url="${serverBaseUrl}/.well-known/oauth-protected-resource"`,
+          'www-authenticate': `Bearer resource_metadata="${serverBaseUrl}/.well-known/oauth-protected-resource"`,
         },
       );
       return;
@@ -440,7 +518,9 @@ export async function startHttpServer(config: AppConfig, logger: AppLogger) {
   });
 
   server.headersTimeout = 15_000;
-  server.requestTimeout = 30_000;
+  // The HTTP request timeout must never cut off tools that legitimately run
+  // longer than 30s (MCP_TOOL_TIMEOUT_MS is configurable up to 600s).
+  server.requestTimeout = Math.max(30_000, config.MCP_TOOL_TIMEOUT_MS + 15_000);
   server.keepAliveTimeout = 5_000;
 
   await new Promise<void>((resolve, reject) => {

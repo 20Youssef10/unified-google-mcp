@@ -1,0 +1,85 @@
+import { createCipheriv, createDecipheriv, randomBytes, scrypt } from 'node:crypto';
+import { chmod, mkdir, open, rename, unlink, writeFile } from 'node:fs/promises';
+import { dirname } from 'node:path';
+/**
+ * Shared AES-256-GCM envelope helpers (single implementation for the
+ * encrypted Google token store and the OAuth authorization-server state
+ * store): pinned async scrypt key derivation, authenticated encryption with
+ * an AAD domain tag, and atomic 0600 temp-file writes with fsync.
+ */
+export const SCRYPT_N = 16384;
+export const SCRYPT_R = 8;
+export const SCRYPT_P = 1;
+export function deriveKeyAsync(masterKey, salt) {
+    return new Promise((resolve, reject) => {
+        scrypt(masterKey, salt, 32, { N: SCRYPT_N, r: SCRYPT_R, p: SCRYPT_P }, (err, derivedKey) => {
+            if (err)
+                reject(err);
+            else
+                resolve(derivedKey);
+        });
+    });
+}
+/** Encrypt an arbitrary JSON-serialisable payload into an AES-256-GCM envelope. */
+export async function encryptJsonToEnvelope(masterKey, aad, data) {
+    const salt = randomBytes(16);
+    const iv = randomBytes(12);
+    const key = await deriveKeyAsync(masterKey, salt);
+    const cipher = createCipheriv('aes-256-gcm', key, iv);
+    cipher.setAAD(aad);
+    const plaintext = Buffer.from(JSON.stringify(data), 'utf8');
+    const ciphertext = Buffer.concat([cipher.update(plaintext), cipher.final()]);
+    return {
+        v: 1,
+        salt: salt.toString('base64'),
+        iv: iv.toString('base64'),
+        tag: cipher.getAuthTag().toString('base64'),
+        ciphertext: ciphertext.toString('base64'),
+    };
+}
+/** Decrypt an AES-256-GCM envelope produced by {@link encryptJsonToEnvelope}. Fails closed on version or length mismatches. */
+export async function decryptEnvelopeToJson(masterKey, aad, envelope) {
+    if (!envelope || envelope.v !== 1) {
+        throw new Error(`Unsupported encrypted envelope version: ${String(envelope?.v)}`);
+    }
+    const salt = Buffer.from(envelope.salt, 'base64');
+    const iv = Buffer.from(envelope.iv, 'base64');
+    const tag = Buffer.from(envelope.tag, 'base64');
+    const ciphertext = Buffer.from(envelope.ciphertext, 'base64');
+    if (salt.length !== 16 || iv.length !== 12 || tag.length !== 16) {
+        throw new Error('Corrupt encrypted envelope (invalid salt/iv/tag length).');
+    }
+    const key = await deriveKeyAsync(masterKey, salt);
+    const decipher = createDecipheriv('aes-256-gcm', key, iv);
+    decipher.setAAD(aad);
+    decipher.setAuthTag(tag);
+    const plaintext = Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString('utf8');
+    return JSON.parse(plaintext);
+}
+/**
+ * Atomic write with 0600 file permissions, 0700 parent directory, a unique
+ * temp file fsynced before rename, and temp cleanup on failure.
+ */
+export async function atomicWritePrivateFile(filePath, contents) {
+    const dir = dirname(filePath);
+    await mkdir(dir, { recursive: true, mode: 0o700 });
+    await chmod(dir, 0o700).catch(() => undefined);
+    const tmpPath = `${filePath}.${process.pid}.${randomBytes(8).toString('hex')}.tmp`;
+    try {
+        await writeFile(tmpPath, contents, { encoding: 'utf8', mode: 0o600 });
+        const fh = await open(tmpPath, 'r');
+        try {
+            await fh.sync();
+        }
+        finally {
+            await fh.close();
+        }
+        await rename(tmpPath, filePath);
+        await chmod(filePath, 0o600);
+    }
+    catch (err) {
+        await unlink(tmpPath).catch(() => undefined);
+        throw err;
+    }
+}
+//# sourceMappingURL=crypto-envelope.js.map

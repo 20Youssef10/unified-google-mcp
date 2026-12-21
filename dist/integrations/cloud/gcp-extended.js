@@ -137,7 +137,7 @@ export const cloudPlatformModule = {
         },
         {
             name: 'google_cloud_compute_list_instances',
-            service: 'cloud_compute',
+            service: 'compute',
             title: 'List Compute Engine Instances',
             description: 'List Compute Engine VM instances in a zone (aggregated across zones when zone is empty).',
             inputSchema: z.object({

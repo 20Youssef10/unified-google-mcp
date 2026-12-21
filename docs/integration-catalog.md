@@ -2,7 +2,7 @@
 
 Curated tools exposed by the Unified Google Ecosystem MCP server, grouped by module. Every tool carries a risk level — `read`, `write`, `destructive`, or `external_send` — surfaced in its description and MCP annotations. `destructive` and `external_send` tools additionally require `_confirm: true` per call.
 
-**Totals:** 357 curated tools across 66 modules — 225 exposed in the default `READ_ONLY=true` posture; write/destructive/external_send tools (132) appear when `READ_ONLY=false`; approval-gated Discovery tools add 26 more by default (extendable via manifest). The server additionally exposes **resources** (static meta resources + 8 URI templates), **prompts** (8 recipes incl. log-based alerting and cross-service audit digests, with argument completion), **streaming tool results** (`_stream: true` chunked delivery on streaming tools), logging/progress notifications, resource subscriptions and elicitation-based confirmation (see README).
+**Totals:** 363 curated tools across 67 modules — 230 exposed in the default `READ_ONLY=true` posture; write/destructive/external_send tools (133) appear when `READ_ONLY=false`; approval-gated Discovery tools add 26 more by default (extendable via manifest; 389 total registered with write-enabled = 363 curated + 26 Discovery). The server additionally exposes **resources** (static meta resources + 8 URI templates), **prompts** (8 recipes incl. log-based alerting and cross-service audit digests, with argument completion), **streaming tool results** (`_stream: true` chunked delivery on streaming tools), logging/progress notifications, resource subscriptions and elicitation-based confirmation (see README).
 
 ## Workspace
 

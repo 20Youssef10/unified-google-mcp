@@ -11,7 +11,7 @@ export async function startStdioServer(config: AppConfig, logger: AppLogger): Pr
     'Starting Unified Google Ecosystem MCP Server (STDIO)',
   );
 
-  const handle = serveStdio(() => buildMcpServer(shared), {
+  const handle = serveStdio(() => buildMcpServer(shared, { deferredTools: config.MCP_DEFERRED_TOOLS }), {
     onerror: (err: unknown) => logger.error({ err }, 'STDIO transport error'),
   });
 

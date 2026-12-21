@@ -10,6 +10,7 @@ export interface RegistryOptions {
 export class ToolRegistry {
   private readonly modules = new Map<string, IntegrationModule>();
   private readonly tools = new Map<string, ToolDefinition<any>>();
+  private readonly moduleToolCounts = new Map<string, number>();
   private readonly policy: PolicyConfig;
   private readonly enabledModules?: ReadonlySet<string>;
   private readonly includeTiers: ReadonlySet<ExposureTier>;
@@ -39,22 +40,33 @@ export class ToolRegistry {
       staged.push(tool);
     }
     this.modules.set(mod.id, mod);
+    this.moduleToolCounts.set(mod.id, staged.length);
     for (const tool of staged) {
       this.tools.set(tool.name, tool);
     }
   }
 
-  registerDynamicTool(tool: ToolDefinition<any>): void {
+  /**
+   * Register an individually approved tool (Discovery manifest entries).
+   * Returns whether the tool was actually registered (tier / risk / allowlist
+   * filters can decline it) and throws on duplicate names — a manifest entry
+   * must never silently replace a curated tool of the same name.
+   */
+  registerDynamicTool(tool: ToolDefinition<any>): boolean {
     if (!this.includeTiers.has(tool.tier)) {
-      return;
+      return false;
     }
     if (!isRiskAllowed(tool.riskLevel, this.policy)) {
-      return;
+      return false;
     }
     if (this.policy.enabledToolAllowlist && !this.policy.enabledToolAllowlist.has(tool.name)) {
-      return;
+      return false;
+    }
+    if (this.tools.has(tool.name)) {
+      throw new Error(`Duplicate tool registration detected: ${tool.name}`);
     }
     this.tools.set(tool.name, tool);
+    return true;
   }
 
   getTool(name: string): ToolDefinition<any> | undefined {
@@ -67,6 +79,11 @@ export class ToolRegistry {
 
   listModules(): readonly IntegrationModule[] {
     return [...this.modules.values()].sort((a, b) => a.id.localeCompare(b.id));
+  }
+
+  /** Number of tools actually registered for a module (after tier/risk/allowlist filtering). */
+  getModuleToolCount(moduleId: string): number {
+    return this.moduleToolCounts.get(moduleId) ?? 0;
   }
 
   getPolicy(): PolicyConfig {

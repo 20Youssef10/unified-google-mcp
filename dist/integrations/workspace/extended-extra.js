@@ -554,8 +554,10 @@ export const workspaceExtrasModule = {
             riskLevel: 'write',
             tier: 'extended',
             async handler(input, ctx) {
+                if (!input.title && !input.text) {
+                    throw new McpPlatformError('INVALID_ARGUMENT', 'At least one of title or text is required for google_keep_update_note (an empty updateMask would send an empty PATCH).');
+                }
                 const auth = await ctx.getAuthClient([KEEP_RW]);
-                const keep = google.keep({ version: 'v1', auth: auth });
                 const headers = await auth.getRequestHeaders?.();
                 if (!headers) {
                     throw new McpPlatformError('AUTH_REQUIRED', 'Failed to build OAuth headers for the Keep update call.');
@@ -591,7 +593,6 @@ export const workspaceExtrasModule = {
             tier: 'extended',
             async handler(input, ctx) {
                 const auth = await ctx.getAuthClient([KEEP_RW]);
-                const keep = google.keep({ version: 'v1', auth: auth });
                 const headers = await auth.getRequestHeaders?.();
                 if (!headers) {
                     throw new McpPlatformError('AUTH_REQUIRED', 'Failed to build OAuth headers for the Keep state call.');
@@ -650,7 +651,7 @@ export const workspaceExtrasModule = {
         // --- Apps Script ---------------------------------------------------------------
         {
             name: 'google_script_run_function',
-            service: 'script',
+            service: 'apps_script',
             title: 'Run Apps Script Function',
             description: 'Execute a function from an Apps Script project (standalone or bound). Returns the script\u0027s response.',
             inputSchema: z.object({
@@ -682,7 +683,7 @@ export const workspaceExtrasModule = {
         },
         {
             name: 'google_script_create_project',
-            service: 'script',
+            service: 'apps_script',
             title: 'Create Apps Script Project',
             description: 'Create a standalone Apps Script project with an initial file.',
             inputSchema: z.object({
@@ -727,7 +728,7 @@ export const workspaceExtrasModule = {
         },
         {
             name: 'google_script_update_content',
-            service: 'script',
+            service: 'apps_script',
             title: 'Update Script Project Content',
             description: 'Overwrite the file set of an Apps Script project.',
             inputSchema: z.object({
@@ -756,7 +757,7 @@ export const workspaceExtrasModule = {
         },
         {
             name: 'google_script_create_deployment',
-            service: 'script',
+            service: 'apps_script',
             title: 'Create Script Deployment',
             description: 'Deploy an Apps Script project version (entry points come from the project appsscript manifest).',
             inputSchema: z.object({

@@ -7,7 +7,7 @@ import { ToolRegistry } from '../registry/tool-registry.js';
 import { ExecutionEngine } from '../engine/execution-engine.js';
 import { ResponseCache } from '../security/response-cache.js';
 import { McpTaskManager } from './tasks.js';
-export declare const SERVER_VERSION = "0.6.0";
+export declare const SERVER_VERSION = "0.6.1";
 /** Change-event notifier facade (modern subscriptions/listen bus on HTTP). */
 export interface PlatformChangeNotifier {
     toolsChanged(): void;

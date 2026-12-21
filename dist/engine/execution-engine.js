@@ -38,7 +38,7 @@ export class ExecutionEngine {
         this.apiKey = options.apiKey;
         this.cseCx = options.cseCx;
         this.defaultAccountId = options.defaultAccountId ?? 'default';
-        this.timeoutMs = options.timeoutMs && options.timeoutMs > 0 ? options.timeoutMs : 20_000;
+        this.timeoutMs = options.timeoutMs && options.timeoutMs > 0 ? options.timeoutMs : 30_000;
         this.maxRetries = options.maxRetries !== undefined && options.maxRetries >= 0 ? options.maxRetries : 2;
         this.baseRetryDelayMs = options.baseRetryDelayMs && options.baseRetryDelayMs > 0 ? options.baseRetryDelayMs : 150;
         this.maxBackoffMs = options.maxBackoffMs && options.maxBackoffMs > 0 ? options.maxBackoffMs : 10_000;
@@ -145,12 +145,18 @@ export class ExecutionEngine {
                 const capped = Math.min(uncapped, this.maxBackoffMs);
                 const jitter = Math.floor(Math.random() * Math.max(10, Math.floor(capped * 0.2)));
                 await new Promise((resolve) => {
-                    const sleepTimer = setTimeout(resolve, capped + jitter);
+                    const onAbort = () => {
+                        clearTimeout(sleepTimer);
+                        resolve();
+                    };
+                    // Remove the abort listener when the timer completes normally so
+                    // retries cannot leak listeners on a long-lived caller signal.
+                    const sleepTimer = setTimeout(() => {
+                        callerSignal?.removeEventListener('abort', onAbort);
+                        resolve();
+                    }, capped + jitter);
                     if (callerSignal) {
-                        callerSignal.addEventListener('abort', () => {
-                            clearTimeout(sleepTimer);
-                            resolve();
-                        }, { once: true });
+                        callerSignal.addEventListener('abort', onAbort, { once: true });
                     }
                 });
             }

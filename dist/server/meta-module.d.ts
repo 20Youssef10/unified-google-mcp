@@ -10,6 +10,8 @@ import type { ToolRegistry } from '../registry/tool-registry.js';
  * `MCP_DEFERRED_TOOLS=true` only these meta tools are exposed over MCP, so
  * prompt-token cost stays flat while the full surface stays reachable.
  */
+/** Tools whose results stream chunk-by-chunk (the only ones carrying `_stream` when called directly). */
+export declare const STREAMING_TOOLS: ReadonlySet<string>;
 export interface MetaModuleOptions {
     /** Lazily resolved engine for the invoke facade (avoids registration cycles). */
     getEngine?: () => ExecutionEngine;

@@ -1,6 +1,8 @@
 import { google } from 'googleapis';
 import { z } from 'zod';
 import { McpPlatformError } from '../../engine/errors.js';
+/** Indirection seam (resolved at call time) so tests can substitute globalThis.fetch; production uses the Node global fetch. */
+const fetchFn = (input, init) => globalThis.fetch(input, init);
 const GMAIL_SETTINGS = 'https://www.googleapis.com/auth/gmail.settings.basic';
 const GMAIL_MODIFY = 'https://www.googleapis.com/auth/gmail.modify';
 /**
@@ -206,7 +208,7 @@ export const gmailExtraModule = {
                 if (!headers) {
                     throw new McpPlatformError('AUTH_REQUIRED', 'Failed to build OAuth headers for the Gmail batchModify call.');
                 }
-                const res = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/batchModify', {
+                const res = await fetchFn('https://gmail.googleapis.com/gmail/v1/users/me/batchModify', {
                     method: 'POST',
                     headers: { ...headers, 'content-type': 'application/json' },
                     body: JSON.stringify({
@@ -240,7 +242,7 @@ export const gmailExtraModule = {
                 if (!headers) {
                     throw new McpPlatformError('AUTH_REQUIRED', 'Failed to build OAuth headers for the Gmail batchModify call.');
                 }
-                const res = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/batchModify', {
+                const res = await fetchFn('https://gmail.googleapis.com/gmail/v1/users/me/batchModify', {
                     method: 'POST',
                     headers: { ...headers, 'content-type': 'application/json' },
                     body: JSON.stringify({ ids: input.messageIds, addLabelIds: ['TRASH'] }),

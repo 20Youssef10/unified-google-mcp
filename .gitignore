@@ -1,0 +1,27 @@
+# Dependencies
+node_modules/
+
+# Build output (regenerate with `npm run build`)
+dist/
+
+# Runtime data (encrypted token store, discovery cache, OAuth AS state)
+.data/
+
+# Environment / secrets
+.env
+.env.*
+!.env.example
+
+# Logs & debug
+*.log
+npm-debug.log*
+
+# Test & coverage artifacts
+coverage/
+.vitest/
+
+# Editor / OS noise
+.idea/
+.vscode/
+*.swp
+.DS_Store

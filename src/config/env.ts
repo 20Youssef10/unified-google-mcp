@@ -1,5 +1,8 @@
 import { z } from 'zod';
 
+/** Upper bound for MCP_READ_CACHE_TTL_MS — the Workspace external-agent 30-day data-retention clamp (matching ResponseCache.WORKSPACE_DATA_MAX_AGE_MS). */
+const WORKSPACE_CACHE_TTL_CEILING_MS = 30 * 24 * 60 * 60 * 1000;
+
 const BooleanStringSchema = z
   .enum(['true', 'false', '1', '0'])
   .transform((value) => value === 'true' || value === '1');
@@ -72,9 +75,7 @@ export const DEFAULT_ENABLED_MODULES = [
   'ai:gemini',
   'ai:gemini-extras',
   'services:search',
-  'services:translate',
   'services:translate-glossaries',
-  'services:books',
   'analytics:ga4',
   'developer:knowledge',
   'developer:proxy',
@@ -115,6 +116,8 @@ export const EnvConfigSchema = z.object({
   MCP_HTTP_BEARER_TOKENS: TokenMapSchema.optional(),
   /** Public URL of this HTTP deployment, advertised in OAuth 2.1 protected-resource metadata. */
   MCP_HTTP_PUBLIC_URL: z.string().url().optional(),
+  /** Optional human-readable documentation URL advertised in RFC 9728 resource metadata and RFC 8414 AS metadata. */
+  MCP_HTTP_DOCUMENTATION_URL: z.string().url().optional(),
   /** Optional authorization server issuer URL advertised for OAuth 2.1 clients. */
   MCP_HTTP_OAUTH_ISSUER: z.string().url().optional(),
   /** Enable the built-in OAuth 2.1 authorization server (RFC 8414 metadata, RFC 7591/7592 dynamic client registration, authorization-code + PKCE flow relayed to Google, token + revocation endpoints). */
@@ -124,21 +127,30 @@ export const EnvConfigSchema = z.object({
   /**
    * Optional path for persisting authorization-server state (registered clients,
    * pending codes, issued tokens) — AES-256-GCM encrypted under
-   * GOOGLE_MCP_MASTER_KEY so OAuth sessions survive restarts/replicas.
+   * GOOGLE_MCP_MASTER_KEY so OAuth sessions survive restarts of a single
+   * instance (not safe to share across replicas — use a shared OAuthStateStore
+   * backend for that).
    */
   MCP_HTTP_OAUTH_STATE_PATH: z.string().min(1).optional(),
   /** Google scope preset requested during the relayed Google authorization (validated against SCOPE_PRESETS at startup). */
   MCP_HTTP_OAUTH_GOOGLE_PRESET: z.string().default('everything-ro'),
   /** Optional comma-separated Google scope list that overrides MCP_HTTP_OAUTH_GOOGLE_PRESET. */
   MCP_HTTP_OAUTH_GOOGLE_SCOPES: CommaListSchema.optional(),
+  /**
+   * Trusted software-publisher JWKS (inline JSON, e.g. {"keys":[...]}) for
+   * verifying CIMD software_statement signatures. Client-supplied jwks
+   * documents are never trusted; when unset, signed software statements are
+   * rejected and clients onboard with unsigned metadata documents.
+   */
+  MCP_HTTP_OAUTH_SOFTWARE_STATEMENT_JWKS: z.string().min(8).optional(),
   ALLOW_UNAUTHENTICATED_LOOPBACK: BooleanStringSchema.default(false),
   MCP_ALLOWED_ORIGINS: CommaListSchema.default([]),
   MCP_MAX_BODY_BYTES: z.coerce.number().int().min(1024).max(10 * 1024 * 1024).default(1_048_576),
   MCP_TOOL_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(600_000).default(30_000),
   /** Per-client request budget (requests per minute) on the HTTP transport. 0 disables rate limiting. */
   MCP_RATE_LIMIT_RPM: z.coerce.number().int().min(0).max(100_000).default(0),
-  /** In-memory response cache TTL for [read] tools, shared by all clients. 0 disables caching. */
-  MCP_READ_CACHE_TTL_MS: z.coerce.number().int().min(0).max(900_000).default(0),
+  /** In-memory response cache TTL for [read] tools, scoped per authenticated account (not shared across accounts). 0 disables caching; entries never outlive the 30-day Workspace clamp. */
+  MCP_READ_CACHE_TTL_MS: z.coerce.number().int().min(0).max(WORKSPACE_CACHE_TTL_CEILING_MS).default(0),
   /** Maximum cached responses retained for [read] tools. */
   MCP_READ_CACHE_MAX_ENTRIES: z.coerce.number().int().min(1).max(10_000).default(128),
   /** Enable the official Google remote MCP proxy module (google_proxy_* tools). */

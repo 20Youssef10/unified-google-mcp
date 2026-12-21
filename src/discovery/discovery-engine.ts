@@ -158,7 +158,7 @@ export function createDiscoveryMetaModule(options: DiscoveryMetaOptions = {}): I
           const res = await fetchFn(url);
           if (!res.ok) {
             throw new McpPlatformError('UPSTREAM_ERROR', `Discovery API returned HTTP ${res.status}`, {
-              retryable: res.status >= 500 || res.status === 429,
+              retryable: res.status === 429 || (res.status >= 500 && res.status !== 501),
             });
           }
           const body = (await res.json()) as {
@@ -210,7 +210,7 @@ export function createDiscoveryMetaModule(options: DiscoveryMetaOptions = {}): I
             const res = await fetchFn(url);
             if (!res.ok) {
               throw new McpPlatformError('UPSTREAM_ERROR', `Discovery document HTTP ${res.status} for ${input.apiName}/${input.version}`, {
-                retryable: res.status >= 500 || res.status === 429,
+                retryable: res.status === 429 || (res.status >= 500 && res.status !== 501),
               });
             }
             const parsed = (await res.json()) as DiscoveryDocument;

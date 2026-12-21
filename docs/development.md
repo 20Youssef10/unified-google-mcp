@@ -4,14 +4,14 @@
 - Strict TypeScript (`7.1.2`), ES modules (`"type": "module"`), explicit `.js` import extensions for Node ESM resolution.
 - Explicit `"types": ["node"]` in `tsconfig.json` (required for TypeScript >=6.0).
 - Zero web frameworks: HTTP server uses `node:http` + `@modelcontextprotocol/node`.
-- Validate all external inputs and tool outputs with **Zod v4**.
+- Validate all external inputs with **Zod v4** (tool `inputSchema`s are parsed before execution); tool *outputs* are normalised into the shared result envelope and declared with a permissive passthrough `outputSchema` rather than validated field-by-field.
 - Never write logs to `stdout` when running in `stdio` mode—Pino must target `stderr`.
 - Every tool: a Zod `inputSchema`, explicit `requiredScopes`, an honest `riskLevel` (`read` / `write` / `destructive` / `external_send`), a `tier`, and a handler that resolves credentials via `ctx.getAuthClient` and passes `ctx.abortSignal` into every upstream call.
 
 ## Scripts
 - `npm run build` — compile TypeScript to `dist/`
 - `npm run typecheck` — `tsc --noEmit`
-- `npm run test` / `npm run test:watch` — Vitest suite (146 tests: protocol, policy, registry, transports, streaming tool results, the OAuth 2.1 authorization-server flow, and per-module handler assertions via a chain-recording `googleapis` proxy plus mocked-fetch direct-REST tests)
+- `npm run test` / `npm run test:watch` — Vitest suite (179 tests: protocol, policy, registry, transports, streaming tool results, the OAuth 2.1 authorization-server flow, the deferred-tools facade with cache/invalidation semantics, Keep empty-PATCH rejection, request-scoped account binding, and per-module handler assertions via a chain-recording `googleapis` proxy plus mocked-fetch direct-REST tests)
 - `npm run auth` — account login/list/revoke/presets CLI
 - `npm run discovery -- …` — Discovery CLI (list/inspect APIs, manage the approval manifest)
 - `npm start` / `npm run start:stdio` / `npm run start:http` — run the built server

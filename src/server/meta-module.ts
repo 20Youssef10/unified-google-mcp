@@ -13,6 +13,12 @@ import type { ToolRegistry } from '../registry/tool-registry.js';
  * prompt-token cost stays flat while the full surface stays reachable.
  */
 
+/** Tools whose results stream chunk-by-chunk (the only ones carrying `_stream` when called directly). */
+export const STREAMING_TOOLS: ReadonlySet<string> = new Set([
+  'google_gemini_generate_stream',
+  'google_vertex_generate_content_stream',
+]);
+
 export interface MetaModuleOptions {
   /** Lazily resolved engine for the invoke facade (avoids registration cycles). */
   getEngine?: () => ExecutionEngine;
@@ -75,12 +81,15 @@ export function createMetaModule(registry: ToolRegistry, options: MetaModuleOpti
         riskLevel: 'read',
         tier: 'core',
         async handler() {
-          return registry.listModules().map((mod) => ({
+          const modules = registry.listModules();
+          return modules.map((mod) => ({
             id: mod.id,
             displayName: mod.displayName,
             category: mod.category,
             mode: mod.mode,
-            toolCount: mod.tools.length,
+            // Tools actually registered for this module after tier / risk /
+            // allowlist filtering (mod.tools.length would overstate it).
+            toolCount: registry.getModuleToolCount(mod.id),
             requiredScopes: mod.requiredScopes,
           }));
         },
@@ -164,6 +173,20 @@ export function createMetaModule(registry: ToolRegistry, options: MetaModuleOpti
             riskLevel: tool.riskLevel,
             requiredScopes: tool.requiredScopes,
             inputSchema: jsonSchemaOf(tool),
+            /** How the meta-parameters ride on the call (top level, not inside the tool arguments). */
+            metaParameters: {
+              _account:
+                'Optional Google account alias — pass at the top level of the tool call (or of google_meta_invoke_tool when invoking through the facade).',
+              ...(tool.riskLevel !== 'read'
+                ? {
+                    _confirm:
+                      'Explicit user confirmation for this mutating tool — pass _confirm: true at the top level of the call (required unless answering the elicitation form).',
+                  }
+                : {}),
+              ...(STREAMING_TOOLS.has(tool.name)
+                ? { _stream: 'Set _stream: true at the top level to receive generation chunks live.' }
+                : {}),
+            },
           };
         },
       },
@@ -171,10 +194,13 @@ export function createMetaModule(registry: ToolRegistry, options: MetaModuleOpti
         name: 'google_meta_invoke_tool',
         service: 'meta',
         title: 'Invoke Tool by Name',
-        description: 'Execute any registered tool by name through the exact same policy-gated pipeline as a direct tools/call — the target tool\'s risk level, OAuth scopes, confirmation gates and audit logging all apply. In READ_ONLY postures only [read] targets are reachable. Primary vehicle for MCP_DEFERRED_TOOLS sessions.',
+        description:
+          'Execute any registered tool by name through the exact same policy-gated pipeline as a direct tools/call — the target tool\'s risk level, OAuth scopes, confirmation gates, cache semantics and audit logging all apply. In READ_ONLY postures only [read] targets are reachable. Primary vehicle for MCP_DEFERRED_TOOLS sessions. Pass _confirm/_account/_stream at this facade level, never inside the target arguments.',
         inputSchema: z.object({
           tool: z.string().min(1).describe('Exact registered tool name to execute.'),
           args: z.record(z.string(), z.unknown()).default({}).describe('Tool arguments (validated against the tool\'s schema).'),
+          _confirm: z.boolean().optional().describe('Explicit confirmation when the target tool is destructive/external_send (same as _confirm on a direct call).'),
+          _stream: z.boolean().optional().describe('Stream chunks live when the target tool supports _stream.'),
         }),
         requiredScopes: [],
         riskLevel: 'read',
@@ -187,13 +213,26 @@ export function createMetaModule(registry: ToolRegistry, options: MetaModuleOpti
           // Confirmation flows through: when the caller re-invokes with
           // _confirm: true (or answers the elicitation form), ctx.confirmed
           // reaches the target tool's policy gate.
+          const rawArgs = { ...(input.args ?? {}) };
+          // Meta-parameters must ride on the facade call itself — a nested
+          // _confirm/_account inside the target arguments must never bypass
+          // the confirmation or account gates.
+          delete rawArgs._account;
+          delete rawArgs._confirm;
+          delete rawArgs._stream;
           const result = await engine.execute({
             toolName: input.tool,
-            rawArgs: { ...input.args },
+            rawArgs,
             accountId: ctx.accountId,
             confirmed: ctx.confirmed,
+            notifyProgress: ctx.notifyProgress,
+            notifyStreamChunk: ctx.notifyStreamChunk,
+            abortSignal: ctx.abortSignal,
           });
-          return result.data;
+          // Return the target's full normalised envelope (service, tool,
+          // untrustedContent, pagination) instead of only its data, so the
+          // untrusted-content tagging of the executed target survives.
+          return result;
         },
       },
     ],

@@ -2,7 +2,7 @@
   "version": 1,
   "entries": [
     {
-      "toolName": "google_pagespeed_run_audit",
+      "toolName": "google_discovery_pagespeedonline_run_audit",
       "apiName": "pagespeedonline",
       "version": "v5",
       "methodId": "pagespeedonline.pagespeedapi.runpagespeed",
@@ -13,7 +13,7 @@
       "riskLevel": "read"
     },
     {
-      "toolName": "google_translate_discover_languages",
+      "toolName": "google_discovery_translate_list_languages",
       "apiName": "translate",
       "version": "v2",
       "methodId": "language.get",
@@ -24,7 +24,7 @@
       "riskLevel": "read"
     },
     {
-      "toolName": "google_books_discovery_get_volume",
+      "toolName": "google_discovery_books_get_volume",
       "apiName": "books",
       "version": "v1",
       "methodId": "books.volumes.get",
@@ -35,7 +35,7 @@
       "riskLevel": "read"
     },
     {
-      "toolName": "google_youtube_discovery_search_videos",
+      "toolName": "google_discovery_youtube_search_videos",
       "apiName": "youtube",
       "version": "v3",
       "methodId": "youtube.search.list",
@@ -46,18 +46,18 @@
       "riskLevel": "read"
     },
     {
-      "toolName": "google_customsearch_discovery_query",
+      "toolName": "google_discovery_customsearch_query",
       "apiName": "customsearch",
       "version": "v1",
-      "methodId": "cse.siterank",
+      "methodId": "search.cse.list",
       "httpMethod": "GET",
-      "rootUrl": "https://www.googleapis.com/",
-      "pathTemplate": "customsearch/v1/cse",
+      "rootUrl": "https://customsearch.googleapis.com/",
+      "pathTemplate": "customsearch/v1",
       "requiredScopes": [],
       "riskLevel": "read"
     },
     {
-      "toolName": "google_youtube_discovery_get_video_categories",
+      "toolName": "google_discovery_youtube_get_video_categories",
       "apiName": "youtube",
       "version": "v3",
       "methodId": "youtube.videoCategories.list",

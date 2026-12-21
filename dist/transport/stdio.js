@@ -4,7 +4,7 @@ export async function startStdioServer(config, logger) {
     const shared = createSharedPlatform({ config, logger });
     const discoveryCount = await registerApprovedDiscoveryTools(shared, config);
     logger.info({ transport: 'stdio', tools: shared.registry.listTools().length, discoveryTools: discoveryCount, readOnly: config.READ_ONLY }, 'Starting Unified Google Ecosystem MCP Server (STDIO)');
-    const handle = serveStdio(() => buildMcpServer(shared), {
+    const handle = serveStdio(() => buildMcpServer(shared, { deferredTools: config.MCP_DEFERRED_TOOLS }), {
         onerror: (err) => logger.error({ err }, 'STDIO transport error'),
     });
     const shutdown = () => {

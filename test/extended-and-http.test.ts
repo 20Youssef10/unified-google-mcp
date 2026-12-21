@@ -191,3 +191,43 @@ describe('Zero-Framework Streamable HTTP Server Smoke Test', () => {
     }
   });
 });
+
+describe('v0.6.1 — OAuth-server-only HTTP startup', () => {
+  it('boots with MCP_HTTP_OAUTH_SERVER_ENABLED and no bearer token, serving AS metadata', async () => {
+    const config = loadConfig({
+      MCP_TRANSPORT: 'http',
+      HOST: '127.0.0.1',
+      PORT: '8080',
+      MCP_HTTP_OAUTH_SERVER_ENABLED: 'true',
+      GOOGLE_OAUTH_CLIENT_ID: 'test-oauth-client-id',
+      GOOGLE_OAUTH_CLIENT_SECRET: 'test-oauth-client-secret',
+      GOOGLE_MCP_MASTER_KEY: 'a-very-strong-master-key-1234',
+      READ_ONLY: 'true',
+    });
+    const server = await startHttpServer({ ...config, PORT: 0 } as any, createLogger({ level: 'silent' }));
+    const address = server.address();
+    if (!address || typeof address === 'string') {
+      server.close();
+      throw new Error('Failed to get bound HTTP port');
+    }
+    const base = `http://127.0.0.1:${address.port}`;
+    try {
+      const metadataRes = await fetch(`${base}/.well-known/oauth-authorization-server`);
+      expect(metadataRes.status).toBe(200);
+      const metadata = (await metadataRes.json()) as Record<string, unknown>;
+      expect(String(metadata.authorization_endpoint)).toContain('/oauth/authorize');
+      expect(String(metadata.token_endpoint)).toContain('/oauth/token');
+      expect(String(metadata.registration_endpoint)).toContain('/oauth/register');
+      // RFC 8414 no longer ships a fabricated service_documentation URL.
+      expect(metadata.service_documentation).toBeUndefined();
+
+      // /mcp still requires a bearer token (issued by the AS flow).
+      expect((await fetch(`${base}/mcp`, { method: 'POST' })).status).toBe(401);
+      const challenge = (await fetch(`${base}/mcp`, { method: 'POST' })).headers.get('www-authenticate');
+      expect(challenge).toContain('resource_metadata=');
+      expect(challenge).not.toContain('resource_metadata_url');
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+});

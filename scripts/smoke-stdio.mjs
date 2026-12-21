@@ -25,7 +25,7 @@ console.log('TOOL_COUNT:', toolNames.length);
 console.log('HAS_META_HEALTH:', toolNames.includes('google_meta_health'));
 console.log('HAS_GEMINI:', toolNames.includes('google_gemini_generate'));
 console.log('HAS_DIRECTIONS:', toolNames.includes('google_maps_get_directions'));
-console.log('HAS_DISCOVERY_PAGESPEED:', toolNames.includes('google_pagespeed_run_audit'));
+console.log('HAS_DISCOVERY_PAGESPEED:', toolNames.includes('google_discovery_pagespeedonline_run_audit'));
 console.log('HAS_KEEP:', toolNames.includes('google_keep_list_notes'));
 console.log('HAS_MEET:', toolNames.includes('google_meet_list_conference_records'));
 console.log('HAS_SCRIPT:', toolNames.includes('google_script_get_project_content'));
