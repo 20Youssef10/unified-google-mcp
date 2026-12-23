@@ -667,7 +667,7 @@ describe('v0.5.0 — OAuth 2.1 authorization server (RFC 8414 / 7591 / 6749 + PK
     });
     const json = response.json as Record<string, string>;
     expect(json.client_secret).toBeTruthy();
-    expect(json.client_secret.length).toBeGreaterThanOrEqual(32);
+    expect(json.client_secret!.length).toBeGreaterThanOrEqual(32);
   });
 
   it('relays the authorization request to Google with PKCE and an opaque pending id', async () => {
@@ -814,7 +814,7 @@ describe('v0.5.0 — OAuth 2.1 authorization server (RFC 8414 / 7591 / 6749 + PK
       { grant_type: 'refresh_token', refresh_token: initialRefreshToken, client_id: clientId },
       { clientId, clientSecret: undefined },
     ) as { json: Record<string, string> };
-    expect(refreshed.status).toBe(200);
+    expect((refreshed as { status: number }).status).toBe(200);
     const newAccess = refreshed.json.access_token as string;
     // OAuth 2.1: every use issues a NEW refresh token — the presented one dies.
     const rotatedRefreshToken = refreshed.json.refresh_token as string;
@@ -919,7 +919,7 @@ describe('v0.5.0 — OAuth 2.1 authorization server (RFC 8414 / 7591 / 6749 + PK
       { clientId: first.clientId, clientSecret: undefined },
     ) as { json: Record<string, string> };
     const cross = server.token(
-      { grant_type: 'refresh_token', refresh_token: token.json.refresh_token, client_id: second.clientId },
+      { grant_type: 'refresh_token', refresh_token: token.json.refresh_token!, client_id: second.clientId },
       { clientId: second.clientId, clientSecret: undefined },
     );
     expect((cross.json as Record<string, string>).error).toBe('invalid_grant');

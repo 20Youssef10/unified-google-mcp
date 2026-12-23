@@ -731,7 +731,8 @@ describe('v0.4.0 — MCP protocol surface', () => {
     expect(uris).toContain('google://meta/health');
     expect(uris).toContain('google://meta/tools');
     const read = await client.readResource({ uri: 'google://meta/health' });
-    const parsed = JSON.parse(read.contents[0].text as string);
+    const firstContent = read.contents[0] as { text?: string };
+    const parsed = JSON.parse(firstContent.text ?? '{}');
     expect(parsed.status).toBe('ok');
     expect(parsed.toolCount).toBeGreaterThan(100);
   });

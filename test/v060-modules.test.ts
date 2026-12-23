@@ -654,7 +654,7 @@ function makeAS(extra: Partial<ConstructorParameters<typeof OAuthAuthorizationSe
 function registerDcrClient(server: OAuthAuthorizationServer): { clientId: string } {
   const response = server.registerClient({ redirect_uris: ['https://client.example/callback'], client_name: 'Example MCP Client' });
   const json = response.json as Record<string, string>;
-  return { clientId: json.client_id };
+  return { clientId: json.client_id! };
 }
 
 async function driveToCode(server: OAuthAuthorizationServer, clientId: string, redirectUri = 'https://client.example/callback'): Promise<string> {

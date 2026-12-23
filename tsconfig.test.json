@@ -6,7 +6,6 @@
     "declaration": false,
     "sourceMap": false,
     "types": ["node", "vitest/globals"],
-    "strict": false,
     "noUncheckedIndexedAccess": false
   },
   "include": ["src/**/*.ts", "test/**/*.ts"],
