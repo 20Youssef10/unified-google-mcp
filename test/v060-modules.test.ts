@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { createHash as nodeCreateHash, generateKeyPairSync, createSign } from 'node:crypto';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
