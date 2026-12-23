@@ -523,7 +523,7 @@ describe('LOW-002 — upstream 501 is not retryable', () => {
     logger,
     confirmed: true,
     abortSignal: new AbortController().signal,
-    getAuthClient: async () => ({}),
+    getAuthClient: async () => ({}) as never,
     apiKey: 'maps-api-key-1234567890abcdef',
   } as unknown as ExecutionContext;
 

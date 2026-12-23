@@ -34,7 +34,7 @@ async function runModuleTool(
   const engine = new ExecutionEngine({
     registry,
     logger: createLogger({ level: 'silent' }),
-    getAuthClient: async () => ({}),
+    getAuthClient: async () => ({}) as never,
     apiKey: opts.apiKey,
     cseCx: opts.cseCx,
   });

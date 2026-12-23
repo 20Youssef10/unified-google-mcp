@@ -69,7 +69,7 @@ async function runTool(
   const engine = new ExecutionEngine({
     registry,
     logger: createLogger({ level: 'silent' }),
-    getAuthClient: async () => authClient,
+    getAuthClient: async () => authClient as never,
   });
   return await engine.execute({ toolName, rawArgs });
 }
@@ -458,7 +458,7 @@ describe('v0.5.0 — Streaming tool results (_stream channel)', () => {
     const result = await new ExecutionEngine({
       registry,
       logger: createLogger({ level: 'silent' }),
-      getAuthClient: async () => authClient,
+      getAuthClient: async () => authClient as never,
     }).execute({
       toolName: 'google_gemini_generate_stream',
       rawArgs: { prompt: 'hi' },
@@ -480,7 +480,7 @@ describe('v0.5.0 — Streaming tool results (_stream channel)', () => {
     const result = await new ExecutionEngine({
       registry,
       logger: createLogger({ level: 'silent' }),
-      getAuthClient: async () => authClient,
+      getAuthClient: async () => authClient as never,
     }).execute({ toolName: 'google_gemini_generate_stream', rawArgs: { prompt: 'hi' } });
     expect(result.data).toMatchObject({ text: 'Hello world!', stream: { chunksDelivered: 0, characters: 0 } });
   });
@@ -1018,7 +1018,7 @@ describe('v0.5.0 — Discovery manifest expansion pack', () => {
     const result = await new ExecutionEngine({
       registry,
       logger: createLogger({ level: 'silent' }),
-      getAuthClient: async () => authClient,
+      getAuthClient: async () => authClient as never,
     }).execute({ toolName: tool.name, rawArgs: {} });
     expect(fetchFn).toHaveBeenCalledOnce();
     const call = (fetchFn as any).mock.calls[0] as [URL, RequestInit];
@@ -1043,7 +1043,7 @@ describe('v0.5.0 — Discovery manifest expansion pack', () => {
     await new ExecutionEngine({
       registry,
       logger: createLogger({ level: 'silent' }),
-      getAuthClient: async () => authClient,
+      getAuthClient: async () => authClient as never,
     }).execute({ toolName: tool.name, rawArgs: { pathParams: { spreadsheetId: 'abc123' } } });
     const call = (fetchFn as any).mock.calls[0] as [URL, RequestInit];
     expect(call[0].toString()).toBe('https://sheets.googleapis.com/v4/spreadsheets/abc123');

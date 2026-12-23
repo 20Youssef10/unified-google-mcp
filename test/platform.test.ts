@@ -209,7 +209,7 @@ describe('M2 — Security Policy & Error Normalisation', () => {
     const engine = new ExecutionEngine({
       registry,
       logger,
-      getAuthClient: async () => ({}),
+      getAuthClient: async () => ({}) as never,
       baseRetryDelayMs: 1,
       maxRetries: 2,
     });
@@ -267,7 +267,7 @@ describe('M5 — Dynamic API Discovery Safety', () => {
     const logger = createLogger({ level: 'silent' });
     const registry = new ToolRegistry({ policy: { readOnly: true, requireConfirmation: true } });
     registry.registerModule(mod);
-    const engine = new ExecutionEngine({ registry, logger, getAuthClient: async () => ({}) });
+    const engine = new ExecutionEngine({ registry, logger, getAuthClient: async () => ({}) as never });
 
     const res = await engine.execute({ toolName: 'google_meta_discover_apis', rawArgs: {} });
     const data = res.data as { count: number; apis: Array<{ name: string; approvedForExecution: boolean }> };

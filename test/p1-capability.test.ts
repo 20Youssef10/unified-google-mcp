@@ -31,7 +31,7 @@ async function runTool(
   const engine = new ExecutionEngine({
     registry,
     logger: createLogger({ level: 'silent' }),
-    getAuthClient: async () => authClient,
+    getAuthClient: async () => authClient as never,
   });
   return await engine.execute({ toolName, rawArgs });
 }

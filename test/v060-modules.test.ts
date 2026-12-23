@@ -197,7 +197,7 @@ describe('v0.6.0 — P0 quick fixes', () => {
         },
       ],
     });
-    const engine = new ExecutionEngine({ registry, logger, getAuthClient: async () => authClient });
+    const engine = new ExecutionEngine({ registry, logger, getAuthClient: async () => authClient as never });
     const server = new McpServer({ name: 'calendar-test', version: '1.0.0' }, { capabilities: { resources: { subscribe: true, listChanged: true } } });
     registerMcpResources(server, {
       engine,
@@ -282,7 +282,7 @@ describe('v0.6.0 — deferred tool discovery facade', () => {
   function makeEngine() {
     const registry = new ToolRegistry({ policy: { readOnly: false, requireConfirmation: true } });
     let engineRef!: ExecutionEngine;
-    engineRef = new ExecutionEngine({ registry, logger, getAuthClient: async () => authClient });
+    engineRef = new ExecutionEngine({ registry, logger, getAuthClient: async () => authClient as never });
     registry.registerModule(createMetaModule(registry, { getEngine: () => engineRef }));
     registry.registerModule({
       id: 'test:tools',
@@ -549,7 +549,7 @@ describe('v0.6.0 — MCP Tasks (LRO handles with polling + cancel)', () => {
     const tasks = new McpTaskManager(logger);
     const registry = new ToolRegistry({ policy: { readOnly: false, requireConfirmation: true } });
     registry.registerModule(makeFakeLroModule(() => getHandler));
-    const engine = new ExecutionEngine({ registry, logger, getAuthClient: async () => authClient });
+    const engine = new ExecutionEngine({ registry, logger, getAuthClient: async () => authClient as never });
     const createTool = registry.getTool('google_vertex_create_batch_prediction_job')!;
     const handle = tasks.onCreateResult(createTool, 'default', {
       job: 'projects/p/locations/l/batchPredictionJobs/9',

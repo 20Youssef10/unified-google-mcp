@@ -26,7 +26,7 @@ function mockFetch(payload: unknown) {
 async function runTool(mod: IntegrationModule, toolName: string, rawArgs: Record<string, unknown>) {
   const registry = new ToolRegistry({ policy: { readOnly: false, requireConfirmation: true } });
   registry.registerModule(mod);
-  const engine = new ExecutionEngine({ registry, logger: createLogger({ level: 'silent' }), getAuthClient: async () => authClient });
+  const engine = new ExecutionEngine({ registry, logger: createLogger({ level: 'silent' }), getAuthClient: async () => authClient as never });
   return await engine.execute({ toolName, rawArgs });
 }
 

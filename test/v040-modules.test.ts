@@ -80,7 +80,7 @@ async function runTool(
   const engine = new ExecutionEngine({
     registry,
     logger: createLogger({ level: 'silent' }),
-    getAuthClient: async () => authClient,
+    getAuthClient: async () => authClient as never,
     apiKey: opts.apiKey,
   });
   return await engine.execute({ toolName, rawArgs });
@@ -954,7 +954,7 @@ describe('v0.4.0 — Discovery inspection and caching', () => {
     const mod = createDiscoveryMetaModule({ fetchFn: mockFetch, manifestPath });
     const registry = new ToolRegistry({ policy: { readOnly: true, requireConfirmation: true } });
     registry.registerModule(mod);
-    const engine = new ExecutionEngine({ registry, logger: createLogger({ level: 'silent' }), getAuthClient: async () => ({}) });
+    const engine = new ExecutionEngine({ registry, logger: createLogger({ level: 'silent' }), getAuthClient: async () => ({}) as never });
     const res = await engine.execute({ toolName: 'google_meta_discover_apis', rawArgs: {} });
     const data = res.data as { apis: Array<{ name: string; approvedForExecution: boolean }> };
     expect(data.apis.find((a) => a.name === 'pagespeedonline')?.approvedForExecution).toBe(true);
@@ -984,7 +984,7 @@ describe('v0.4.0 — Discovery inspection and caching', () => {
     const mod = createDiscoveryMetaModule({ fetchFn: mockFetch, cacheDir });
     const registry = new ToolRegistry({ policy: { readOnly: true, requireConfirmation: true } });
     registry.registerModule(mod);
-    const engine = new ExecutionEngine({ registry, logger: createLogger({ level: 'silent' }), getAuthClient: async () => ({}) });
+    const engine = new ExecutionEngine({ registry, logger: createLogger({ level: 'silent' }), getAuthClient: async () => ({}) as never });
 
     const first = await engine.execute({
       toolName: 'google_meta_inspect_api',

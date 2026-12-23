@@ -29,7 +29,7 @@ async function runTool(mod: IntegrationModule, toolName: string, rawArgs: Record
   registry.registerModule(mod);
   const engine = new ExecutionEngine({
     registry, logger: createLogger({ level: 'silent' }),
-    getAuthClient: async () => authClient,
+    getAuthClient: async () => authClient as never,
   });
   return await engine.execute({ toolName, rawArgs });
 }

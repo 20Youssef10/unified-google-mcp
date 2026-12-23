@@ -46,7 +46,7 @@ describe('Discovery Approved REST Adapter & Official MCP Connector', () => {
     const engine = new ExecutionEngine({
       registry,
       logger: createLogger({ level: 'silent' }),
-      getAuthClient: async () => ({}),
+      getAuthClient: async () => ({}) as never,
       apiKey: 'fake-key',
     });
 
@@ -107,7 +107,7 @@ describe('Maps Module & Extended Registration', () => {
     const mapsEngine = new ExecutionEngine({
       registry: mapsReg,
       logger: createLogger({ level: 'silent' }),
-      getAuthClient: async () => ({}),
+      getAuthClient: async () => ({}) as never,
       apiKey: 'test-key',
     });
     const res = await mapsEngine.execute({

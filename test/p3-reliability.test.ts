@@ -32,7 +32,7 @@ function engineWith(tool: ToolDefinition<any>, extra: ConstructorParameters<type
   const registry = new ToolRegistry({ policy: { readOnly: false, requireConfirmation: false } });
   registry.registerDynamicTool(tool);
   return new ExecutionEngine({
-    registry, logger, getAuthClient: async () => ({}), ...extra,
+    registry, logger, getAuthClient: async () => ({}) as never, ...extra,
   });
 }
 
@@ -82,19 +82,19 @@ describe('P3 #18 — Reliability primitives', () => {
     }));
     const { tool } = writeTool('w1', 'write');
     const pf = new ToolPolicyFile(file);
-    await expect(engineWith(tool, { policyFile: pf }).execute({ toolName: 'w1' })).resolves.toMatchObject({ ok: true });
+    await expect(engineWith(tool, { policyFile: pf }).execute({ toolName: 'w1', rawArgs: {} })).resolves.toMatchObject({ ok: true });
 
     const denyTool = writeTool('dangerous', 'write');
-    await expect(engineWith(denyTool.tool, { policyFile: pf }).execute({ toolName: 'dangerous' })).rejects.toMatchObject({ code: 'POLICY_DENIED' });
+    await expect(engineWith(denyTool.tool, { policyFile: pf }).execute({ toolName: 'dangerous', rawArgs: {} })).rejects.toMatchObject({ code: 'POLICY_DENIED' });
     const guardedTool = writeTool('guarded', 'write');
-    await expect(engineWith(guardedTool.tool, { policyFile: pf }).execute({ toolName: 'guarded' })).rejects.toMatchObject({ code: 'CONFIRMATION_REQUIRED' });
-    await expect(engineWith(guardedTool.tool, { policyFile: pf }).execute({ toolName: 'guarded', confirmed: true })).resolves.toMatchObject({ ok: true });
+    await expect(engineWith(guardedTool.tool, { policyFile: pf }).execute({ toolName: 'guarded', rawArgs: {} })).rejects.toMatchObject({ code: 'CONFIRMATION_REQUIRED' });
+    await expect(engineWith(guardedTool.tool, { policyFile: pf }).execute({ toolName: 'guarded', rawArgs: {}, confirmed: true })).resolves.toMatchObject({ ok: true });
     const restTool = writeTool('restricted', 'write');
     await expect(engineWith(restTool.tool, { policyFile: pf }).execute({ toolName: 'restricted', rawArgs: { value: 'bob@external.com' } })).rejects.toMatchObject({ code: 'POLICY_DENIED' });
 
     // invalid JSON fails closed
     writeFileSync(file, '{not json');
-    await expect(engineWith(tool, { policyFile: pf }).execute({ toolName: 'w1' })).rejects.toMatchObject({ code: 'POLICY_DENIED' });
+    await expect(engineWith(tool, { policyFile: pf }).execute({ toolName: 'w1', rawArgs: {} })).rejects.toMatchObject({ code: 'POLICY_DENIED' });
   });
 });
 
