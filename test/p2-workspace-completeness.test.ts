@@ -37,7 +37,7 @@ function src(rel: string): string {
 describe('P2 #11 — Workspace completeness (live-Discovery-verified shapes)', () => {
   it('registers all 23 completeness tools', () => {
     expect(workspaceCompletenessModule.tools).toHaveLength(23);
-    const { registry } = createPlatform({ config: loadConfig({ MCP_PROXY_ENABLED: 'false' }), logger: createLogger({ level: 'silent' }) });
+    const { registry } = createPlatform({ config: loadConfig({ MCP_PROXY_ENABLED: 'false', READ_ONLY: 'false' }), logger: createLogger({ level: 'silent' }) });
     const names = registry.listTools().map((t) => t.name);
     for (const name of [
       'google_drive_export_file', 'google_drive_create_shared_drive', 'google_drive_create_permission',

@@ -100,7 +100,7 @@ afterEach(() => {
 
 describe('v0.3.0 — Full Registration Matrix', () => {
   it('registers every new Workspace, Cloud and Firebase module and tool', () => {
-    const config = loadConfig({});
+    const config = loadConfig({ READ_ONLY: 'false' });
     const { registry } = createPlatform({ config, logger: createLogger({ level: 'silent' }) });
     const names = registry.listTools().map((t) => t.name);
 

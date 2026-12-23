@@ -43,7 +43,7 @@ async function runModuleTool(
 
 describe('Expanded Module Registration', () => {
   it('registers every new module: Forms, Cloud Platform, Gemini, Services, plus expanded Gmail/Drive/Sheets/Maps/YouTube/Chat', () => {
-    const config = loadConfig({});
+    const config = loadConfig({ READ_ONLY: 'false' });
     const { registry } = createPlatform({ config, logger: createLogger({ level: 'silent' }) });
     const names = registry.listTools().map((t) => t.name);
 

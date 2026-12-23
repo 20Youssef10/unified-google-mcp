@@ -52,7 +52,7 @@ const BASE_TOOLS = [
 
 describe('P1 #6 — Cloud write paths (live-Discovery-verified shapes)', () => {
   it('registers the 24 base tools and gates the 6 opt-in tools off by default', () => {
-    const { registry } = createPlatform({ config: loadConfig({ MCP_PROXY_ENABLED: 'false' }), logger: createLogger({ level: 'silent' }) });
+    const { registry } = createPlatform({ config: loadConfig({ MCP_PROXY_ENABLED: 'false', READ_ONLY: 'false' }), logger: createLogger({ level: 'silent' }) });
     const names = registry.listTools().map((t) => t.name);
     for (const name of BASE_TOOLS) expect(names, name).toContain(name);
     expect(names).not.toContain('google_cloud_secretmanager_create_secret');

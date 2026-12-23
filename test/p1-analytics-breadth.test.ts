@@ -37,7 +37,7 @@ function src(rel: string): string {
 describe('P1 #10 — Analytics & marketing breadth (live-Discovery-verified shapes)', () => {
   it('registers all 16 analytics breadth tools', () => {
     expect(analyticsBreadthModule.tools).toHaveLength(16);
-    const { registry } = createPlatform({ config: loadConfig({ MCP_PROXY_ENABLED: 'false' }), logger: createLogger({ level: 'silent' }) });
+    const { registry } = createPlatform({ config: loadConfig({ MCP_PROXY_ENABLED: 'false', READ_ONLY: 'false' }), logger: createLogger({ level: 'silent' }) });
     const names = registry.listTools().map((t) => t.name);
     for (const name of [
       'google_youtube_analytics_query', 'google_analytics_create_property', 'google_analytics_update_property',

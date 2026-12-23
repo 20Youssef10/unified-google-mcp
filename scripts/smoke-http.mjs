@@ -122,7 +122,7 @@ const transport = new StreamableHTTPClientTransport(new URL(`${base}/mcp`), {
 const client = new Client({ name: 'http-smoke', version: '0.0.0' });
 await client.connect(transport);
 const { tools } = await client.listTools();
-check('HTTP_TOOL_COUNT', tools.length === 389);
+check('HTTP_TOOL_COUNT', tools.length === 706);
 const health = await client.callTool({ name: 'google_meta_health', arguments: {} });
 check('HTTP_HEALTH_OK', health.structuredContent?.data?.status === "ok");
 const gmail = await client.callTool({ name: 'google_gmail_search_messages', arguments: { query: 'x' } });

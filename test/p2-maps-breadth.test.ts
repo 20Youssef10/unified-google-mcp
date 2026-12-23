@@ -33,7 +33,7 @@ function src(rel: string): string {
 describe('P2 #12 — Maps breadth (live-Discovery-verified shapes)', () => {
   it('registers all 8 Maps breadth tools', () => {
     expect(createMapsBreadthModule().tools).toHaveLength(8);
-    const { registry } = createPlatform({ config: loadConfig({ MCP_PROXY_ENABLED: 'false' }), logger: createLogger({ level: 'silent' }) });
+    const { registry } = createPlatform({ config: loadConfig({ MCP_PROXY_ENABLED: 'false', READ_ONLY: 'false' }), logger: createLogger({ level: 'silent' }) });
     const names = registry.listTools().map((t) => t.name);
     for (const name of [
       'google_maps_autocomplete', 'google_maps_place_photo', 'google_maps_solar_building_insights',

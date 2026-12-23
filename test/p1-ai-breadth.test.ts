@@ -40,7 +40,7 @@ function src(rel: string): string {
 describe('P1 #9 — AI breadth (live-Discovery-verified shapes)', () => {
   it('registers all 18 AI breadth tools', () => {
     expect(aiBreadthModule.tools).toHaveLength(18);
-    const { registry } = createPlatform({ config: loadConfig({ MCP_PROXY_ENABLED: 'false' }), logger: createLogger({ level: 'silent' }) });
+    const { registry } = createPlatform({ config: loadConfig({ MCP_PROXY_ENABLED: 'false', READ_ONLY: 'false' }), logger: createLogger({ level: 'silent' }) });
     const names = registry.listTools().map((t) => t.name);
     for (const name of [
       'google_gemini_batch_generate', 'google_gemini_list_batches', 'google_gemini_create_file_search_store',

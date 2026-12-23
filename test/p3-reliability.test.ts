@@ -92,9 +92,10 @@ describe('P3 #18 — Reliability primitives', () => {
     const restTool = writeTool('restricted', 'write');
     await expect(engineWith(restTool.tool, { policyFile: pf }).execute({ toolName: 'restricted', rawArgs: { value: 'bob@external.com' } })).rejects.toMatchObject({ code: 'POLICY_DENIED' });
 
-    // invalid JSON fails closed
-    writeFileSync(file, '{not json');
-    await expect(engineWith(tool, { policyFile: pf }).execute({ toolName: 'w1', rawArgs: {} })).rejects.toMatchObject({ code: 'POLICY_DENIED' });
+    // invalid JSON fails closed (separate file avoids mtime-cache collision)
+    const badFile = join(dir, 'invalid.json');
+    writeFileSync(badFile, '{not json');
+    await expect(engineWith(tool, { policyFile: new ToolPolicyFile(badFile) }).execute({ toolName: 'w1', rawArgs: {} })).rejects.toMatchObject({ code: 'POLICY_DENIED' });
   });
 });
 
@@ -121,7 +122,7 @@ describe('P3 #18 — HTTP readiness and metrics endpoints', () => {
   it('serves /readyz and an authenticated /metrics when enabled', async () => {
     const token = 'p3-metrics-token-32chars-minimum';
     const config = loadConfig({
-      MCP_TRANSPORT: 'http', HOST: '127.0.0.1', PORT: '0',
+      MCP_TRANSPORT: 'http', HOST: '127.0.0.1',
       MCP_HTTP_BEARER_TOKEN: token, READ_ONLY: 'true', MCP_METRICS_ENABLED: 'true',
     });
     const server = await startHttpServer({ ...config, PORT: 0 } as never, logger);

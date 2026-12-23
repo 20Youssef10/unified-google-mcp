@@ -37,7 +37,7 @@ function src(rel: string): string {
 describe('P2 #13 — Cloud ops extras (live-Discovery-verified shapes)', () => {
   it('registers all 24 Cloud ops extra tools', () => {
     expect(cloudOpsExtrasModule.tools).toHaveLength(24);
-    const { registry } = createPlatform({ config: loadConfig({ MCP_PROXY_ENABLED: 'false' }), logger: createLogger({ level: 'silent' }) });
+    const { registry } = createPlatform({ config: loadConfig({ MCP_PROXY_ENABLED: 'false', READ_ONLY: 'false' }), logger: createLogger({ level: 'silent' }) });
     const names = registry.listTools().map((t) => t.name);
     for (const name of [
       'google_cloud_monitoring_create_notification_channel', 'google_cloud_logging_write_entries',

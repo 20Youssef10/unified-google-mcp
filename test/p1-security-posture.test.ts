@@ -40,7 +40,7 @@ function src(rel: string): string {
 describe('P1 #7 — Security posture APIs (live-Discovery-verified shapes)', () => {
   it('registers all 21 security posture tools on the platform', () => {
     expect(securityPostureModule.tools).toHaveLength(21);
-    const { registry } = createPlatform({ config: loadConfig({ MCP_PROXY_ENABLED: 'false' }), logger: createLogger({ level: 'silent' }) });
+    const { registry } = createPlatform({ config: loadConfig({ MCP_PROXY_ENABLED: 'false', READ_ONLY: 'false' }), logger: createLogger({ level: 'silent' }) });
     const names = registry.listTools().map((t) => t.name);
     for (const name of [
       'google_securitycenter_list_sources', 'google_securitycenter_list_findings', 'google_securitycenter_set_finding_state',

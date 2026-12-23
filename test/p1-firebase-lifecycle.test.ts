@@ -39,7 +39,7 @@ function src(rel: string): string {
 
 describe('P1 #8 — Firebase user lifecycle (live-Discovery-verified shapes)', () => {
   it('registers 19 base tools and gates the 4 Crashlytics alpha tools off by default', () => {
-    const { registry } = createPlatform({ config: loadConfig({ MCP_PROXY_ENABLED: 'false' }), logger: createLogger({ level: 'silent' }) });
+    const { registry } = createPlatform({ config: loadConfig({ MCP_PROXY_ENABLED: 'false', READ_ONLY: 'false' }), logger: createLogger({ level: 'silent' }) });
     const names = registry.listTools().map((t) => t.name);
     for (const name of [
       'google_firebase_auth_lookup_account', 'google_firebase_auth_update_account', 'google_firebase_auth_delete_account',

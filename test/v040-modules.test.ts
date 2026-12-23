@@ -299,7 +299,7 @@ describe('v0.4.0 — Workspace handler assertions', () => {
     await runTool(
       docsSheetsSlidesExtraModule,
       'google_docs_batch_update',
-      { documentId: 'DOC1', requests: [{ insertText: { text: 'hi' } }] },
+      { documentId: 'DOC1', requests: [{ insertText: { text: 'hi' } }], _confirm: true },
       { readOnly: false },
     );
     expect(api.calls.at(-1)?.method).toBe('documents.batchUpdate');
@@ -398,7 +398,7 @@ describe('v0.4.0 — Workspace handler assertions', () => {
     const result = await runTool(
       workspaceExtrasModule,
       'google_script_run_function',
-      { scriptId: 'SCRIPT1234567890', functionName: 'main', parameters: [1, 'x'] },
+      { scriptId: 'SCRIPT1234567890', functionName: 'main', parameters: [1, 'x'], _confirm: true },
       { readOnly: false },
     );
     expect(api.calls.at(-1)?.method).toBe('scripts.run');
@@ -519,7 +519,7 @@ describe('v0.4.0 — Cloud & Firebase handler assertions', () => {
       {
         project: 'p1',
         managedZone: 'z1',
-        additions: [{ name: 'api.example.com.', type: 'A', ttl: 300, rrdatas: ['1.2.3.4'] }],
+        additions: [{ name: 'api.example.com.', type: 'A', ttl: 300, rrdatas: ['1.2.3.4'] }], _confirm: true,
       },
       { readOnly: false },
     );
@@ -579,7 +579,7 @@ describe('v0.4.0 — Cloud & Firebase handler assertions', () => {
     await runTool(
       firebaseExtraModule,
       'google_rules_release_ruleset',
-      { project: 'p1', releaseName: 'cloud.firestore', rulesetName: 'projects/p1/rulesets/r9' },
+      { project: 'p1', releaseName: 'cloud.firestore', rulesetName: 'projects/p1/rulesets/r9', _confirm: true },
       { readOnly: false },
     );
     expect(api.calls.at(-1)?.method).toBe('projects.releases.create');

@@ -37,7 +37,7 @@ function src(rel: string): string {
 describe('P2 #14 — Classic + premium AI extras (live-Discovery-verified shapes)', () => {
   it('registers all 13 classic AI extra tools', () => {
     expect(classicAiExtrasModule.tools).toHaveLength(13);
-    const { registry } = createPlatform({ config: loadConfig({ MCP_PROXY_ENABLED: 'false' }), logger: createLogger({ level: 'silent' }) });
+    const { registry } = createPlatform({ config: loadConfig({ MCP_PROXY_ENABLED: 'false', READ_ONLY: 'false' }), logger: createLogger({ level: 'silent' }) });
     const names = registry.listTools().map((t) => t.name);
     for (const name of [
       'google_translate_batch_translate_text', 'google_translate_document', 'google_translate_detect_language',

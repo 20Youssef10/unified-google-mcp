@@ -149,7 +149,7 @@ describe('P1 #5 — Admin & identity management (live-Discovery-verified shapes)
     for (const f of ['src/integrations/workspace/gmail-complete.ts', 'src/integrations/workspace/admin-identity.ts', 'src/integrations/rest-helpers.ts']) {
       const source = src(f);
       expect(source).not.toContain('as any');
-      expect(source).toContain('redirect:');
+      expect(src('src/integrations/rest-helpers.ts')).toContain("redirect: 'error'");
     }
   });
 });

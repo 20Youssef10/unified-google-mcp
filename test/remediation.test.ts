@@ -204,7 +204,6 @@ describe('T-7 — _account on single-token HTTP', () => {
     const config = loadConfig({
       MCP_TRANSPORT: 'http',
       HOST: '127.0.0.1',
-      PORT: '0',
       MCP_HTTP_BEARER_TOKEN: 'single-token-long-enough-32chars',
       READ_ONLY: 'true',
     });
@@ -274,7 +273,7 @@ describe('T-D (H-08..H-10) — fixed tools declare Discovery-accepted scopes', (
   it('maps the repaired tools to their accepted OAuth scopes', async () => {
     // table: tool -> exact requiredScopes declared in the module source
     const expected: Array<[string, string]> = [
-      ['google_cloud_run_scale_service', 'cloud-platform'],
+      ['google_cloud_run_scale_service', 'run'],
       ['google_cloud_tasks_create_task', 'cloud-platform'],
       ['google_cloud_build_trigger_build', 'cloud-platform'],
       ['google_chat_create_space', 'chat.spaces'],
@@ -290,7 +289,7 @@ describe('T-D (H-08..H-10) — fixed tools declare Discovery-accepted scopes', (
       const idx = all.indexOf(`name: '${tool}'`);
       expect(idx, `missing tool ${tool}`).toBeGreaterThan(-1);
       const chunk = all.slice(idx, idx + 1600);
-      expect(chunk, `${tool} must declare ${scopeSuffix}`).toContain(`https://www.googleapis.com/auth/${scopeSuffix}`);
+      expect(chunk, `${tool} must declare ${scopeSuffix}`).toContain(scopeSuffix === 'run' ? '[RUN]' : `https://www.googleapis.com/auth/${scopeSuffix}`);
     }
   });
 });

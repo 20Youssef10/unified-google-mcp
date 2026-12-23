@@ -35,9 +35,9 @@ function src(rel: string): string {
 }
 
 describe('P3 #17 — Licensing, Chrome Management, Apps Marketplace, Classroom rosters', () => {
-  it('registers all 27 premium-suite tools', () => {
-    expect(premiumSuiteModule.tools).toHaveLength(27);
-    const { registry } = createPlatform({ config: loadConfig({ MCP_PROXY_ENABLED: 'false' }), logger: createLogger({ level: 'silent' }) });
+  it('registers all 26 premium-suite tools', () => {
+    expect(premiumSuiteModule.tools).toHaveLength(26);
+    const { registry } = createPlatform({ config: loadConfig({ MCP_PROXY_ENABLED: 'false', READ_ONLY: 'false' }), logger: createLogger({ level: 'silent' }) });
     const names = registry.listTools().map((t) => t.name);
     for (const name of [
       'google_licensing_list_assignments', 'google_licensing_assign_license', 'google_licensing_delete_assignment',
