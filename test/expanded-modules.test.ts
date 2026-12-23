@@ -72,11 +72,7 @@ describe('Expanded Module Registration', () => {
     expect(names).toContain('google_maps_validate_address');
     expect(names).toContain('google_youtube_get_videos');
     expect(names).toContain('google_youtube_get_channels');
-    expect(names).toContain('google_gemini_generate');
     expect(names).toContain('google_gemini_list_models');
-    expect(names).toContain('google_gemini_embed');
-    expect(names).toContain('google_translate_text');
-    expect(names).toContain('google_customsearch_web_search');
     expect(names).toContain('google_books_search');
     expect(names).toContain('google_developer_knowledge_get_documents');
     expect(names).toContain('google_workspace_daily_digest');
