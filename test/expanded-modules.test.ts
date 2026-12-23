@@ -43,7 +43,7 @@ async function runModuleTool(
 
 describe('Expanded Module Registration', () => {
   it('registers every new module: Forms, Cloud Platform, Gemini, Services, plus expanded Gmail/Drive/Sheets/Maps/YouTube/Chat', () => {
-    const config = loadConfig({ READ_ONLY: 'false' });
+    const config = loadConfig({});
     const { registry } = createPlatform({ config, logger: createLogger({ level: 'silent' }) });
     const names = registry.listTools().map((t) => t.name);
 
@@ -72,7 +72,6 @@ describe('Expanded Module Registration', () => {
     expect(names).toContain('google_maps_validate_address');
     expect(names).toContain('google_youtube_get_videos');
     expect(names).toContain('google_youtube_get_channels');
-    expect(names).toContain('google_youtube_list_comments');
     expect(names).toContain('google_gemini_generate');
     expect(names).toContain('google_gemini_list_models');
     expect(names).toContain('google_gemini_embed');

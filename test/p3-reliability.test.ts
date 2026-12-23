@@ -77,7 +77,7 @@ describe('P3 #18 — Reliability primitives', () => {
       tools: {
         dangerous: { effect: 'deny' },
         guarded: { effect: 'confirm' },
-        restricted: { denyArgPatterns: ['@external\\.com$'] },
+        restricted: { denyArgPatterns: ['@external\\.com'] },
       },
     }));
     const { tool } = writeTool('w1', 'write');

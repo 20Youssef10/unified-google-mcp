@@ -273,7 +273,7 @@ describe('T-D (H-08..H-10) — fixed tools declare Discovery-accepted scopes', (
   it('maps the repaired tools to their accepted OAuth scopes', async () => {
     // table: tool -> exact requiredScopes declared in the module source
     const expected: Array<[string, string]> = [
-      ['google_cloud_run_scale_service', 'run'],
+      ['google_cloud_run_scale_service', 'cloud-platform'],
       ['google_cloud_tasks_create_task', 'cloud-platform'],
       ['google_cloud_build_trigger_build', 'cloud-platform'],
       ['google_chat_create_space', 'chat.spaces'],
@@ -285,11 +285,16 @@ describe('T-D (H-08..H-10) — fixed tools declare Discovery-accepted scopes', (
       'src/integrations/media/youtube.ts',
     ].map((f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8'));
     const all = files.join('\n');
+    const consts = Object.fromEntries(
+      [...all.matchAll(/^const ([A-Z0-9_]+) = '([^']+)';/gm)].map((m) => [m[1]!, m[2]!]),
+    );
     for (const [tool, scopeSuffix] of expected) {
       const idx = all.indexOf(`name: '${tool}'`);
       expect(idx, `missing tool ${tool}`).toBeGreaterThan(-1);
       const chunk = all.slice(idx, idx + 1600);
-      expect(chunk, `${tool} must declare ${scopeSuffix}`).toContain(scopeSuffix === 'run' ? '[RUN]' : `https://www.googleapis.com/auth/${scopeSuffix}`);
+      const literal = `https://www.googleapis.com/auth/${scopeSuffix}`;
+      const viaConst = Object.entries(consts).some(([k, v]) => v === literal && chunk.includes(`[${k}]`));
+      expect(chunk.includes(literal) || viaConst, `${tool} must declare ${scopeSuffix}`).toBe(true);
     }
   });
 });

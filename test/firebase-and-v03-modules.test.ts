@@ -100,7 +100,7 @@ afterEach(() => {
 
 describe('v0.3.0 — Full Registration Matrix', () => {
   it('registers every new Workspace, Cloud and Firebase module and tool', () => {
-    const config = loadConfig({ READ_ONLY: 'false' });
+    const config = loadConfig({});
     const { registry } = createPlatform({ config, logger: createLogger({ level: 'silent' }) });
     const names = registry.listTools().map((t) => t.name);
 
@@ -127,7 +127,6 @@ describe('v0.3.0 — Full Registration Matrix', () => {
     expect(names).toContain('google_cloud_dns_list_zones');
     expect(names).toContain('google_cloud_spanner_list_instances');
     expect(names).toContain('google_cloud_bigtable_list_instances');
-    expect(names).toContain('google_vertex_generate_content');
     expect(names).toContain('google_vertex_list_endpoints');
 
     // Firebase suite

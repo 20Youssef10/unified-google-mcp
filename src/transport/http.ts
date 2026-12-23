@@ -483,7 +483,11 @@ export async function startHttpServer(config: AppConfig, logger: AppLogger) {
           accessSync(storePath, constants.R_OK);
           if (!statSync(storePath).isFile()) throw new Error('token store path is not a file');
         } else {
-          accessSync(dirname(storePath), constants.W_OK | constants.X_OK);
+          // A fresh deployment has no .data directory yet; the encrypted
+          // token store creates it on demand. Only an existing unwritable
+          // parent makes the server not ready.
+          const parent = dirname(storePath);
+          if (existsSync(parent)) accessSync(parent, constants.W_OK | constants.X_OK);
         }
         sendJson(res, 200, { status: 'ready' });
       } catch {

@@ -694,7 +694,10 @@ describe('v0.6.0 — OAuth AS state persistence (FileOAuthStateStore)', () => {
       const accessToken = (tokenResponse.json as Record<string, string>).access_token;
       expect(accessToken).toBeTruthy();
 
-      await new Promise((resolve) => setTimeout(resolve, 400)); // let the debounced write land
+      // Wait for the debounced encrypted write (poll rather than fixed sleep).
+      for (let i = 0; i < 30 && !existsSync(statePath); i += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
 
       const raw = await readFile(statePath, 'utf8');
       expect(raw).not.toContain(accessToken); // encrypted at rest
