@@ -89,6 +89,7 @@ export const DEFAULT_ENABLED_MODULES = [
   'services:search',
   'services:translate-glossaries',
   'analytics:ga4',
+  'services:analytics-breadth',
   'developer:knowledge',
   'developer:proxy',
   'discovery',
