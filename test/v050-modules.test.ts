@@ -814,7 +814,7 @@ describe('v0.5.0 — OAuth 2.1 authorization server (RFC 8414 / 7591 / 6749 + PK
       { grant_type: 'refresh_token', refresh_token: initialRefreshToken, client_id: clientId },
       { clientId, clientSecret: undefined },
     ) as { json: Record<string, string> };
-    expect((refreshed as { status: number }).status).toBe(200);
+    expect((refreshed as unknown as { status: number }).status).toBe(200);
     const newAccess = refreshed.json.access_token as string;
     // OAuth 2.1: every use issues a NEW refresh token — the presented one dies.
     const rotatedRefreshToken = refreshed.json.refresh_token as string;

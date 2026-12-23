@@ -39,7 +39,7 @@ await client.connect(transport);
 
 const init = await client.listTools();
 const toolNames = init.tools.map((t) => t.name);
-check('TOOL_COUNT', toolNames.length === 706);
+check('TOOL_COUNT', toolNames.length === 706, `(actual ${toolNames.length})`);
 check('HAS_META_HEALTH', toolNames.includes('google_meta_health'));
 check('HAS_GEMINI', toolNames.includes('google_gemini_generate'));
 check('HAS_DIRECTIONS', toolNames.includes('google_maps_get_directions'));
@@ -166,7 +166,7 @@ check('TRIAGE_PROMPT_RENDERS', JSON.stringify(rendered).includes('google_gmail_s
 const health = await client.callTool({ name: 'google_meta_health', arguments: {} });
 const healthStructured = health.structuredContent;
 check('HEALTH_STATUS', healthStructured?.data?.status === 'ok');
-check('HEALTH_TOOLCOUNT', healthStructured?.data?.toolCount === 706);
+check('HEALTH_TOOLCOUNT', healthStructured?.data?.toolCount === 706, `(actual ${healthStructured?.data?.toolCount})`);
 check('HEALTH_NODEVERSION', Boolean(healthStructured?.data?.nodeVersion));
 
 const listTools = await client.callTool({

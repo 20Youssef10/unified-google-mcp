@@ -414,7 +414,7 @@ describe('SEC-003 — OAuth AS client/token isolation', () => {
     const refreshToken = first.json.refresh_token as string;
 
     const refreshed = server.token({ grant_type: 'refresh_token', refresh_token: refreshToken }, creds) as { json: Record<string, string> };
-    expect((refreshed as { status: number }).status).toBe(200);
+    expect((refreshed as unknown as { status: number }).status).toBe(200);
     expect(refreshed.json.refresh_token).not.toBe(refreshToken); // rotated
     const newAccess = refreshed.json.access_token as string;
 
