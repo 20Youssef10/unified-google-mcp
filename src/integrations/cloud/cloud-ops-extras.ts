@@ -394,7 +394,7 @@ export const cloudOpsExtrasModule: IntegrationModule = {
       service: 'cloud_storage',
       title: 'Update GCS Object Metadata',
       description: 'Patch metadata of a GCS object (storage.objects.patch).',
-      inputSchema: z.object({ bucket: z.string().min(1), object: z.string().min(1), metadata: z.record(z.string(), z.string()).min(1), contentType: z.string().optional() }),
+      inputSchema: z.object({ bucket: z.string().min(1), object: z.string().min(1), metadata: z.record(z.string(), z.string()).refine((v) => Object.keys(v).length > 0, 'At least one entry is required.'), contentType: z.string().optional() }),
       requiredScopes: [CLOUD_PLATFORM],
       riskLevel: 'write',
       tier: 'extended',

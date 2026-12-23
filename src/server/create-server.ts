@@ -59,6 +59,8 @@ import { aiBreadthModule } from '../integrations/ai/ai-breadth.js';
 import { analyticsBreadthModule } from '../integrations/services/analytics-breadth.js';
 import { createCloudAiModule } from '../integrations/cloud/cloud-ai.js';
 import { cloudExtrasModule } from '../integrations/cloud/cloud-extras.js';
+import { cloudOpsExtrasModule as cloudOpsExtrasV2Module } from '../integrations/cloud/cloud-ops-extras.js';
+import { classicAiExtrasModule } from '../integrations/cloud/classic-ai-extras.js';
 import { documentAiModule } from '../integrations/cloud/documentai.js';
 import { vertexJobsModule } from '../integrations/cloud/vertex-jobs.js';
 import { cloudTraceModule } from '../integrations/cloud/cloud-trace.js';

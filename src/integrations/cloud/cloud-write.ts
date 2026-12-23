@@ -108,7 +108,7 @@ export function createCloudWriteModule(options: CloudWriteOptions = {}): Integra
       description: 'Replace the metadata of a VM instance (compute.instances.setMetadata).',
       inputSchema: z.object({
         project: z.string().min(1), zone: z.string().min(1), instance: z.string().min(1),
-        metadata: z.record(z.string(), z.string()).min(1),
+        metadata: z.record(z.string(), z.string()).refine((v) => Object.keys(v).length > 0, 'At least one entry is required.'),
       }),
       requiredScopes: [COMPUTE],
       riskLevel: 'write',
@@ -127,7 +127,7 @@ export function createCloudWriteModule(options: CloudWriteOptions = {}): Integra
       description: 'Set labels on a VM instance (compute.instances.setLabels).',
       inputSchema: z.object({
         project: z.string().min(1), zone: z.string().min(1), instance: z.string().min(1),
-        labels: z.record(z.string(), z.string()).min(1),
+        labels: z.record(z.string(), z.string()).refine((v) => Object.keys(v).length > 0, 'At least one entry is required.'),
         labelFingerprint: z.string().min(1),
       }),
       requiredScopes: [COMPUTE],

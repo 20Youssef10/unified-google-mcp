@@ -61,7 +61,7 @@ function extractBodies(payload: unknown): { textPlain?: string; textHtml?: strin
       }
     }
   };
-  walk(payload);
+  walk(payload as MessagePartLike);
   return out;
 }
 

@@ -67,7 +67,7 @@ export function createWorkspaceSearchModule(getEngine: () => ExecutionEngine): I
         tier: 'core',
         async handler(input, ctx) {
           const engine = getEngine();
-          const steps = input.sources.map((source) => {
+          const steps = input.sources.map((source: Source) => {
             switch (source) {
               case 'gmail':
                 return { step: 'gmail', tool: 'google_gmail_search_messages', args: { query: input.query, maxResults: input.perSource } };
@@ -89,14 +89,14 @@ export function createWorkspaceSearchModule(getEngine: () => ExecutionEngine): I
           const outcome = await runSteps(engine, ctx.accountId, ctx.requestId, steps);
           const bySource: Record<string, WorkflowStepOutcome> = {};
           for (const step of outcome.steps) bySource[step.step] = step;
-          const results = input.sources.flatMap((source) => collect(bySource[source]?.ok ? bySource[source]?.data : undefined, source, input.perSource));
+          const results = input.sources.flatMap((source: Source) => collect(bySource[source]?.ok ? bySource[source]?.data : undefined, source, input.perSource));
           return {
             query: input.query,
             sources: input.sources,
             results,
             resultCount: results.length,
             partialFailure: outcome.partialFailure,
-            sourceStatus: input.sources.map((source) => ({
+            sourceStatus: input.sources.map((source: Source) => ({
               source,
               ok: bySource[source]?.ok === true,
               ...(bySource[source]?.ok === false ? { error: bySource[source]?.error } : {}),

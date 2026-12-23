@@ -108,7 +108,7 @@ export const vertexJobsModule: IntegrationModule = {
           },
           { signal: ctx.abortSignal },
         );
-        const jobs = ((res.data).batchPredictionJobs ?? []).map((job: BatchPredictionJobView) => ({
+        const jobs = (((res.data).batchPredictionJobs ?? []) as Array<BatchPredictionJobView>).map((job) => ({
           name: job.name,
           displayName: job.displayName,
           state: job.state,
@@ -234,7 +234,7 @@ export const vertexJobsModule: IntegrationModule = {
           },
           { signal: ctx.abortSignal },
         );
-        const jobs = ((res.data).tuningJobs ?? []).map((job: TuningJobView) => ({
+        const jobs = (((res.data).tuningJobs ?? []) as Array<TuningJobView>).map((job) => ({
           name: job.name,
           description: job.description,
           state: job.state,

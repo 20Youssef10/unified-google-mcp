@@ -1,5 +1,6 @@
 import { google } from 'googleapis';
 import { z } from 'zod';
+import { McpPlatformError } from '../../engine/errors.js';
 import type { IntegrationModule } from '../types.js';
 
 const DOCS_READ = 'https://www.googleapis.com/auth/documents.readonly';
