@@ -154,13 +154,6 @@ export class ResponseCache {
     }
   }
 
-  /** Invalidate entries for a tool after any successful mutating call. */
-  invalidateTool(toolName: string): void {
-    for (const key of this.store.keys()) {
-      if (key.startsWith(`${toolName}\u0000`)) this.store.delete(key);
-    }
-  }
-
   /**
    * Scoped invalidation: after a successful mutating call on `service`, drop
    * only the cached reads of that service for that account. Reads cached for
@@ -189,6 +182,7 @@ export class ResponseCache {
    * Workspace data per account. Drops entries whose service is a Workspace
    * service for that account.
    */
+  /** @remarks Public Workspace purge API (used by tests and downstream integrations). */
   purgeWorkspace(accountId: string): number {
     let purged = 0;
     for (const [key, entry] of this.store) {

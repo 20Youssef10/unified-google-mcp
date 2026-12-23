@@ -3,7 +3,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { loadConfig } from '../config/env.js';
 import { assertValidAccountId, EncryptedFileTokenStore } from '../auth/encrypted-token-store.js';
 import { OAuthManager } from '../auth/oauth-manager.js';
-import { SCOPE_PRESETS } from '../auth/types.js';
+import { SCOPE_PRESETS, toReadOnlyScopes } from '../auth/types.js';
 
 export function parseCliArgs(argv: readonly string[]): {
   command: string;
@@ -38,7 +38,11 @@ export function parseCliArgs(argv: readonly string[]): {
 
 export async function runAuthCli(argv: readonly string[]): Promise<void> {
   const config = loadConfig();
-  const { command, account, preset, scopes } = parseCliArgs(argv);
+  const { command, account, preset, scopes: requestedScopes } = parseCliArgs(argv);
+  // M-09: READ_ONLY strips write scopes before the Google consent request so
+  // the stored token never carries write authority (the security doc promises
+  // this). parseCliArgs stays pure for its unit tests.
+  const scopes = config.READ_ONLY ? toReadOnlyScopes(requestedScopes) : requestedScopes;
 
   if (command === 'help' || command === '--help' || command === '-h') {
     process.stdout.write(
@@ -88,8 +92,23 @@ export async function runAuthCli(argv: readonly string[]): Promise<void> {
   }
 
   if (command === 'revoke') {
+    // M-09: best-effort upstream revocation before deleting the local copy.
+    const bundle = await tokenStore.get(account);
+    const upstreamToken = bundle?.refreshToken ?? bundle?.accessToken;
+    if (upstreamToken) {
+      try {
+        const res = await fetch('https://oauth2.googleapis.com/revoke', {
+          method: 'POST',
+          headers: { 'content-type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({ token: upstreamToken }),
+        });
+        if (!res.ok) process.stderr.write(`Warning: Google token revocation returned HTTP ${res.status}.\n`);
+      } catch (err) {
+        process.stderr.write(`Warning: could not reach Google revocation endpoint: ${String(err)}.\n`);
+      }
+    }
     await tokenStore.delete(account);
-    process.stdout.write(`Removed stored credentials for account "${account}".\n`);
+    process.stdout.write(`Revoked upstream (best-effort) and removed stored credentials for account "${account}".\n`);
     return;
   }
 

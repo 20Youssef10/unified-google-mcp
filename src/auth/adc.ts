@@ -1,8 +1,6 @@
 import { GoogleAuth } from 'google-auth-library';
 import { McpPlatformError } from '../engine/errors.js';
 
-export type AuthMode = 'oauth' | 'adc' | 'auto';
-
 export interface AdcAuthOptions {
   /** GOOGLE_CLOUD_PROJECT if set; otherwise ADC discovers the project lazily. */
   projectId?: string;
@@ -21,11 +19,6 @@ export class AdcAuthManager {
   private readonly authsByScopeKey = new Map<string, GoogleAuth>();
 
   constructor(private readonly options: AdcAuthOptions = {}) {}
-
-  /** Cheap synchronous probe: is a service-account key file configured? */
-  isServiceAccountConfigured(): boolean {
-    return Boolean(process.env.GOOGLE_APPLICATION_CREDENTIALS);
-  }
 
   /**
    * Returns a credential-bearing GoogleAuth client for the given scopes.
@@ -56,16 +49,4 @@ export class AdcAuthManager {
     return auth;
   }
 
-  /** Best-effort project id: explicit config, then credential-detected. */
-  async getProjectId(): Promise<string | undefined> {
-    if (this.options.projectId) {
-      return this.options.projectId;
-    }
-    try {
-      const auth = new GoogleAuth({});
-      return await auth.getProjectId();
-    } catch {
-      return undefined;
-    }
-  }
 }

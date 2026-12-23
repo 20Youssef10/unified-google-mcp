@@ -284,14 +284,20 @@ export function createMapsModule(fetchFn: typeof fetch = fetch): IntegrationModu
         title: 'Get Place Details',
         description: 'Fetch full details of a place by its Places API (New) resource name or place ID, including hours, phone, website, and address components.',
         inputSchema: z.object({
-          placeId: z.string().min(1).describe('Place resource name, e.g. places/ChIJ...'),
+          placeId: z
+            .string()
+            .regex(/^(places\/)?[A-Za-z0-9_-]+$/, 'placeId must be a place ID or a places/{id} resource name.')
+            .describe('Place ID or resource name, e.g. places/ChIJ... (the places/ prefix is optional).'),
         }),
         requiredScopes: [],
         riskLevel: 'read',
         tier: 'core',
         async handler(input, ctx) {
           const apiKey = requireApiKey(ctx);
-          const res = await fetchFn(`https://places.googleapis.com/v1/${encodeURIComponent(input.placeId)}`, {
+          // H-04: the places.get path is v1/{+name}; encode only the id segment
+          // so the slash stays a path separator.
+          const placeId = input.placeId.replace(/^places\//, '');
+          const res = await fetchFn(`https://places.googleapis.com/v1/places/${encodeURIComponent(placeId)}`, {
             headers: {
               'X-Goog-Api-Key': apiKey,
               'X-Goog-FieldMask': PLACES_DETAILS_FIELDS,
@@ -322,9 +328,17 @@ export function createMapsModule(fetchFn: typeof fetch = fetch): IntegrationModu
         tier: 'extended',
         async handler(input, ctx) {
           const apiKey = requireApiKey(ctx);
+          // L-07: an unparseable timestamp previously produced "NaN".
+          const parsedMs = input.timestamp !== undefined ? Date.parse(input.timestamp) : Date.now();
+          if (!Number.isFinite(parsedMs)) {
+            throw new McpPlatformError(
+              'INVALID_ARGUMENT',
+              `timestamp "${input.timestamp}" is not a valid ISO-8601 date/time.`,
+            );
+          }
           return mapsLegacyJson(fetchFn, 'timezone/json', {
             location: `${input.latitude},${input.longitude}`,
-            timestamp: Math.floor(new Date(input.timestamp ?? Date.now()).getTime() / 1000).toString(),
+            timestamp: Math.floor(parsedMs / 1000).toString(),
           }, ctx.abortSignal, apiKey);
         },
       },
@@ -374,7 +388,6 @@ export function createMapsModule(fetchFn: typeof fetch = fetch): IntegrationModu
                 postalCode: input.postalCode,
                 addressLines: input.addressLines,
               },
-              previousResponseId: undefined,
             }),
             signal: ctx.abortSignal,
           });

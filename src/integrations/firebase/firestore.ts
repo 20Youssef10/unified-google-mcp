@@ -1,5 +1,6 @@
 import { google } from 'googleapis';
 import { z } from 'zod';
+import { toFirestoreFields, wrapFirestoreValue } from './firestore-values.js';
 import type { IntegrationModule } from '../types.js';
 
 const CLOUD_PLATFORM_RO = 'https://www.googleapis.com/auth/cloud-platform.read-only';
@@ -9,7 +10,7 @@ function firestoreDocPath(project: string, documentPath: string, databaseId: str
   return `projects/${project}/databases/${databaseId}/documents/${documentPath.replace(/^\/+/, '')}`;
 }
 
-function documentsRoot(project: string, documentPath: string | undefined, databaseId: string): string {
+export function documentsRoot(project: string, documentPath: string | undefined, databaseId: string): string {
   const root = `projects/${project}/databases/${databaseId}/documents`;
   return documentPath ? `${root}/${documentPath.replace(/^\/+|\/+$/g, '')}` : root;
 }
@@ -130,7 +131,7 @@ export const firebaseFirestoreModule: IntegrationModule = {
         const structuredQuery: Record<string, unknown> = {
           from: [{ collectionId: input.collectionId }],
           where: {
-            fieldFilter: { field: { fieldPath: input.fieldPath }, op: input.operator, value: { ...wrapValue(input.value) } },
+            fieldFilter: { field: { fieldPath: input.fieldPath }, op: input.operator, value: wrapFirestoreValue(input.value) },
           },
           limit: input.limit,
         };
@@ -201,28 +202,3 @@ export const firebaseFirestoreModule: IntegrationModule = {
     },
   ],
 };
-
-type FirestoreValue = {
-  integerValue?: string | null;
-  doubleValue?: number | null;
-  booleanValue?: boolean | null;
-  stringValue?: string | null;
-};
-
-function wrapValue(value: unknown): FirestoreValue {
-  if (typeof value === 'number') {
-    return Number.isInteger(value) ? { integerValue: String(value) } : { doubleValue: value };
-  }
-  if (typeof value === 'boolean') {
-    return { booleanValue: value };
-  }
-  return { stringValue: String(value) };
-}
-
-function toFirestoreFields(fields: Record<string, unknown>): { [key: string]: FirestoreValue } {
-  const out: { [key: string]: FirestoreValue } = {};
-  for (const [key, value] of Object.entries(fields)) {
-    out[key] = wrapValue(value);
-  }
-  return out;
-}

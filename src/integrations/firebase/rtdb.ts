@@ -1,7 +1,8 @@
 import { google } from 'googleapis';
 import { z } from 'zod';
 import { McpPlatformError } from '../../engine/errors.js';
-import type { IntegrationModule } from '../types.js';
+import { mintAccessToken } from '../../auth/access-token.js';
+import type { GoogleAuthClient, IntegrationModule } from '../types.js';
 
 const CLOUD_PLATFORM_RO = 'https://www.googleapis.com/auth/cloud-platform.read-only';
 const FIREBASE_DATABASE = 'https://www.googleapis.com/auth/firebase.database';
@@ -151,8 +152,14 @@ export const firebaseRealtimeDbModule: IntegrationModule = {
   ],
 };
 
-function buildRtdbUrl(base: URL, path: string): string {
-  const cleanPath = (path || '/').replace(/^\/+|\/+$/g, '');
+export function buildRtdbUrl(base: URL, path: string): string {
+  // GAP-3.2-12: normalise a caller-supplied path before appending the REST
+  // `.json` suffix — collapse duplicate slashes and strip an accidental
+  // trailing `.json` (otherwise `foo.json` became `foo.json/.json`).
+  const cleanPath = (path || '/')
+    .replace(/\/{2,}/g, '/')
+    .replace(/\.json$/i, '')
+    .replace(/^\/+|\/+$/g, '');
   if (cleanPath.split('/').some((segment) => segment === '.' || segment === '..')) {
     throw new McpPlatformError('INVALID_ARGUMENT', 'Realtime Database paths must not contain "." or ".." segments.');
   }
@@ -160,20 +167,16 @@ function buildRtdbUrl(base: URL, path: string): string {
 }
 
 async function getAccessToken(authClient: unknown): Promise<string> {
-  const auth = authClient as { getAccessToken?: () => Promise<{ token?: string | null }> };
-  if (typeof auth.getAccessToken !== 'function') {
-    throw new McpPlatformError('AUTH_REQUIRED', 'The resolved auth client cannot mint an access token for direct REST calls.');
-  }
-  const { token } = await auth.getAccessToken();
-  if (!token) {
-    throw new McpPlatformError('AUTH_REQUIRED', 'No access token available for the Realtime Database REST call.');
-  }
-  return token;
+  // H-01: GoogleAuth.getAccessToken() resolves to the bare token string while
+  // OAuth2Client resolves to { token } — both shapes are handled by the
+  // shared helper.
+  return mintAccessToken(authClient as GoogleAuthClient, 'No access token available for the Realtime Database REST call.');
 }
 
 async function fetchJson(url: string, init: RequestInit, signal?: AbortSignal): Promise<unknown> {
   // redirect: 'error' — the target is a validated Firebase RTDB origin, so any
   // redirect response is an attempt to bounce the bearer token elsewhere.
+  // Direct-REST adapter: uses the Node global fetch (tests substitute globalThis.fetch).
   const res = await fetch(url, { ...init, redirect: 'error', signal });
   const text = await res.text();
   if (!res.ok) {

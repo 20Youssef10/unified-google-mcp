@@ -86,7 +86,8 @@ describe('Maps Module & Extended Registration', () => {
       json: async () => ({ status: 'OK', results: [{ formatted_address: 'El Tor, Egypt' }] }),
     }) as unknown as typeof fetch;
 
-    const config = loadConfig({ READ_ONLY: 'true', GOOGLE_API_KEY: 'test-key' });
+    // H-03: google_bigquery_query is billable and now classified write.
+    const config = loadConfig({ READ_ONLY: 'false', GOOGLE_API_KEY: 'test-key' });
     const { registry } = createPlatform({ config, logger: createLogger({ level: 'silent' }), fetchFn: mockFetch });
     const names = registry.listTools().map((t) => t.name);
 
@@ -139,9 +140,10 @@ describe('Zero-Framework Streamable HTTP Server Smoke Test', () => {
     try {
       const healthRes = await fetch(`${base}/healthz`);
       expect(healthRes.status).toBe(200);
-      const health = (await healthRes.json()) as { nodeVersion: string; status: string };
+      const health = (await healthRes.json()) as { status: string };
+      // L-01: /healthz is a liveness-only probe — no runtime fingerprinting.
       expect(health.status).toBe('ok');
-      expect(health.nodeVersion).toBe(process.version);
+      expect(health).not.toHaveProperty('nodeVersion');
 
       expect((await fetch(`${base}/unknown`)).status).toBe(404);
       expect(

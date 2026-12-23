@@ -6,14 +6,18 @@ import type { AppLogger } from '../logging/logger.js';
 import { EncryptedFileTokenStore } from '../auth/encrypted-token-store.js';
 import { OAuthManager } from '../auth/oauth-manager.js';
 import { AdcAuthManager } from '../auth/adc.js';
+import { isWriteScope } from '../auth/types.js';
 import { ToolRegistry } from '../registry/tool-registry.js';
 import { ExecutionEngine } from '../engine/execution-engine.js';
+import { AuditSink, CircuitBreaker, IdempotencyStore, MetricsCollector } from '../engine/reliability.js';
+import { ToolPolicyFile } from '../security/tool-policy-file.js';
 import { McpPlatformError } from '../engine/errors.js';
 import { ResponseCache } from '../security/response-cache.js';
 import { getRequestAccount, getRequestTraceContext } from './request-context.js';
 import { registerMcpResources } from './resources.js';
 import { registerMcpPrompts } from './prompts.js';
-import type { StreamChunkEvent, GoogleAuthClient, ToolDefinition } from '../integrations/types.js';
+import { registerUiResources, uiResultExtras } from './ui-resources.js';
+import type { StreamChunkEvent, GoogleAuthClient } from '../integrations/types.js';
 import { gmailModule } from '../integrations/workspace/gmail.js';
 import { driveModule } from '../integrations/workspace/drive.js';
 import { calendarModule, docsModule, sheetsModule } from '../integrations/workspace/docs-sheets-calendar.js';
@@ -23,6 +27,11 @@ import { meetModule } from '../integrations/workspace/meet.js';
 import { appsScriptModule } from '../integrations/workspace/script.js';
 import { groupsModule } from '../integrations/workspace/groups.js';
 import { gmailExtraModule } from '../integrations/workspace/gmail-extra.js';
+import { workspaceEventsModule } from '../integrations/workspace/workspace-events.js';
+import { gmailCompleteModule } from '../integrations/workspace/gmail-complete.js';
+import { adminIdentityModule } from '../integrations/workspace/admin-identity.js';
+import { workspaceCompletenessModule } from '../integrations/workspace/workspace-completeness.js';
+import { premiumSuiteModule } from '../integrations/workspace/premium-suite.js';
 import { driveExtraModule } from '../integrations/workspace/drive-extra.js';
 import { docsSheetsSlidesExtraModule } from '../integrations/workspace/docs-sheets-slides-extra.js';
 import { workspaceExtrasModule } from '../integrations/workspace/extended-extra.js';
@@ -43,6 +52,11 @@ import {
   vertexAiModule,
 } from '../integrations/cloud/gcp-suite.js';
 import { cloudOpsModule } from '../integrations/cloud/gcp-ops.js';
+import { createCloudWriteModule } from '../integrations/cloud/cloud-write.js';
+import { securityPostureModule } from '../integrations/cloud/security-posture.js';
+import { createFirebaseLifecycleModule } from '../integrations/firebase/firebase-lifecycle.js';
+import { aiBreadthModule } from '../integrations/ai/ai-breadth.js';
+import { analyticsBreadthModule } from '../integrations/services/analytics-breadth.js';
 import { createCloudAiModule } from '../integrations/cloud/cloud-ai.js';
 import { cloudExtrasModule } from '../integrations/cloud/cloud-extras.js';
 import { documentAiModule } from '../integrations/cloud/documentai.js';
@@ -60,6 +74,7 @@ import { firebaseAppDistributionModule } from '../integrations/firebase/appdistr
 import { firebaseExtraModule } from '../integrations/firebase/firebase-extra.js';
 import { createMapsModule } from '../integrations/maps/maps.js';
 import { createMapsExtraModule } from '../integrations/maps/maps-extra.js';
+import { createMapsBreadthModule } from '../integrations/maps/maps-breadth.js';
 import { youtubeModule } from '../integrations/media/youtube.js';
 import { youtubeExtraModule } from '../integrations/media/youtube-extra.js';
 import { createGeminiModule } from '../integrations/ai/gemini.js';
@@ -71,10 +86,11 @@ import { developerKnowledgeModule } from '../integrations/developer/developer-kn
 import { createProxyModule } from '../integrations/mcp-proxy/proxy-module.js';
 import { createDiscoveryMetaModule, loadApprovedManifest } from '../discovery/discovery-engine.js';
 import { buildApprovedDiscoveryTool } from '../discovery/rest-adapter.js';
-import { createMetaModule, STREAMING_TOOLS } from './meta-module.js';
+import { createMetaModule, resolveMetaFacadeTarget, STREAMING_TOOLS } from './meta-module.js';
 import { createTasksModule, McpTaskManager } from './tasks.js';
 import { createWorkflowModule } from '../workflows/workspace-report.js';
 import { createCloudInventoryWorkflowModule } from '../workflows/cloud-inventory.js';
+import { createWorkspaceSearchModule } from '../workflows/workspace-search.js';
 import { SERVER_VERSION } from '../version.js';
 
 // Re-exported for backwards compatibility with imports of SERVER_VERSION
@@ -136,6 +152,7 @@ const IDEMPOTENT_WRITE_VERBS: ReadonlySet<string> = new Set([
   'rsvp', 'mark', 'unmark', 'label', 'star', 'unstar', 'resolve', 'unresolve', 'close', 'reopen',
   'enable', 'disable', 'suspend', 'unsuspend', 'revoke', 'delete', 'remove', 'clear', 'empty',
   'stop', 'end', 'cancel', 'publish', 'unpublish', 'expire', 'purge', 'replace', 'reset',
+  'format', 'scale', 'modify', 'respond',
 ]);
 
 function isIdempotentTool(tool: { name: string; riskLevel: string }): boolean {
@@ -211,7 +228,9 @@ export function createSharedPlatform(options: CreatePlatformOptions): SharedPlat
     // headless service deployments where ADC *is* the auth backend). An
     // explicit unknown alias must fail closed instead of silently running as
     // the server's own service-account credentials.
-    if (accountId !== 'default' && (await oauthManager.listAccounts()).length > 0) {
+    // M-10: fail closed for ANY explicit non-default alias that is not a
+    // stored OAuth account — even when the store is empty (pure ADC deployment).
+    if (accountId !== 'default') {
       throw new McpPlatformError(
         'AUTH_REQUIRED',
         `No stored OAuth account "${accountId}". Authenticate it with "auth login" (or pass a stored alias) instead of relying on the server's service account.`,
@@ -234,6 +253,12 @@ export function createSharedPlatform(options: CreatePlatformOptions): SharedPlat
     apiKey: config.GOOGLE_API_KEY,
     cseCx: config.GOOGLE_CSE_CX,
     timeoutMs: config.MCP_TOOL_TIMEOUT_MS,
+    policyFile: config.MCP_POLICY_FILE ? new ToolPolicyFile(config.MCP_POLICY_FILE) : undefined,
+    dryRun: config.MCP_DRY_RUN,
+    circuitBreaker: new CircuitBreaker({ failureThreshold: config.MCP_CIRCUIT_BREAKER_FAILURES, cooldownMs: config.MCP_CIRCUIT_BREAKER_COOLDOWN_MS }),
+    idempotencyStore: new IdempotencyStore(config.MCP_IDEMPOTENCY_TTL_MS),
+    metrics: new MetricsCollector(),
+    auditSink: config.MCP_AUDIT_SINK_PATH ? new AuditSink(config.MCP_AUDIT_SINK_PATH) : undefined,
   });
 
   const taskManager = new McpTaskManager(logger);
@@ -248,6 +273,11 @@ export function createSharedPlatform(options: CreatePlatformOptions): SharedPlat
   );
   registry.registerModule(gmailModule);
   registry.registerModule(gmailExtraModule);
+  registry.registerModule(workspaceEventsModule);
+  registry.registerModule(gmailCompleteModule);
+  registry.registerModule(adminIdentityModule);
+  registry.registerModule(workspaceCompletenessModule);
+  registry.registerModule(premiumSuiteModule);
   registry.registerModule(driveModule);
   registry.registerModule(driveExtraModule);
   registry.registerModule(docsModule);
@@ -282,11 +312,25 @@ export function createSharedPlatform(options: CreatePlatformOptions): SharedPlat
   registry.registerModule(bigtableModule);
   registry.registerModule(vertexAiModule);
   registry.registerModule(cloudOpsModule);
+  registry.registerModule(
+    createCloudWriteModule({
+      secretWrite: config.MCP_CLOUD_SECRET_WRITE,
+      iamKeyWrite: config.MCP_CLOUD_IAM_KEY_WRITE,
+    }),
+  );
+  registry.registerModule(securityPostureModule);
   registry.registerModule(createCloudAiModule(options.fetchFn));
+  registry.registerModule(aiBreadthModule);
+  registry.registerModule(analyticsBreadthModule);
   registry.registerModule(cloudExtrasModule);
+  registry.registerModule(cloudOpsExtrasV2Module);
+  registry.registerModule(classicAiExtrasModule);
   registry.registerModule(documentAiModule);
   registry.registerModule(vertexJobsModule);
   registry.registerModule(cloudTraceModule);
+  registry.registerModule(
+    createFirebaseLifecycleModule({ crashlyticsAlpha: config.MCP_FIREBASE_CRASHLYTICS_ALPHA }),
+  );
   registry.registerModule(firebaseManagementModule);
   registry.registerModule(firebaseFirestoreModule);
   registry.registerModule(firebaseRealtimeDbModule);
@@ -298,6 +342,7 @@ export function createSharedPlatform(options: CreatePlatformOptions): SharedPlat
   registry.registerModule(firebaseAppDistributionModule);
   registry.registerModule(firebaseExtraModule);
   registry.registerModule(createMapsModule(options.fetchFn));
+  registry.registerModule(createMapsBreadthModule(options.fetchFn));
   registry.registerModule(createMapsExtraModule(options.fetchFn));
   registry.registerModule(youtubeModule);
   registry.registerModule(youtubeExtraModule);
@@ -313,6 +358,24 @@ export function createSharedPlatform(options: CreatePlatformOptions): SharedPlat
   registry.registerModule(createTasksModule({ tasks: taskManager, getEngine: () => engineRef }));
   registry.registerModule(createWorkflowModule(() => engineRef));
   registry.registerModule(createCloudInventoryWorkflowModule(() => engineRef));
+  registry.registerModule(createWorkspaceSearchModule(() => engineRef));
+
+  // H-02: READ_ONLY limits which tools are registered, but a few Google APIs
+  // expose no read-only OAuth scope (Document AI inventory, Gmail settings).
+  // Make the residual write authority explicit at startup rather than giving
+  // a false impression of a fully read-only token.
+  if (config.READ_ONLY) {
+    const broadReadTools = registry
+      .listTools()
+      .filter((t) => t.riskLevel === 'read' && t.requiredScopes.some((scope) => isWriteScope(scope)))
+      .map((t) => t.name);
+    if (broadReadTools.length > 0) {
+      logger.warn(
+        { event: 'read_only_scope_warning', tools: broadReadTools },
+        'READ_ONLY=true: the following read tools require a Google scope that also grants write authority (the API exposes no narrower scope). Review before accepting tokens.',
+      );
+    }
+  }
 
   let changeNotifier: PlatformChangeNotifier | undefined;
 
@@ -433,62 +496,6 @@ async function attemptElicitationConfirm(
   }
 }
 
-interface FacadeTarget {
-  tool: ToolDefinition<any>;
-  /** Sanitised target arguments (meta-parameters stripped from the nested record). */
-  args: Record<string, unknown>;
-  nestedStreamRequested: boolean;
-  error?: undefined;
-}
-interface FacadeTargetError {
-  error: McpPlatformError;
-}
-
-/**
- * Resolve a google_meta_invoke_tool call to its target: the target tool
- * definition plus its arguments with any smuggled nested meta-parameters
- * (_account/_confirm/_stream) removed — those must ride on the facade call
- * itself so the normal policy gates stay in control.
- */
-function resolveFacadeTarget(
-  shared: SharedPlatform,
-  args: Record<string, unknown>,
-): FacadeTarget | FacadeTargetError {
-  const targetName = typeof args.tool === 'string' ? args.tool.trim() : '';
-  if (!targetName) {
-    return {
-      error: new McpPlatformError(
-        'INVALID_ARGUMENT',
-        'google_meta_invoke_tool requires "tool" (the registered tool name to execute).',
-      ),
-    };
-  }
-  const target = shared.registry.getTool(targetName);
-  if (!target) {
-    return { error: new McpPlatformError('NOT_FOUND', `Unknown or disabled tool: ${targetName}`) };
-  }
-  // Self-recursion guard: the facade must never invoke itself (an infinite
-  // loop of engine.execute → facade → engine.execute …).
-  if (target.name === 'google_meta_invoke_tool') {
-    return {
-      error: new McpPlatformError(
-        'INVALID_ARGUMENT',
-        'google_meta_invoke_tool cannot invoke itself; pass the target tool name directly.',
-      ),
-    };
-  }
-  const rawTargetArgs =
-    args.args && typeof args.args === 'object' && !Array.isArray(args.args)
-      ? (args.args as Record<string, unknown>)
-      : {};
-  const nestedStreamRequested = rawTargetArgs._stream === true;
-  const sanitized: Record<string, unknown> = { ...rawTargetArgs };
-  delete sanitized._account;
-  delete sanitized._confirm;
-  delete sanitized._stream;
-  return { tool: target, args: sanitized, nestedStreamRequested };
-}
-
 export interface BuildServerOptions {
   /**
    * MCP_DEFERRED_TOOLS: expose only the meta discovery surface over MCP
@@ -497,6 +504,19 @@ export interface BuildServerOptions {
    * tools/list token footprint from hundreds of schemas to a handful.
    */
   deferredTools?: boolean;
+}
+
+/** Build a tool result envelope, adding an MCP Apps resource_link + _meta when a UI view exists. */
+function toolResultEnvelope(toolName: string, structured: unknown) {
+  const ui = uiResultExtras(toolName);
+  return {
+    content: [
+      { type: 'text' as const, text: JSON.stringify(structured, null, 2) },
+      ...(ui ? ui.content : []),
+    ],
+    structuredContent: structured,
+    ...(ui ? { _meta: ui.meta } : {}),
+  };
 }
 
 export function buildMcpServer(shared: SharedPlatform, options: BuildServerOptions = {}): McpServer {
@@ -514,6 +534,13 @@ export function buildMcpServer(shared: SharedPlatform, options: BuildServerOptio
         completions: {},
       },
       instructions: SERVER_INSTRUCTIONS,
+      // P0 #3 (2026-07-28): emit ttlMs/cacheScope on cacheable results. Only
+      // tools/list and resources/read are identical across callers; read tool
+      // results are account-scoped so they stay private (default).
+      cacheHints: {
+        'tools/list': { ttlMs: 60_000, cacheScope: 'public' },
+        'resources/read': { ttlMs: 5_000, cacheScope: 'private' },
+      },
     },
   );
 
@@ -524,10 +551,12 @@ export function buildMcpServer(shared: SharedPlatform, options: BuildServerOptio
     resolveAccount: () => getRequestAccount() ?? 'default',
   });
   registerMcpPrompts(server, { oauthManager: shared.oauthManager });
+  registerUiResources(server);
 
-  const toolsToRegister = options.deferredTools
+  // P0 #3: deterministic tools/list order for prompt-cache stability.
+  const toolsToRegister = (options.deferredTools
     ? shared.registry.listTools().filter((t) => t.service === 'meta')
-    : shared.registry.listTools();
+    : shared.registry.listTools()).slice().sort((a, b) => a.name.localeCompare(b.name));
 
   for (const tool of toolsToRegister) {
     /**
@@ -600,7 +629,7 @@ export function buildMcpServer(shared: SharedPlatform, options: BuildServerOptio
         // so the target's own cache/confirmation/invalidation/untrusted-content
         // semantics apply — the facade itself is never treated as a plain [read]
         // tool of service "meta" for guard purposes.
-        const facadeTarget = tool.name === 'google_meta_invoke_tool' ? resolveFacadeTarget(shared, args) : undefined;
+        const facadeTarget = tool.name === 'google_meta_invoke_tool' ? resolveMetaFacadeTarget(shared.registry, args) : undefined;
         if (facadeTarget?.error) {
           const mcpErr = facadeTarget.error;
           void ctx.mcpReq?.log?.('warning', { tool: tool.name, code: mcpErr.code, message: mcpErr.message });
@@ -635,10 +664,7 @@ export function buildMcpServer(shared: SharedPlatform, options: BuildServerOptio
                 ...cachedResult,
                 cache: { hit: true, ttlMs: shared.responseCache.effectiveTtlMs, scope: accountId },
               };
-              return {
-                content: [{ type: 'text' as const, text: JSON.stringify(withCacheMeta, null, 2) }],
-                structuredContent: withCacheMeta,
-              };
+              return toolResultEnvelope(effectiveTool.name, withCacheMeta);
             }
           }
 
@@ -662,6 +688,9 @@ export function buildMcpServer(shared: SharedPlatform, options: BuildServerOptio
             shared.responseCache.set(effectiveTool.name, accountId, effectiveArgs, result, effectiveTool.service);
           }
           if (effectiveTool.riskLevel !== 'read') {
+            // P0 #3: publish a resources/listChanged event so modern
+            // subscriptions/listen streams can re-read changed resources.
+            shared.getChangeNotifier()?.resourcesChanged();
             // Scoped invalidation: only this service's cached reads for this account.
             shared.responseCache.invalidateService(accountId, effectiveTool.service);
             for (const uri of resourceTracker.urisForService(effectiveTool.service, accountId)) {
@@ -678,10 +707,7 @@ export function buildMcpServer(shared: SharedPlatform, options: BuildServerOptio
             ...(trace.traceparent !== undefined ? { traceparent: trace.traceparent } : {}),
             ...(trace.tracestate !== undefined ? { tracestate: trace.tracestate } : {}),
           });
-          return {
-            content: [{ type: 'text' as const, text: JSON.stringify(result, null, 2) }],
-            structuredContent: result,
-          };
+          return toolResultEnvelope(effectiveTool.name, result);
         } catch (err) {
           let mcpErr =
             err instanceof McpPlatformError
@@ -706,15 +732,13 @@ export function buildMcpServer(shared: SharedPlatform, options: BuildServerOptio
                 const taskSummary = shared.tasks.onCreateResult(effectiveTool, accountId, result.data);
                 if (taskSummary) result.task = taskSummary;
 
+                shared.getChangeNotifier()?.resourcesChanged();
                 shared.responseCache.invalidateService(accountId, effectiveTool.service);
                 for (const uri of resourceTracker.urisForService(effectiveTool.service, accountId)) {
                   void server.server.sendResourceUpdated({ uri }).catch(() => undefined);
                   shared.getChangeNotifier()?.resourceUpdated(uri);
                 }
-                return {
-                  content: [{ type: 'text' as const, text: JSON.stringify(result, null, 2) }],
-                  structuredContent: result,
-                };
+                return toolResultEnvelope(effectiveTool.name, result);
               } catch (retryErr) {
                 mcpErr =
                   retryErr instanceof McpPlatformError

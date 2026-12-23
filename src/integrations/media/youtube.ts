@@ -4,6 +4,8 @@ import { McpPlatformError, normaliseError } from '../../engine/errors.js';
 import type { IntegrationModule } from '../types.js';
 
 const YOUTUBE_READ = 'https://www.googleapis.com/auth/youtube.readonly';
+// H-10: commentThreads.list accepts only youtube.force-ssl (a sensitive scope).
+const YOUTUBE_FORCE_SSL = 'https://www.googleapis.com/auth/youtube.force-ssl';
 
 export const youtubeModule: IntegrationModule = {
   id: 'media:youtube',
@@ -191,16 +193,19 @@ export const youtubeModule: IntegrationModule = {
         order: z.enum(['time', 'relevance']).default('relevance'),
         pageToken: z.string().optional(),
       }),
-      requiredScopes: [YOUTUBE_READ], // aligned with the handler's getAuthClient call
-      riskLevel: 'read',
+      // H-10: commentThreads.list does not accept youtube.readonly; it needs
+      // the sensitive youtube.force-ssl scope. Classified `write` because it
+      // cannot be authorised under READ_ONLY (a write-capable scope).
+      requiredScopes: [YOUTUBE_FORCE_SSL],
+      riskLevel: 'write',
       tier: 'core',
       async handler(input, ctx) {
         const auth = ctx.apiKey
           ? ctx.apiKey
-          : await ctx.getAuthClient([YOUTUBE_READ]).catch((err) => {
+          : await ctx.getAuthClient([YOUTUBE_FORCE_SSL]).catch((err) => {
               throw new McpPlatformError(
                 'AUTH_REQUIRED',
-                'YouTube comments require GOOGLE_API_KEY or an OAuth account with youtube.readonly scope.',
+                'YouTube comments require GOOGLE_API_KEY or an OAuth account with youtube.force-ssl scope.',
                 { cause: err },
               );
             });

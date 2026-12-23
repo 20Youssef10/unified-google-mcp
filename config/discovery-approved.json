@@ -141,7 +141,9 @@
       "httpMethod": "GET",
       "rootUrl": "https://www.googleapis.com/",
       "pathTemplate": "calendar/v3/users/me/calendarList",
-      "requiredScopes": ["https://www.googleapis.com/auth/calendar.readonly"],
+      "requiredScopes": [
+        "https://www.googleapis.com/auth/calendar.readonly"
+      ],
       "riskLevel": "read"
     },
     {
@@ -152,7 +154,9 @@
       "httpMethod": "GET",
       "rootUrl": "https://www.googleapis.com/",
       "pathTemplate": "calendar/v3/calendars/{calendarId}/events",
-      "requiredScopes": ["https://www.googleapis.com/auth/calendar.readonly"],
+      "requiredScopes": [
+        "https://www.googleapis.com/auth/calendar.readonly"
+      ],
       "riskLevel": "read"
     },
     {
@@ -163,7 +167,9 @@
       "httpMethod": "GET",
       "rootUrl": "https://tasks.googleapis.com/",
       "pathTemplate": "tasks/v1/users/@me/lists",
-      "requiredScopes": ["https://www.googleapis.com/auth/tasks.readonly"],
+      "requiredScopes": [
+        "https://www.googleapis.com/auth/tasks.readonly"
+      ],
       "riskLevel": "read"
     },
     {
@@ -174,7 +180,9 @@
       "httpMethod": "GET",
       "rootUrl": "https://tasks.googleapis.com/",
       "pathTemplate": "tasks/v1/lists/{tasklistId}/tasks",
-      "requiredScopes": ["https://www.googleapis.com/auth/tasks.readonly"],
+      "requiredScopes": [
+        "https://www.googleapis.com/auth/tasks.readonly"
+      ],
       "riskLevel": "read"
     },
     {
@@ -185,7 +193,9 @@
       "httpMethod": "GET",
       "rootUrl": "https://gmail.googleapis.com/",
       "pathTemplate": "gmail/v1/users/{userId}/labels",
-      "requiredScopes": ["https://www.googleapis.com/auth/gmail.readonly"],
+      "requiredScopes": [
+        "https://www.googleapis.com/auth/gmail.readonly"
+      ],
       "riskLevel": "read"
     },
     {
@@ -196,7 +206,9 @@
       "httpMethod": "GET",
       "rootUrl": "https://www.googleapis.com/",
       "pathTemplate": "drive/v3/files",
-      "requiredScopes": ["https://www.googleapis.com/auth/drive.readonly"],
+      "requiredScopes": [
+        "https://www.googleapis.com/auth/drive.readonly"
+      ],
       "riskLevel": "read"
     },
     {
@@ -207,7 +219,9 @@
       "httpMethod": "GET",
       "rootUrl": "https://sheets.googleapis.com/",
       "pathTemplate": "v4/spreadsheets/{spreadsheetId}",
-      "requiredScopes": ["https://www.googleapis.com/auth/spreadsheets.readonly"],
+      "requiredScopes": [
+        "https://www.googleapis.com/auth/spreadsheets.readonly"
+      ],
       "riskLevel": "read"
     },
     {
@@ -218,7 +232,9 @@
       "httpMethod": "GET",
       "rootUrl": "https://bigquery.googleapis.com/",
       "pathTemplate": "bigquery/v2/projects/{projectId}/datasets",
-      "requiredScopes": ["https://www.googleapis.com/auth/bigquery.readonly"],
+      "requiredScopes": [
+        "https://www.googleapis.com/auth/bigquery.readonly"
+      ],
       "riskLevel": "read"
     },
     {
@@ -229,7 +245,9 @@
       "httpMethod": "GET",
       "rootUrl": "https://storage.googleapis.com/",
       "pathTemplate": "storage/v1/b",
-      "requiredScopes": ["https://www.googleapis.com/auth/devstorage.read_only"],
+      "requiredScopes": [
+        "https://www.googleapis.com/auth/devstorage.read_only"
+      ],
       "riskLevel": "read"
     },
     {
@@ -240,7 +258,9 @@
       "httpMethod": "GET",
       "rootUrl": "https://compute.googleapis.com/",
       "pathTemplate": "compute/v1/projects/{project}/aggregated/instances",
-      "requiredScopes": ["https://www.googleapis.com/auth/compute.readonly"],
+      "requiredScopes": [
+        "https://www.googleapis.com/auth/compute.readonly"
+      ],
       "riskLevel": "read"
     },
     {
@@ -251,7 +271,9 @@
       "httpMethod": "GET",
       "rootUrl": "https://analyticsadmin.googleapis.com/",
       "pathTemplate": "v1beta/accountSummaries",
-      "requiredScopes": ["https://www.googleapis.com/auth/analytics.readonly"],
+      "requiredScopes": [
+        "https://www.googleapis.com/auth/analytics.readonly"
+      ],
       "riskLevel": "read"
     },
     {
@@ -286,6 +308,708 @@
       "pathTemplate": "civicinfo/v2/divisionsByAddress",
       "requiredScopes": [],
       "riskLevel": "read"
+    },
+    {
+      "apiName": "gmail",
+      "version": "v1",
+      "methodId": "gmail.users.labels.get",
+      "httpMethod": "GET",
+      "rootUrl": "https://gmail.googleapis.com/",
+      "pathTemplate": "gmail/v1/users/{userId}/labels/{id}",
+      "requiredScopes": [
+        "https://www.googleapis.com/auth/gmail.readonly"
+      ],
+      "riskLevel": "read",
+      "toolName": "google_discovery_gmail_get_label"
+    },
+    {
+      "apiName": "gmail",
+      "version": "v1",
+      "methodId": "gmail.users.threads.list",
+      "httpMethod": "GET",
+      "rootUrl": "https://gmail.googleapis.com/",
+      "pathTemplate": "gmail/v1/users/{userId}/threads",
+      "requiredScopes": [
+        "https://www.googleapis.com/auth/gmail.readonly"
+      ],
+      "riskLevel": "read",
+      "toolName": "google_discovery_gmail_list_threads"
+    },
+    {
+      "apiName": "gmail",
+      "version": "v1",
+      "methodId": "gmail.users.threads.get",
+      "httpMethod": "GET",
+      "rootUrl": "https://gmail.googleapis.com/",
+      "pathTemplate": "gmail/v1/users/{userId}/threads/{id}",
+      "requiredScopes": [
+        "https://www.googleapis.com/auth/gmail.readonly"
+      ],
+      "riskLevel": "read",
+      "toolName": "google_discovery_gmail_get_thread"
+    },
+    {
+      "apiName": "gmail",
+      "version": "v1",
+      "methodId": "gmail.users.drafts.list",
+      "httpMethod": "GET",
+      "rootUrl": "https://gmail.googleapis.com/",
+      "pathTemplate": "gmail/v1/users/{userId}/drafts",
+      "requiredScopes": [
+        "https://www.googleapis.com/auth/gmail.readonly"
+      ],
+      "riskLevel": "read",
+      "toolName": "google_discovery_gmail_list_drafts"
+    },
+    {
+      "apiName": "gmail",
+      "version": "v1",
+      "methodId": "gmail.users.messages.get",
+      "httpMethod": "GET",
+      "rootUrl": "https://gmail.googleapis.com/",
+      "pathTemplate": "gmail/v1/users/{userId}/messages/{id}",
+      "requiredScopes": [
+        "https://www.googleapis.com/auth/gmail.readonly"
+      ],
+      "riskLevel": "read",
+      "toolName": "google_discovery_gmail_get_message"
+    },
+    {
+      "apiName": "drive",
+      "version": "v3",
+      "methodId": "drive.files.get",
+      "httpMethod": "GET",
+      "rootUrl": "https://www.googleapis.com/",
+      "pathTemplate": "files/{fileId}",
+      "requiredScopes": [
+        "https://www.googleapis.com/auth/drive.readonly"
+      ],
+      "riskLevel": "read",
+      "toolName": "google_discovery_drive_get_file"
+    },
+    {
+      "apiName": "drive",
+      "version": "v3",
+      "methodId": "drive.comments.list",
+      "httpMethod": "GET",
+      "rootUrl": "https://www.googleapis.com/",
+      "pathTemplate": "files/{fileId}/comments",
+      "requiredScopes": [
+        "https://www.googleapis.com/auth/drive.readonly"
+      ],
+      "riskLevel": "read",
+      "toolName": "google_discovery_drive_list_comments"
+    },
+    {
+      "apiName": "drive",
+      "version": "v3",
+      "methodId": "drive.permissions.list",
+      "httpMethod": "GET",
+      "rootUrl": "https://www.googleapis.com/",
+      "pathTemplate": "files/{fileId}/permissions",
+      "requiredScopes": [
+        "https://www.googleapis.com/auth/drive.readonly"
+      ],
+      "riskLevel": "read",
+      "toolName": "google_discovery_drive_list_permissions"
+    },
+    {
+      "apiName": "drive",
+      "version": "v3",
+      "methodId": "drive.revisions.list",
+      "httpMethod": "GET",
+      "rootUrl": "https://www.googleapis.com/",
+      "pathTemplate": "files/{fileId}/revisions",
+      "requiredScopes": [
+        "https://www.googleapis.com/auth/drive.readonly"
+      ],
+      "riskLevel": "read",
+      "toolName": "google_discovery_drive_list_revisions"
+    },
+    {
+      "apiName": "drive",
+      "version": "v3",
+      "methodId": "drive.about.get",
+      "httpMethod": "GET",
+      "rootUrl": "https://www.googleapis.com/",
+      "pathTemplate": "about",
+      "requiredScopes": [
+        "https://www.googleapis.com/auth/drive.readonly"
+      ],
+      "riskLevel": "read",
+      "toolName": "google_discovery_drive_about_get"
+    },
+    {
+      "apiName": "drive",
+      "version": "v3",
+      "methodId": "drive.drives.list",
+      "httpMethod": "GET",
+      "rootUrl": "https://www.googleapis.com/",
+      "pathTemplate": "drives",
+      "requiredScopes": [
+        "https://www.googleapis.com/auth/drive.readonly"
+      ],
+      "riskLevel": "read",
+      "toolName": "google_discovery_drive_list_shared_drives"
+    },
+    {
+      "apiName": "chat",
+      "version": "v1",
+      "methodId": "chat.spaces.list",
+      "httpMethod": "GET",
+      "rootUrl": "https://chat.googleapis.com/",
+      "pathTemplate": "v1/spaces",
+      "requiredScopes": [
+        "https://www.googleapis.com/auth/chat.spaces.readonly"
+      ],
+      "riskLevel": "read",
+      "toolName": "google_discovery_chat_list_spaces"
+    },
+    {
+      "apiName": "chat",
+      "version": "v1",
+      "methodId": "chat.spaces.get",
+      "httpMethod": "GET",
+      "rootUrl": "https://chat.googleapis.com/",
+      "pathTemplate": "v1/{+name}",
+      "requiredScopes": [
+        "https://www.googleapis.com/auth/chat.spaces.readonly"
+      ],
+      "riskLevel": "read",
+      "toolName": "google_discovery_chat_get_space"
+    },
+    {
+      "apiName": "chat",
+      "version": "v1",
+      "methodId": "chat.spaces.messages.list",
+      "httpMethod": "GET",
+      "rootUrl": "https://chat.googleapis.com/",
+      "pathTemplate": "v1/{+parent}/messages",
+      "requiredScopes": [
+        "https://www.googleapis.com/auth/chat.messages.readonly"
+      ],
+      "riskLevel": "read",
+      "toolName": "google_discovery_chat_list_messages"
+    },
+    {
+      "apiName": "chat",
+      "version": "v1",
+      "methodId": "chat.spaces.members.list",
+      "httpMethod": "GET",
+      "rootUrl": "https://chat.googleapis.com/",
+      "pathTemplate": "v1/{+parent}/members",
+      "requiredScopes": [
+        "https://www.googleapis.com/auth/chat.memberships.readonly"
+      ],
+      "riskLevel": "read",
+      "toolName": "google_discovery_chat_list_members"
+    },
+    {
+      "apiName": "people",
+      "version": "v1",
+      "methodId": "people.people.connections.list",
+      "httpMethod": "GET",
+      "rootUrl": "https://people.googleapis.com/",
+      "pathTemplate": "v1/{+resourceName}/connections",
+      "requiredScopes": [
+        "https://www.googleapis.com/auth/contacts.readonly"
+      ],
+      "riskLevel": "read",
+      "toolName": "google_discovery_people_list_connections"
+    },
+    {
+      "apiName": "people",
+      "version": "v1",
+      "methodId": "people.contactGroups.list",
+      "httpMethod": "GET",
+      "rootUrl": "https://people.googleapis.com/",
+      "pathTemplate": "v1/contactGroups",
+      "requiredScopes": [
+        "https://www.googleapis.com/auth/contacts.readonly"
+      ],
+      "riskLevel": "read",
+      "toolName": "google_discovery_people_list_contact_groups"
+    },
+    {
+      "apiName": "people",
+      "version": "v1",
+      "methodId": "people.otherContacts.list",
+      "httpMethod": "GET",
+      "rootUrl": "https://people.googleapis.com/",
+      "pathTemplate": "v1/otherContacts",
+      "requiredScopes": [
+        "https://www.googleapis.com/auth/contacts.other.readonly"
+      ],
+      "riskLevel": "read",
+      "toolName": "google_discovery_people_list_other_contacts"
+    },
+    {
+      "apiName": "slides",
+      "version": "v1",
+      "methodId": "slides.presentations.get",
+      "httpMethod": "GET",
+      "rootUrl": "https://slides.googleapis.com/",
+      "pathTemplate": "v1/presentations/{+presentationId}",
+      "requiredScopes": [
+        "https://www.googleapis.com/auth/drive.readonly"
+      ],
+      "riskLevel": "read",
+      "toolName": "google_discovery_slides_get_presentation"
+    },
+    {
+      "apiName": "slides",
+      "version": "v1",
+      "methodId": "slides.presentations.pages.get",
+      "httpMethod": "GET",
+      "rootUrl": "https://slides.googleapis.com/",
+      "pathTemplate": "v1/presentations/{presentationId}/pages/{pageObjectId}",
+      "requiredScopes": [
+        "https://www.googleapis.com/auth/drive.readonly"
+      ],
+      "riskLevel": "read",
+      "toolName": "google_discovery_slides_get_page"
+    },
+    {
+      "apiName": "docs",
+      "version": "v1",
+      "methodId": "docs.documents.get",
+      "httpMethod": "GET",
+      "rootUrl": "https://docs.googleapis.com/",
+      "pathTemplate": "v1/documents/{documentId}",
+      "requiredScopes": [
+        "https://www.googleapis.com/auth/documents.readonly"
+      ],
+      "riskLevel": "read",
+      "toolName": "google_discovery_docs_get_document"
+    },
+    {
+      "apiName": "forms",
+      "version": "v1",
+      "methodId": "forms.forms.get",
+      "httpMethod": "GET",
+      "rootUrl": "https://forms.googleapis.com/",
+      "pathTemplate": "v1/forms/{formId}",
+      "requiredScopes": [
+        "https://www.googleapis.com/auth/drive.readonly"
+      ],
+      "riskLevel": "read",
+      "toolName": "google_discovery_forms_get_form"
+    },
+    {
+      "apiName": "forms",
+      "version": "v1",
+      "methodId": "forms.forms.responses.list",
+      "httpMethod": "GET",
+      "rootUrl": "https://forms.googleapis.com/",
+      "pathTemplate": "v1/forms/{formId}/responses",
+      "requiredScopes": [
+        "https://www.googleapis.com/auth/forms.responses.readonly"
+      ],
+      "riskLevel": "read",
+      "toolName": "google_discovery_forms_list_responses"
+    },
+    {
+      "apiName": "keep",
+      "version": "v1",
+      "methodId": "keep.notes.list",
+      "httpMethod": "GET",
+      "rootUrl": "https://keep.googleapis.com/",
+      "pathTemplate": "v1/notes",
+      "requiredScopes": [
+        "https://www.googleapis.com/auth/keep.readonly"
+      ],
+      "riskLevel": "read",
+      "toolName": "google_discovery_keep_list_notes"
+    },
+    {
+      "apiName": "keep",
+      "version": "v1",
+      "methodId": "keep.notes.get",
+      "httpMethod": "GET",
+      "rootUrl": "https://keep.googleapis.com/",
+      "pathTemplate": "v1/{+name}",
+      "requiredScopes": [
+        "https://www.googleapis.com/auth/keep.readonly"
+      ],
+      "riskLevel": "read",
+      "toolName": "google_discovery_keep_get_note"
+    },
+    {
+      "apiName": "meet",
+      "version": "v2",
+      "methodId": "meet.spaces.get",
+      "httpMethod": "GET",
+      "rootUrl": "https://meet.googleapis.com/",
+      "pathTemplate": "v2/{+name}",
+      "requiredScopes": [
+        "https://www.googleapis.com/auth/meetings.space.readonly"
+      ],
+      "riskLevel": "read",
+      "toolName": "google_discovery_meet_get_space"
+    },
+    {
+      "apiName": "meet",
+      "version": "v2",
+      "methodId": "meet.conferenceRecords.list",
+      "httpMethod": "GET",
+      "rootUrl": "https://meet.googleapis.com/",
+      "pathTemplate": "v2/conferenceRecords",
+      "requiredScopes": [
+        "https://www.googleapis.com/auth/meetings.space.readonly"
+      ],
+      "riskLevel": "read",
+      "toolName": "google_discovery_meet_list_conference_records"
+    },
+    {
+      "apiName": "meet",
+      "version": "v2",
+      "methodId": "meet.conferenceRecords.transcripts.list",
+      "httpMethod": "GET",
+      "rootUrl": "https://meet.googleapis.com/",
+      "pathTemplate": "v2/{+parent}/transcripts",
+      "requiredScopes": [
+        "https://www.googleapis.com/auth/meetings.space.readonly"
+      ],
+      "riskLevel": "read",
+      "toolName": "google_discovery_meet_list_transcripts"
+    },
+    {
+      "apiName": "classroom",
+      "version": "v1",
+      "methodId": "classroom.courses.list",
+      "httpMethod": "GET",
+      "rootUrl": "https://classroom.googleapis.com/",
+      "pathTemplate": "v1/courses",
+      "requiredScopes": [
+        "https://www.googleapis.com/auth/classroom.courses.readonly"
+      ],
+      "riskLevel": "read",
+      "toolName": "google_discovery_classroom_list_courses"
+    },
+    {
+      "apiName": "classroom",
+      "version": "v1",
+      "methodId": "classroom.courses.courseWork.list",
+      "httpMethod": "GET",
+      "rootUrl": "https://classroom.googleapis.com/",
+      "pathTemplate": "v1/courses/{courseId}/courseWork",
+      "requiredScopes": [
+        "https://www.googleapis.com/auth/classroom.coursework.students.readonly"
+      ],
+      "riskLevel": "read",
+      "toolName": "google_discovery_classroom_list_coursework"
+    },
+    {
+      "apiName": "searchconsole",
+      "version": "v1",
+      "methodId": "webmasters.sites.list",
+      "httpMethod": "GET",
+      "rootUrl": "https://searchconsole.googleapis.com/",
+      "pathTemplate": "webmasters/v3/sites",
+      "requiredScopes": [
+        "https://www.googleapis.com/auth/webmasters.readonly"
+      ],
+      "riskLevel": "read",
+      "toolName": "google_discovery_searchconsole_list_sites"
+    },
+    {
+      "apiName": "searchconsole",
+      "version": "v1",
+      "methodId": "webmasters.sitemaps.list",
+      "httpMethod": "GET",
+      "rootUrl": "https://searchconsole.googleapis.com/",
+      "pathTemplate": "webmasters/v3/sites/{siteUrl}/sitemaps",
+      "requiredScopes": [
+        "https://www.googleapis.com/auth/webmasters.readonly"
+      ],
+      "riskLevel": "read",
+      "toolName": "google_discovery_searchconsole_list_sitemaps"
+    },
+    {
+      "apiName": "cloudbilling",
+      "version": "v1",
+      "methodId": "cloudbilling.billingAccounts.list",
+      "httpMethod": "GET",
+      "rootUrl": "https://cloudbilling.googleapis.com/",
+      "pathTemplate": "v1/billingAccounts",
+      "requiredScopes": [
+        "https://www.googleapis.com/auth/cloud-billing.readonly"
+      ],
+      "riskLevel": "read",
+      "toolName": "google_discovery_cloudbilling_list_accounts"
+    },
+    {
+      "apiName": "cloudbilling",
+      "version": "v1",
+      "methodId": "cloudbilling.services.list",
+      "httpMethod": "GET",
+      "rootUrl": "https://cloudbilling.googleapis.com/",
+      "pathTemplate": "v1/services",
+      "requiredScopes": [
+        "https://www.googleapis.com/auth/cloud-billing.readonly"
+      ],
+      "riskLevel": "read",
+      "toolName": "google_discovery_cloudbilling_list_services"
+    },
+    {
+      "apiName": "container",
+      "version": "v1",
+      "methodId": "container.projects.zones.clusters.list",
+      "httpMethod": "GET",
+      "rootUrl": "https://container.googleapis.com/",
+      "pathTemplate": "v1/projects/{projectId}/zones/{zone}/clusters",
+      "requiredScopes": [
+        "https://www.googleapis.com/auth/container.read-only"
+      ],
+      "riskLevel": "read",
+      "toolName": "google_discovery_container_gke_list_clusters"
+    },
+    {
+      "apiName": "pubsub",
+      "version": "v1",
+      "methodId": "pubsub.projects.topics.list",
+      "httpMethod": "GET",
+      "rootUrl": "https://pubsub.googleapis.com/",
+      "pathTemplate": "v1/{+project}/topics",
+      "requiredScopes": [
+        "https://www.googleapis.com/auth/cloud-platform"
+      ],
+      "riskLevel": "write",
+      "toolName": "google_discovery_pubsub_list_topics"
+    },
+    {
+      "apiName": "pubsub",
+      "version": "v1",
+      "methodId": "pubsub.projects.subscriptions.list",
+      "httpMethod": "GET",
+      "rootUrl": "https://pubsub.googleapis.com/",
+      "pathTemplate": "v1/{+project}/subscriptions",
+      "requiredScopes": [
+        "https://www.googleapis.com/auth/cloud-platform"
+      ],
+      "riskLevel": "write",
+      "toolName": "google_discovery_pubsub_list_subscriptions"
+    },
+    {
+      "apiName": "iam",
+      "version": "v1",
+      "methodId": "iam.projects.serviceAccounts.list",
+      "httpMethod": "GET",
+      "rootUrl": "https://iam.googleapis.com/",
+      "pathTemplate": "v1/{+name}/serviceAccounts",
+      "requiredScopes": [
+        "https://www.googleapis.com/auth/cloud-platform"
+      ],
+      "riskLevel": "write",
+      "toolName": "google_discovery_iam_list_service_accounts"
+    },
+    {
+      "apiName": "secretmanager",
+      "version": "v1",
+      "methodId": "secretmanager.projects.secrets.list",
+      "httpMethod": "GET",
+      "rootUrl": "https://secretmanager.googleapis.com/",
+      "pathTemplate": "v1/{+parent}/secrets",
+      "requiredScopes": [
+        "https://www.googleapis.com/auth/cloud-platform"
+      ],
+      "riskLevel": "write",
+      "toolName": "google_discovery_secretmanager_list_secrets"
+    },
+    {
+      "apiName": "aiplatform",
+      "version": "v1",
+      "methodId": "aiplatform.projects.locations.endpoints.list",
+      "httpMethod": "GET",
+      "rootUrl": "https://aiplatform.googleapis.com/",
+      "pathTemplate": "v1/{+parent}/endpoints",
+      "requiredScopes": [
+        "https://www.googleapis.com/auth/aiplatform"
+      ],
+      "riskLevel": "write",
+      "toolName": "google_discovery_aiplatform_vertex_list_endpoints"
+    },
+    {
+      "apiName": "aiplatform",
+      "version": "v1",
+      "methodId": "aiplatform.projects.locations.datasets.list",
+      "httpMethod": "GET",
+      "rootUrl": "https://aiplatform.googleapis.com/",
+      "pathTemplate": "v1/{+parent}/datasets",
+      "requiredScopes": [
+        "https://www.googleapis.com/auth/aiplatform"
+      ],
+      "riskLevel": "write",
+      "toolName": "google_discovery_aiplatform_vertex_list_datasets"
+    },
+    {
+      "apiName": "translate",
+      "version": "v3",
+      "methodId": "translate.projects.locations.getSupportedLanguages",
+      "httpMethod": "GET",
+      "rootUrl": "https://translation.googleapis.com/",
+      "pathTemplate": "v3/{+parent}/supportedLanguages",
+      "requiredScopes": [
+        "https://www.googleapis.com/auth/cloud-platform"
+      ],
+      "riskLevel": "write",
+      "toolName": "google_discovery_translate_v3_list_languages"
+    },
+    {
+      "apiName": "logging",
+      "version": "v2",
+      "methodId": "logging.entries.list",
+      "httpMethod": "POST",
+      "rootUrl": "https://logging.googleapis.com/",
+      "pathTemplate": "v2/entries:list",
+      "requiredScopes": [
+        "https://www.googleapis.com/auth/cloud-platform.read-only"
+      ],
+      "riskLevel": "read",
+      "toolName": "google_discovery_logging_list_entries"
+    },
+    {
+      "apiName": "monitoring",
+      "version": "v3",
+      "methodId": "monitoring.projects.alertPolicies.list",
+      "httpMethod": "GET",
+      "rootUrl": "https://monitoring.googleapis.com/",
+      "pathTemplate": "v3/{+name}/alertPolicies",
+      "requiredScopes": [
+        "https://www.googleapis.com/auth/monitoring.read"
+      ],
+      "riskLevel": "read",
+      "toolName": "google_discovery_monitoring_list_alert_policies"
+    },
+    {
+      "apiName": "compute",
+      "version": "v1",
+      "methodId": "compute.zones.list",
+      "httpMethod": "GET",
+      "rootUrl": "https://compute.googleapis.com/",
+      "pathTemplate": "projects/{project}/zones",
+      "requiredScopes": [
+        "https://www.googleapis.com/auth/compute.readonly"
+      ],
+      "riskLevel": "read",
+      "toolName": "google_discovery_compute_list_zones"
+    },
+    {
+      "apiName": "storage",
+      "version": "v1",
+      "methodId": "storage.objects.list",
+      "httpMethod": "GET",
+      "rootUrl": "https://storage.googleapis.com/",
+      "pathTemplate": "b/{bucket}/o",
+      "requiredScopes": [
+        "https://www.googleapis.com/auth/cloud-platform.read-only"
+      ],
+      "riskLevel": "read",
+      "toolName": "google_discovery_storage_list_objects"
+    },
+    {
+      "apiName": "run",
+      "version": "v2",
+      "methodId": "run.projects.locations.services.list",
+      "httpMethod": "GET",
+      "rootUrl": "https://run.googleapis.com/",
+      "pathTemplate": "v2/{+parent}/services",
+      "requiredScopes": [
+        "https://www.googleapis.com/auth/run.readonly"
+      ],
+      "riskLevel": "read",
+      "toolName": "google_discovery_run_list_services"
+    },
+    {
+      "apiName": "cloudfunctions",
+      "version": "v2",
+      "methodId": "cloudfunctions.projects.locations.functions.list",
+      "httpMethod": "GET",
+      "rootUrl": "https://cloudfunctions.googleapis.com/",
+      "pathTemplate": "v2/{+parent}/functions",
+      "requiredScopes": [
+        "https://www.googleapis.com/auth/cloud-platform"
+      ],
+      "riskLevel": "write",
+      "toolName": "google_discovery_cloudfunctions_list_functions"
+    },
+    {
+      "apiName": "cloudbuild",
+      "version": "v1",
+      "methodId": "cloudbuild.projects.builds.list",
+      "httpMethod": "GET",
+      "rootUrl": "https://cloudbuild.googleapis.com/",
+      "pathTemplate": "v1/projects/{projectId}/builds",
+      "requiredScopes": [
+        "https://www.googleapis.com/auth/cloud-platform"
+      ],
+      "riskLevel": "write",
+      "toolName": "google_discovery_cloudbuild_list_builds"
+    },
+    {
+      "apiName": "artifactregistry",
+      "version": "v1",
+      "methodId": "artifactregistry.projects.locations.repositories.list",
+      "httpMethod": "GET",
+      "rootUrl": "https://artifactregistry.googleapis.com/",
+      "pathTemplate": "v1/{+parent}/repositories",
+      "requiredScopes": [
+        "https://www.googleapis.com/auth/cloud-platform.read-only"
+      ],
+      "riskLevel": "read",
+      "toolName": "google_discovery_artifactregistry_list_repositories"
+    },
+    {
+      "apiName": "dns",
+      "version": "v1",
+      "methodId": "dns.managedZones.list",
+      "httpMethod": "GET",
+      "rootUrl": "https://dns.googleapis.com/",
+      "pathTemplate": "dns/v1/projects/{project}/managedZones",
+      "requiredScopes": [
+        "https://www.googleapis.com/auth/cloud-platform.read-only"
+      ],
+      "riskLevel": "read",
+      "toolName": "google_discovery_dns_list_managed_zones"
+    },
+    {
+      "apiName": "spanner",
+      "version": "v1",
+      "methodId": "spanner.projects.instances.list",
+      "httpMethod": "GET",
+      "rootUrl": "https://spanner.googleapis.com/",
+      "pathTemplate": "v1/{+parent}/instances",
+      "requiredScopes": [
+        "https://www.googleapis.com/auth/cloud-platform"
+      ],
+      "riskLevel": "write",
+      "toolName": "google_discovery_spanner_list_instances"
+    },
+    {
+      "apiName": "bigtableadmin",
+      "version": "v2",
+      "methodId": "bigtableadmin.projects.instances.list",
+      "httpMethod": "GET",
+      "rootUrl": "https://bigtableadmin.googleapis.com/",
+      "pathTemplate": "v2/{+parent}/instances",
+      "requiredScopes": [
+        "https://www.googleapis.com/auth/cloud-platform.read-only"
+      ],
+      "riskLevel": "read",
+      "toolName": "google_discovery_bigtableadmin_bigtable_list_instances"
+    },
+    {
+      "apiName": "alloydb",
+      "version": "v1",
+      "methodId": "alloydb.projects.locations.clusters.list",
+      "httpMethod": "GET",
+      "rootUrl": "https://alloydb.googleapis.com/",
+      "pathTemplate": "v1/{+parent}/clusters",
+      "requiredScopes": [
+        "https://www.googleapis.com/auth/cloud-platform"
+      ],
+      "riskLevel": "write",
+      "toolName": "google_discovery_alloydb_list_clusters"
     }
   ]
 }

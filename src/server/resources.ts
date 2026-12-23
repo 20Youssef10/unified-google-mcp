@@ -97,7 +97,7 @@ export class ResourceSubscriptionTracker {
     if (entry.uris.size === 0) this.subscriptions.delete(key);
   }
 
-  /** Drop every subscription of one session (transports call this on disconnect). */
+  /** Drop every subscription of one session (public cleanup API for transports and tests). */
   clearSession(sessionKey: string): void {
     // Keys are composite (account\u0000session): drop every account's entry
     // whose session part matches, never just one tenant's.
@@ -123,19 +123,6 @@ export class ResourceSubscriptionTracker {
       }
     }
     return uris;
-  }
-
-  /** Broadcast resources/updated for every subscribed URI affected by the service. */
-  async notifyServiceChanged(service: string): Promise<void> {
-    const uris = this.urisForService(service);
-    const inner = this.server.server;
-    for (const uri of uris) {
-      try {
-        await inner.sendResourceUpdated({ uri });
-      } catch {
-        // capability or transport may be unavailable — best effort
-      }
-    }
   }
 
   registerRequestHandlers(): void {
@@ -249,9 +236,9 @@ export function registerMcpResources(server: McpServer, deps: ResourceDeps): Res
         threadId: async (value) => {
           try {
             const data = (await executeRead('google_gmail_list_threads', { maxResults: 20 })) as {
-              threads?: Array<{ threadId?: string }>;
+              threads?: Array<{ id?: string }>;
             };
-            return (data?.threads ?? []).map((t) => t.threadId ?? '').filter((id) => id.startsWith(value));
+            return (data?.threads ?? []).map((t) => t.id ?? '').filter((id) => id.startsWith(value));
           } catch {
             return [];
           }
@@ -269,12 +256,12 @@ export function registerMcpResources(server: McpServer, deps: ResourceDeps): Res
       list: async () => {
         try {
           const data = (await executeRead('google_drive_search_files', { pageSize: 20 })) as {
-            files?: Array<{ fileId?: string; name?: string }>;
+            files?: Array<{ id?: string; name?: string }>;
           };
           return {
             resources: (data?.files ?? []).map((f) => ({
-              uri: `drive://files/${f.fileId ?? ''}`,
-              name: f.name ?? f.fileId ?? 'file',
+              uri: `drive://files/${f.id ?? ''}`,
+              name: f.name ?? f.id ?? 'file',
             })),
           };
         } catch {
@@ -285,9 +272,9 @@ export function registerMcpResources(server: McpServer, deps: ResourceDeps): Res
         fileId: async (value) => {
           try {
             const data = (await executeRead('google_drive_search_files', { pageSize: 20 })) as {
-              files?: Array<{ fileId?: string }>;
+              files?: Array<{ id?: string }>;
             };
-            return (data?.files ?? []).map((f) => f.fileId ?? '').filter((id) => id.startsWith(value));
+            return (data?.files ?? []).map((f) => f.id ?? '').filter((id) => id.startsWith(value));
           } catch {
             return [];
           }

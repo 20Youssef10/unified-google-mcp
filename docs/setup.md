@@ -23,7 +23,7 @@
 
 ## 3. Scope Recommendations
 - Start with `READ_ONLY=true` and non-sensitive scopes such as `drive.file` wherever per-file access suffices.
-- Treat `gmail.readonly`, `gmail.modify`, `gmail.compose`, `drive`, and `drive.readonly` as **restricted scopes**.
+- Treat `gmail.readonly`, `gmail.modify`, `gmail.send (the Gmail settings scope is gmail.settings.basic)`, `drive`, and `drive.readonly` as **restricted scopes**.
 
 ## 4. Multi-user HTTP tokens (optional)
 For shared HTTP deployments set `MCP_HTTP_BEARER_TOKENS="alias1:token1,alias2:token2"` — each alias binds requests to the stored Google account of that name, so clients never need `_account`. Unauthorized requests get `401` with `WWW-Authenticate` pointing to `/.well-known/oauth-protected-resource` (RFC 9728). Tune `MCP_RATE_LIMIT_RPM` (per-client request budget) and `MCP_READ_CACHE_TTL_MS` (read response caching) as needed.
@@ -53,4 +53,20 @@ Set `GOOGLE_APPLICATION_CREDENTIALS` to a service-account key file and (optional
 ```bash
 npm run build && npm test && node scripts/smoke-stdio.mjs
 ```
-The smoke script boots the built server over STDIO, lists tools (**383 with write enabled / 251 read-only including the 26 discovery tools**), asserts the full protocol surface (capabilities, resources + templates, prompts incl. the v0.5.0 log-alerting and audit-digest recipes, completions) and fail-closed behaviour (no credentials => AUTH_REQUIRED; destructive tool without `_confirm` => CONFIRMATION_REQUIRED, with interactive elicitation attempted first). `node scripts/smoke-http.mjs` additionally validates multi-user bearer tokens, the RFC 9728 resource-metadata endpoint, the v0.5.0 OAuth 2.1 authorization-server endpoints (RFC 8414 metadata, dynamic client registration, the authorize relay to Google and token error handling) and resources/prompts over HTTP. The `discovery` CLI (`npm run discovery -- help`) manages the approval manifest.
+The smoke script boots the built server over STDIO, lists tools (**715 with write enabled / 332 read-only including the 80 approved discovery tools**), asserts the full protocol surface (capabilities, resources + templates, prompts incl. the v0.5.0 log-alerting and audit-digest recipes, completions) and fail-closed behaviour (no credentials => AUTH_REQUIRED; destructive tool without `_confirm` => CONFIRMATION_REQUIRED, with interactive elicitation attempted first). `node scripts/smoke-http.mjs` additionally validates multi-user bearer tokens, the RFC 9728 resource-metadata endpoint, the v0.5.0 OAuth 2.1 authorization-server endpoints (RFC 8414 metadata, dynamic client registration, the authorize relay to Google and token error handling) and resources/prompts over HTTP. The `discovery` CLI (`npm run discovery -- help`) manages the approval manifest.
+
+
+### Operator reliability & governance controls (P3 #18)
+
+| Variable | Default | Effect |
+| --- | --- | --- |
+| `MCP_POLICY_FILE` | unset | Path to JSON per-tool rules (`effect` allow/deny/confirm, `maxArgumentBytes`, `denyArgPatterns`); hot-reloaded; invalid files deny all calls. |
+| `MCP_DRY_RUN` | `false` | Mutating tools return a plan (`{ dryRun: true, planArgs }`) instead of executing. |
+| `MCP_IDEMPOTENCY_TTL_MS` | `300000` | Window in which a repeated `_idempotencyKey` replays the earlier mutating result. |
+| `MCP_CIRCUIT_BREAKER_FAILURES` / `MCP_CIRCUIT_BREAKER_COOLDOWN_MS` | `0` / `30000` | Open a per-service circuit after N upstream failures for the cooldown window (`0` disables). |
+| `MCP_AUDIT_SINK_PATH` | unset | Best-effort JSONL audit sink path for long-term retention. |
+| `MCP_METRICS_ENABLED` | `false` | Exposes Prometheus `/metrics` (requires bearer auth like `/mcp`). |
+| `MCP_OTLP_ENDPOINT` | unset | Periodic OTLP/HTTP JSON metrics push (every 60 s). |
+| `MCP_MAX_BODY_BYTES` | `1048576` | Request body size limit on `/mcp` (413 before JSON parse). |
+
+`/healthz` is liveness only; `/readyz` checks token-store accessibility for readiness probes.

@@ -208,7 +208,7 @@ export const sheetsModule: IntegrationModule = {
         const res = await sheets.spreadsheets.get(
           {
             spreadsheetId: input.spreadsheetId,
-            fields: 'properties(title,locale,timezone),sheets(properties(sheetId,title,index,gridProperties),protectedRanges(summary)),namedRanges(name,namedRangeId)',
+            fields: 'properties(title,locale,timeZone),sheets(properties(sheetId,title,index,gridProperties),protectedRanges(summary)),namedRanges(name,namedRangeId)',
           },
           { signal: ctx.abortSignal },
         );
@@ -312,13 +312,15 @@ export const sheetsModule: IntegrationModule = {
       name: 'google_sheets_clear_range',
       service: 'sheets',
       title: 'Clear Sheets Range',
-      description: 'Clear cell values in a Google Sheets range (formats preserved).',
+      description: 'Clear cell values in a Google Sheets range (formats preserved). Irreversible: cleared values cannot be undone. [destructive]',
       inputSchema: z.object({
         spreadsheetId: z.string().min(1),
         range: z.string().min(1),
       }),
       requiredScopes: [SHEETS_WRITE],
-      riskLevel: 'write',
+      // L-06: values.clear wipes data irreversibly (no undo), so it is gated
+      // by the confirmation flow like other destructive tools.
+      riskLevel: 'destructive',
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([SHEETS_WRITE]);
@@ -441,7 +443,9 @@ export const calendarModule: IntegrationModule = {
           {
             calendarId: input.calendarId,
             conferenceDataVersion: input.addGoogleMeet ? 1 : undefined,
-            sendUpdates: 'none',
+            // L-05: invite guests when attendees are supplied; 'none' silently
+            // created events the guests were never told about.
+            sendUpdates: input.attendees.length > 0 ? 'all' : 'none',
             requestBody: {
               summary: input.summary,
               description: input.description,
@@ -491,6 +495,9 @@ export const calendarModule: IntegrationModule = {
         }
         if (input.endDateTime !== undefined) {
           patch.end = { dateTime: input.endDateTime, timeZone: input.timeZone };
+        }
+        if (Object.keys(patch).length === 0) {
+          throw new McpPlatformError('INVALID_ARGUMENT', 'At least one of summary, description, startDateTime or endDateTime is required for google_calendar_update_event.');
         }
         const res = await calendar.events.patch(
           { calendarId: input.calendarId, eventId: input.eventId, requestBody: patch },

@@ -281,17 +281,22 @@ describe('v0.3.0 — Cloud Expansion Handlers', () => {
   });
 
   it('generates Vertex AI content against a publisher model path', async () => {
-    api.responses['projects.locations.endpoints.generateContent'] = {
+    api.responses['projects.locations.publishers.models.generateContent'] = {
       candidates: [{ content: { parts: [{ text: 'vertex says hi' }] }, finishReason: 'STOP' }],
       usageMetadata: { totalTokens: 5 },
     };
-    const res = await runTool(vertexAiModule, 'google_vertex_generate_content', {
-      project: 'myproj',
-      model: 'gemini-2.0-flash',
-      prompt: 'hi',
-      temperature: 0.7,
-      systemInstruction: 'be terse',
-    });
+    const res = await runTool(
+      vertexAiModule,
+      'google_vertex_generate_content',
+      {
+        project: 'myproj',
+        model: 'gemini-2.0-flash',
+        prompt: 'hi',
+        temperature: 0.7,
+        systemInstruction: 'be terse',
+      },
+      { readOnly: false },
+    );
     const data = res.data as { text: string; model: string };
     expect(data.text).toBe('vertex says hi');
     expect(data.model).toBe('gemini-2.0-flash');

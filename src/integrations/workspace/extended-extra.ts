@@ -1,6 +1,7 @@
 import { google } from 'googleapis';
 import { z } from 'zod';
 import { McpPlatformError } from '../../engine/errors.js';
+import { headersToRecord } from '../../auth/access-token.js';
 import type { IntegrationModule } from '../types.js';
 
 const fetchFn: typeof fetch = globalThis.fetch;
@@ -9,7 +10,9 @@ const CAL_EVENTS = 'https://www.googleapis.com/auth/calendar.events';
 const CAL_RW = 'https://www.googleapis.com/auth/calendar';
 const CAL_READ = 'https://www.googleapis.com/auth/calendar.readonly';
 const TASKS_RW = 'https://www.googleapis.com/auth/tasks';
-const CHAT_BOT = 'https://www.googleapis.com/auth/chat.bot';
+const CHAT_SPACES = 'https://www.googleapis.com/auth/chat.spaces';
+// P0 #2: read-only scope for Chat spaces.search (unified search fan-out).
+const CHAT_SPACES_READ = 'https://www.googleapis.com/auth/chat.spaces.readonly';
 const CONTACTS = 'https://www.googleapis.com/auth/contacts';
 const CONTACTS_GROUPS = 'https://www.googleapis.com/auth/contactsgroups.readonly';
 const FORMS_RW = 'https://www.googleapis.com/auth/forms.body';
@@ -31,7 +34,7 @@ export const workspaceExtrasModule: IntegrationModule = {
   category: 'workspace',
   displayName: 'Workspace Extras (Calendar RSVP, Tasks, Chat, People, Forms, Keep, Meet, Script, Groups)',
   mode: 'hybrid',
-  requiredScopes: [CAL_EVENTS, TASKS_RW, CHAT_BOT, CONTACTS, KEEP_RW],
+  requiredScopes: [CAL_EVENTS, TASKS_RW, CHAT_SPACES, CONTACTS, KEEP_RW],
   tools: [
     // --- Calendar ------------------------------------------------------------
     {
@@ -55,20 +58,28 @@ export const workspaceExtrasModule: IntegrationModule = {
           { calendarId: input.calendarId, eventId: input.eventId },
           { signal: ctx.abortSignal },
         );
-        const attendees = (event.data.attendees ?? []).map((a) =>
-          a.email?.toLowerCase() === input.attendeeEmail.toLowerCase()
-            ? { ...a, responseStatus: input.responseStatus }
-            : a,
-        );
-        if (attendees.length === 0 || attendees.every((a) => a.responseStatus !== input.responseStatus)) {
-          attendees.push({ email: input.attendeeEmail, responseStatus: input.responseStatus });
+        const targetEmail = input.attendeeEmail.toLowerCase();
+        // M-05: only update an attendee that is already on the event. The
+        // previous fallback pushed a new attendee, silently inviting an
+        // arbitrary address and e-mailing every guest.
+        let matched = false;
+        const attendees = (event.data.attendees ?? []).map((a) => {
+          if (a.email?.toLowerCase() !== targetEmail) return a;
+          matched = true;
+          return { ...a, responseStatus: input.responseStatus };
+        });
+        if (!matched) {
+          throw new McpPlatformError(
+            'NOT_FOUND',
+            `"${input.attendeeEmail}" is not an attendee of event "${input.eventId}"; nothing to respond to.`,
+          );
         }
         const res = await calendar.events.patch(
           {
             calendarId: input.calendarId,
             eventId: input.eventId,
             requestBody: { attendees },
-            sendUpdates: 'all',
+            sendUpdates: 'none',
           },
           { signal: ctx.abortSignal },
         );
@@ -208,6 +219,9 @@ export const workspaceExtrasModule: IntegrationModule = {
         if (input.notes !== undefined) requestBody.notes = input.notes;
         if (input.due) requestBody.due = input.due;
         if (input.status) requestBody.status = input.status;
+        if (Object.keys(requestBody).length === 0) {
+          throw new McpPlatformError('INVALID_ARGUMENT', 'At least one of title, notes, due or status is required for google_tasks_update_task.');
+        }
         const res = await tasks.tasks.patch(
           { tasklist: input.tasklist, task: input.task, requestBody },
           { signal: ctx.abortSignal },
@@ -312,11 +326,11 @@ export const workspaceExtrasModule: IntegrationModule = {
         spaceType: z.enum(['SPACE', 'GROUP_CHAT', 'DIRECT_MESSAGE']).default('SPACE'),
         externalUserAllowed: z.boolean().default(false),
       }),
-      requiredScopes: [CHAT_BOT],
+      requiredScopes: [CHAT_SPACES],
       riskLevel: 'write',
       tier: 'extended',
       async handler(input, ctx) {
-        const auth = await ctx.getAuthClient([CHAT_BOT]);
+        const auth = await ctx.getAuthClient([CHAT_SPACES]);
         const chat = google.chat({ version: 'v1', auth: auth });
         const res = await chat.spaces.create(
           {
@@ -344,6 +358,9 @@ export const workspaceExtrasModule: IntegrationModule = {
       riskLevel: 'write',
       tier: 'extended',
       async handler(input, ctx) {
+        if (!input.displayName) {
+          throw new McpPlatformError('INVALID_ARGUMENT', 'displayName is required for google_chat_update_space (an empty updateMask would send an empty PATCH).');
+        }
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/chat.spaces']);
         const chat = google.chat({ version: 'v1', auth: auth });
         const res = await chat.spaces.patch(
@@ -430,6 +447,37 @@ export const workspaceExtrasModule: IntegrationModule = {
       },
     },
 
+    {
+      name: 'google_chat_search_spaces',
+      service: 'chat',
+      title: 'Search Chat Spaces',
+      description: 'Search Chat spaces by display name (Chat v1 spaces.search). Use for cross-service search fan-out and discovery.',
+      inputSchema: z.object({
+        query: z.string().max(500).optional().describe('Space name query; omit to list readable spaces.'),
+        pageSize: z.number().int().min(1).max(200).default(50),
+        orderBy: z.string().max(100).optional().describe('OrderBy supported by Chat (e.g. "displayName ASC").'),
+        pageToken: z.string().optional(),
+      }),
+      // P0 #2: spaces.search accepts chat.spaces.readonly (and chat.admin.spaces.readonly).
+      requiredScopes: [CHAT_SPACES_READ],
+      riskLevel: 'read',
+      tier: 'extended',
+      async handler(input, ctx) {
+        const auth = await ctx.getAuthClient([CHAT_SPACES_READ]);
+        const chat = google.chat({ version: 'v1', auth: auth });
+        const res = await chat.spaces.search(
+          {
+            ...(input.query ? { query: input.query } : {}),
+            pageSize: input.pageSize,
+            ...(input.orderBy ? { orderBy: input.orderBy } : {}),
+            pageToken: input.pageToken,
+          },
+          { signal: ctx.abortSignal },
+        );
+        return { spaces: res.data.spaces ?? [], nextPageToken: res.data.nextPageToken ?? undefined };
+      },
+    },
+
     // --- People ------------------------------------------------------------------
     {
       name: 'google_people_create_contact',
@@ -492,9 +540,24 @@ export const workspaceExtrasModule: IntegrationModule = {
         if (input.emailAddress) requestBody.emailAddresses = [{ value: input.emailAddress }];
         if (input.phoneNumber) requestBody.phoneNumbers = [{ value: input.phoneNumber }];
         if (input.note) requestBody.biographies = [{ value: input.note }];
+        // M-06: updatePersonFields is REQUIRED by people.updateContact, and it
+        // restricts the replacement to the fields the caller actually changed
+        // so untouched e-mail/phone/notes are preserved.
+        const updatePersonFields: string[] = [];
+        if (input.givenName || input.familyName) updatePersonFields.push('names');
+        if (input.emailAddress) updatePersonFields.push('emailAddresses');
+        if (input.phoneNumber) updatePersonFields.push('phoneNumbers');
+        if (input.note) updatePersonFields.push('biographies');
+        if (updatePersonFields.length === 0) {
+          throw new McpPlatformError(
+            'INVALID_ARGUMENT',
+            'At least one of givenName, familyName, emailAddress, phoneNumber or note is required for google_people_update_contact.',
+          );
+        }
         const res = await people.people.updateContact(
           {
             resourceName: input.resourceName,
+            updatePersonFields: updatePersonFields.join(','),
             personFields: 'names,emailAddresses,phoneNumbers,biographies',
             requestBody: requestBody,
           },
@@ -547,14 +610,13 @@ export const workspaceExtrasModule: IntegrationModule = {
       name: 'google_forms_batch_update',
       service: 'forms',
       title: 'Forms Batch Update',
-      description: 'Apply Forms API requests: createItem/updateItem/deleteItem/moveItem, updateFormInfo/settings.',
+      description: 'Apply Forms API requests: createItem/updateItem/deleteItem/moveItem, updateFormInfo/settings. [destructive — requests may delete items; requires _confirm when REQUIRE_CONFIRMATION=true]',
       inputSchema: z.object({
         formId: z.string().min(1),
         requests: z.array(z.record(z.string(), z.unknown())).min(1).max(200),
-        includeReadInValues: z.boolean().default(false),
       }),
       requiredScopes: [FORMS_RW],
-      riskLevel: 'write',
+      riskLevel: 'destructive',
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([FORMS_RW]);
@@ -576,8 +638,13 @@ export const workspaceExtrasModule: IntegrationModule = {
       description: 'Watch a form for responses (receives watch targets/expiration via the returned watch resource).',
       inputSchema: z.object({
         formId: z.string().min(1),
-        watchTarget: z.enum(['FORMS_FILTER_EVENTS', 'CLOUD_PUBSUB']),
-        pubsubTopic: z.string().optional().describe('Cloud Pub/Sub topic name for CLOUD_PUBSUB watches.'),
+        // H-03: Watch.eventType is REQUIRED by the Forms v1 API.
+        eventType: z.enum(['RESPONSES', 'SCHEMA']).describe('The event type the watch subscribes to.'),
+        // H-03: the only WatchTarget field is `topic` (CloudPubsubTopic).
+        pubsubTopic: z
+          .string()
+          .regex(/^projects\/[^/]+\/topics\/[^/]+$/, 'pubsubTopic must be projects/{project}/topics/{topic}.')
+          .describe('Cloud Pub/Sub topic resource name.'),
       }),
       requiredScopes: [FORMS_RW],
       riskLevel: 'write',
@@ -585,12 +652,12 @@ export const workspaceExtrasModule: IntegrationModule = {
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([FORMS_RW]);
         const forms = google.forms({ version: 'v1', auth: auth });
-        const target: Record<string, unknown> =
-          input.watchTarget === 'CLOUD_PUBSUB'
-            ? { cloudPubsub: { topicName: input.pubsubTopic } }
-            : { formsFilterEvents: {} };
+        // H-03: WatchTarget has exactly one field, `topic`; eventType is required.
         const res = await forms.forms.watches.create(
-          { formId: input.formId, requestBody: { watch: { target } } },
+          {
+            formId: input.formId,
+            requestBody: { watch: { eventType: input.eventType, target: { topic: { topicName: input.pubsubTopic } } } },
+          },
           { signal: ctx.abortSignal },
         );
         return (res).data;
@@ -619,19 +686,21 @@ export const workspaceExtrasModule: IntegrationModule = {
           );
         }
         const auth = await ctx.getAuthClient([KEEP_RW]);
-        const headers = await (auth as unknown as { getRequestHeaders?: () => Promise<Record<string, string>> }).getRequestHeaders?.();
+        const headers = await (
+          auth as unknown as { getRequestHeaders?: () => Promise<Headers | Record<string, string>> }
+        ).getRequestHeaders?.();
         if (!headers) {
           throw new McpPlatformError('AUTH_REQUIRED', 'Failed to build OAuth headers for the Keep update call.');
         }
-        const mask = [input.title ? 'body.title' : null, input.text ? 'body.text' : null].filter(Boolean).join(',');
+        // H-08: the Keep v1 Note schema has `title` at the note level and its
+        // Section (`body`) has only `list` and `text` — there is no body.title.
+        const mask = [input.title ? 'title' : null, input.text ? 'body.text' : null].filter(Boolean).join(',');
         const updateRes = await fetchFn(`https://keep.googleapis.com/v1/${input.name}?updateMask=${encodeURIComponent(mask)}`, {
           method: 'PATCH',
-          headers: { ...headers, 'content-type': 'application/json' },
+          headers: { ...headersToRecord(headers), 'content-type': 'application/json' },
           body: JSON.stringify({
-            body: {
-              ...(input.title ? { title: { text: input.title } } : {}),
-              ...(input.text ? { text: { text: input.text } } : {}),
-            },
+            ...(input.title ? { title: input.title } : {}),
+            ...(input.text ? { body: { text: { text: input.text } } } : {}),
           }),
           signal: ctx.abortSignal,
         });
@@ -646,30 +715,38 @@ export const workspaceExtrasModule: IntegrationModule = {
     {
       name: 'google_keep_archive_note',
       service: 'keep',
-      title: 'Archive/Unarchive Note',
-      description: 'Archive or unarchive a Keep note.',
-      inputSchema: z.object({ name: z.string().regex(/^notes\/[A-Za-z0-9_-]+$/), archived: z.boolean() }),
+      title: 'Trash/Untrash Note (Archive)',
+      description:
+        'Move a Keep note to the trash or restore it. The Keep v1 API has no separate archive state — the Note schema exposes only `trashed` — so this tool toggles `trashed` (the closest equivalent of archive/unarchive).',
+      inputSchema: z.object({
+        name: z.string().regex(/^notes\/[A-Za-z0-9_-]+$/),
+        trashed: z.boolean().describe('true moves the note to the trash; false restores it.'),
+      }),
       requiredScopes: [KEEP_RW],
       riskLevel: 'write',
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([KEEP_RW]);
-        const headers = await (auth as unknown as { getRequestHeaders?: () => Promise<Record<string, string>> }).getRequestHeaders?.();
+        const headers = await (
+          auth as unknown as { getRequestHeaders?: () => Promise<Headers | Record<string, string>> }
+        ).getRequestHeaders?.();
         if (!headers) {
-          throw new McpPlatformError('AUTH_REQUIRED', 'Failed to build OAuth headers for the Keep state call.');
+          throw new McpPlatformError('AUTH_REQUIRED', 'Failed to build OAuth headers for the Keep trash call.');
         }
-        const stateRes = await fetchFn(`https://keep.googleapis.com/v1/${input.name}?updateMask=state`, {
+        // H-08: updateMask=state with { state: 'ARCHIVED' | 'PINNED_AND_LISTED' }
+        // was rejected — Keep's Note schema has `trashed`/`trashTime`, not `state`.
+        const trashRes = await fetchFn(`https://keep.googleapis.com/v1/${input.name}?updateMask=trashed`, {
           method: 'PATCH',
-          headers: { ...headers, 'content-type': 'application/json' },
-          body: JSON.stringify({ state: input.archived ? 'ARCHIVED' : 'PINNED_AND_LISTED' }),
+          headers: { ...headersToRecord(headers), 'content-type': 'application/json' },
+          body: JSON.stringify({ trashed: input.trashed }),
           signal: ctx.abortSignal,
         });
-        if (!stateRes.ok) {
-          const detail = await stateRes.text().catch(() => '');
-          throw new McpPlatformError('UPSTREAM_ERROR', `Keep state HTTP ${stateRes.status}: ${detail.slice(0, 200)}`);
+        if (!trashRes.ok) {
+          const detail = await trashRes.text().catch(() => '');
+          throw new McpPlatformError('UPSTREAM_ERROR', `Keep trash HTTP ${trashRes.status}: ${detail.slice(0, 200)}`);
         }
-        const updated = (await stateRes.json()) as { name?: string; state?: string };
-        return { name: updated.name ?? input.name, state: updated.state };
+        const updated = (await trashRes.json()) as { name?: string; trashed?: boolean };
+        return { name: updated.name ?? input.name, trashed: updated.trashed ?? input.trashed };
       },
     },
 
@@ -730,7 +807,10 @@ export const workspaceExtrasModule: IntegrationModule = {
         devMode: z.boolean().default(false).describe('Run the last-saved version instead of the deployed one.'),
       }),
       requiredScopes: ['https://www.googleapis.com/auth/script.scriptapp'], // Apps Script runs execute with the script's own authorised scopes; the API call itself needs script.scriptapp only
-      riskLevel: 'write',
+      // L-06: scripts.run executes arbitrary code with the script's own
+      // authorisations — an external-effect primitive that must be gated by
+      // confirmation, not a plain write.
+      riskLevel: 'external_send',
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/script.scriptapp']);
@@ -773,7 +853,6 @@ export const workspaceExtrasModule: IntegrationModule = {
           {
             requestBody: {
               title: input.title,
-              parentId: undefined,
             },
           },
           { signal: ctx.abortSignal },

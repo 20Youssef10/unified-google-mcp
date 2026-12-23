@@ -41,7 +41,9 @@ export function createServicesModule(options: ServicesModuleOptions = {}): Integ
           format: z.enum(['text', 'html']).default('text'),
         }),
         requiredScopes: [],
-        riskLevel: 'read',
+        // M-06: Cloud Translation v2 bills per character — spend under READ_ONLY is forbidden.
+        riskLevel: 'write',
+        billable: true,
         tier: 'core',
         async handler(input, ctx) {
           if (!ctx.apiKey) {
@@ -113,7 +115,9 @@ export function createServicesModule(options: ServicesModuleOptions = {}): Integ
           safe: z.enum(['active', 'off']).default('off'),
         }),
         requiredScopes: [],
-        riskLevel: 'read',
+        // M-06: Programmable Search bills beyond the free tier.
+        riskLevel: 'write',
+        billable: true,
         tier: 'core',
         async handler(input, ctx) {
           const key = searchKey ?? ctx.apiKey;

@@ -4,9 +4,10 @@ import { McpPlatformError } from '../../engine/errors.js';
 import type { IntegrationModule } from '../types.js';
 
 const DRIVE_FILE = 'https://www.googleapis.com/auth/drive.file';
-const DRIVE_READ = 'https://www.googleapis.com/auth/drive.readonly';
 
 const FILE_FIELDS = 'nextPageToken, files(id, name, mimeType, modifiedTime, createdTime, size, webViewLink, iconLink, parents, owners(displayName), shared)';
+// H-11: files.get returns a single File; nextPageToken/files(...) are invalid there.
+const FILE_METADATA_FIELDS = 'id, name, mimeType, modifiedTime, createdTime, size, webViewLink, iconLink, parents, owners(displayName), shared';
 const EXPORTABLE_TEXT_MIME_PREFIXES = ['text/', 'application/json', 'application/xml', 'application/javascript'];
 const MAX_EXPORT_BYTES = 8 * 1024 * 1024; // 8 MB safety cap for returned text
 
@@ -78,7 +79,7 @@ export const driveModule: IntegrationModule = {
         const auth = await ctx.getAuthClient([DRIVE_FILE]);
         const drive = google.drive({ version: 'v3', auth: auth });
         const res = await drive.files.get(
-          { fileId: input.fileId, fields: FILE_FIELDS },
+          { fileId: input.fileId, fields: FILE_METADATA_FIELDS },
           { signal: ctx.abortSignal },
         );
         return res.data;
@@ -126,7 +127,7 @@ export const driveModule: IntegrationModule = {
             name: meta.data.name,
             mimeType: mime,
             size: buf.length,
-            note: 'Binary content not inlined. Use google_drive_upload/download via scripts for binary data.',
+            note: 'Binary content is not inlined by this tool. Fetch the file with its webViewLink (google_drive_get_file) or an authenticated HTTP client if you need the raw bytes.',
           };
         }
         return {

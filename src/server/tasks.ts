@@ -264,7 +264,7 @@ export function createTasksModule(deps: TasksModuleDeps): IntegrationModule {
         riskLevel: 'read',
         tier: 'core',
         async handler(input, ctx) {
-          const { count, tasks: all } = tasks.list(ctx.accountId);
+          const { tasks: all } = tasks.list(ctx.accountId);
           const filtered = input.status ? all.filter((t) => t.status === input.status) : all;
           return {
             count: filtered.length,

@@ -907,7 +907,7 @@ export class OAuthAuthorizationServer {
     if (method === 'DELETE') {
       this.clients.delete(clientId);
       const revokedAliases = new Set<string>();
-      for (const [token, record] of this.refreshTokens) {
+      for (const [_token, record] of this.refreshTokens) {
         if (record.clientId === clientId) {
           record.revoked = true;
           revokedAliases.add(record.accountAlias);

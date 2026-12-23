@@ -3,6 +3,8 @@ import { z } from 'zod';
 import type { AppLogger } from '../logging/logger.js';
 import type { NormalisedToolResult, GoogleAuthClient, StreamChunkEvent, ToolDefinition } from '../integrations/types.js';
 import { enforceToolPolicy } from '../security/policy.js';
+import { AuditSink, CircuitBreaker, IdempotencyStore, MetricsCollector } from './reliability.js';
+import { enforceToolPolicyRule, type ToolPolicyFile } from '../security/tool-policy-file.js';
 import type { ToolRegistry } from '../registry/tool-registry.js';
 import { McpPlatformError, normaliseError } from './errors.js';
 
@@ -17,6 +19,14 @@ export interface ExecutionEngineOptions {
   maxRetries?: number;
   baseRetryDelayMs?: number;
   maxBackoffMs?: number;
+  /** P3 #18: optional reliability/governance features (all default off). */
+  policyFile?: ToolPolicyFile;
+  dryRun?: boolean;
+  circuitBreaker?: CircuitBreaker;
+  idempotencyStore?: IdempotencyStore;
+  idempotencyTtlMs?: number;
+  metrics?: MetricsCollector;
+  auditSink?: AuditSink;
 }
 
 export interface ExecuteRequest {
@@ -65,6 +75,12 @@ export class ExecutionEngine {
   private readonly maxRetries: number;
   private readonly baseRetryDelayMs: number;
   private readonly maxBackoffMs: number;
+  private readonly policyFile?: ToolPolicyFile;
+  private readonly dryRun: boolean;
+  private readonly circuitBreaker: CircuitBreaker;
+  private readonly idempotencyStore: IdempotencyStore;
+  private readonly metrics: MetricsCollector;
+  private readonly auditSink?: AuditSink;
 
   constructor(options: ExecutionEngineOptions) {
     this.registry = options.registry;
@@ -77,6 +93,17 @@ export class ExecutionEngine {
     this.maxRetries = options.maxRetries !== undefined && options.maxRetries >= 0 ? options.maxRetries : 2;
     this.baseRetryDelayMs = options.baseRetryDelayMs && options.baseRetryDelayMs > 0 ? options.baseRetryDelayMs : 150;
     this.maxBackoffMs = options.maxBackoffMs && options.maxBackoffMs > 0 ? options.maxBackoffMs : 10_000;
+    this.policyFile = options.policyFile;
+    this.dryRun = options.dryRun ?? false;
+    this.circuitBreaker = options.circuitBreaker ?? new CircuitBreaker({ failureThreshold: 0, cooldownMs: 30_000 });
+    this.idempotencyStore = options.idempotencyStore ?? new IdempotencyStore(options.idempotencyTtlMs ?? 300_000);
+    this.metrics = options.metrics ?? new MetricsCollector();
+    this.auditSink = options.auditSink;
+  }
+
+  /** Exposed for the HTTP /metrics endpoint (P3 #18). */
+  get metricsCollector(): MetricsCollector {
+    return this.metrics;
   }
 
   async execute(req: ExecuteRequest): Promise<NormalisedToolResult> {
@@ -103,6 +130,8 @@ export class ExecutionEngine {
     delete cleanArgs._confirm;
     delete cleanArgs._account;
     delete cleanArgs._stream;
+    const idempotencyKey = typeof cleanArgs._idempotencyKey === 'string' ? cleanArgs._idempotencyKey : undefined;
+    delete cleanArgs._idempotencyKey;
 
     try {
       const parsedArgs = this.validateArgs(tool, cleanArgs);
@@ -112,7 +141,43 @@ export class ExecutionEngine {
         this.registry.getPolicy(),
         explicitConfirm,
       );
+      // P3 #18: per-tool policy file (hot-reloaded, fail-closed).
+      if (this.policyFile) {
+        const rules = this.policyFile.current();
+        enforceToolPolicyRule(
+          tool.name,
+          rules[tool.name],
+          parsedArgs && typeof parsedArgs === 'object' ? (parsedArgs as Record<string, unknown>) : cleanArgs,
+          explicitConfirm,
+        );
+      }
       req.notifyProgress?.(30, 100);
+
+      // P3 #18: dry-run mode — plan without executing mutating tools.
+      if (this.dryRun && tool.riskLevel !== 'read') {
+        const plan = {
+          dryRun: true,
+          wouldExecute: false,
+          tool: tool.name,
+          riskLevel: tool.riskLevel,
+          requiredScopes: tool.requiredScopes,
+          planArgs: parsedArgs,
+        };
+        const durationMs = Date.now() - startedAt;
+        this.metrics.observe(tool.name, 'ok', durationMs);
+        this.auditSink?.write({ event: 'tool_audit', requestId, accountId, toolName: tool.name, status: 'dry-run', durationMs, time: new Date().toISOString() });
+        return { ok: true, service: tool.service, tool: tool.name, data: plan, untrustedContent: false };
+      }
+
+      // P3 #18: idempotency — return the earlier result for a repeated key.
+      const idemCacheKey = idempotencyKey && tool.riskLevel !== 'read' ? `${accountId}:${tool.name}:${idempotencyKey}` : undefined;
+      if (idemCacheKey) {
+        const cached = this.idempotencyStore.get(idemCacheKey);
+        if (cached !== undefined) {
+          return { ok: true, service: tool.service, tool: tool.name, data: cached, untrustedContent: false };
+        }
+      }
+      this.circuitBreaker.assertClosed(tool.service);
 
       const data = await this.runWithRetry(
         tool,
@@ -136,16 +201,27 @@ export class ExecutionEngine {
         { event: 'tool_audit', riskLevel: tool.riskLevel, confirmed: explicitConfirm, durationMs, status: 'ok' },
         'Tool executed',
       );
+      this.circuitBreaker.onSuccess(tool.service);
+      this.metrics.observe(tool.name, 'ok', durationMs);
+      if (idemCacheKey) this.idempotencyStore.set(idemCacheKey, data);
+      this.auditSink?.write({
+        event: 'tool_audit', time: new Date().toISOString(), requestId, accountId,
+        toolName: tool.name, riskLevel: tool.riskLevel, confirmed: explicitConfirm, durationMs, status: 'ok',
+      });
 
       return {
         ok: true,
         service: tool.service,
         tool: tool.name,
-        data,
+        data: idemCacheKey ? data : data,
         untrustedContent: tool.riskLevel === 'read' && tool.service !== 'meta',
       };
     } catch (error) {
       const normalised = normaliseError(error);
+      // Only count genuine upstream failures toward the circuit breaker.
+      if (normalised.code === 'UPSTREAM_ERROR' || normalised.code === 'RATE_LIMITED' || normalised.code === 'TIMEOUT') {
+        this.circuitBreaker.onFailure(tool.service);
+      }
       const durationMs = Date.now() - startedAt;
       childLogger.warn(
         {
@@ -158,6 +234,11 @@ export class ExecutionEngine {
         },
         'Tool execution failed',
       );
+      this.metrics.observe(tool.name, 'error', durationMs);
+      this.auditSink?.write({
+        event: 'tool_audit', time: new Date().toISOString(), requestId, accountId,
+        toolName: tool.name, riskLevel: tool.riskLevel, confirmed: explicitConfirm, durationMs, status: 'error', code: normalised.code,
+      });
       throw normalised;
     }
   }
@@ -211,16 +292,24 @@ export class ExecutionEngine {
         );
       } catch (error) {
         const normalised = normaliseError(error);
+        // M-08: only reads are safe to retry. A 429 on an external_send or
+        // write tool may be returned after the upstream accepted the call
+        // (quota accounting), so retrying can double-send mail, chat, FCM or
+        // enqueue a duplicate task. Reads are idempotent by nature.
         const safeToRetry =
           !callerSignal?.aborted &&
           normalised.retryable &&
-          (tool.riskLevel === 'read' || normalised.code === 'RATE_LIMITED');
+          tool.riskLevel === 'read';
         if (!safeToRetry || attempt >= this.maxRetries) {
           throw normalised;
         }
         attempt += 1;
-        const uncapped = this.baseRetryDelayMs * 2 ** (attempt - 1);
-        const capped = Math.min(uncapped, this.maxBackoffMs);
+        // GAP-3.2-4: prefer Google's Retry-After (bounded to 30 s so a
+        // hostile/incorrect header cannot hang the call) over exponential
+        // backoff for rate-limited reads.
+        const fallback = this.baseRetryDelayMs * 2 ** (attempt - 1);
+        const requested = normalised.retryAfterMs ?? fallback;
+        const capped = Math.min(requested, Math.max(this.maxBackoffMs, 30_000));
         const jitter = Math.floor(Math.random() * Math.max(10, Math.floor(capped * 0.2)));
         await new Promise<void>((resolve) => {
           const onAbort = () => {

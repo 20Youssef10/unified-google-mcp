@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { google } from 'googleapis';
 import { z } from 'zod';
 import type { IntegrationModule } from '../types.js';
@@ -26,7 +27,7 @@ export const cloudTraceModule: IntegrationModule = {
       service: 'cloud_trace',
       title: 'List Cloud Traces',
       description:
-        'Query recent traces with filters (service/operation/span duration/annotations) and a time window, via the Cloud Trace v1 read API (deprecated but the only span-query REST surface). Returns trace ids, spans counts, start times and latencies.',
+        'Query recent traces with filters (service/operation/span duration/annotations) and a time window, via the Cloud Trace v1 read API (deprecated but the only span-query REST surface). Returns trace ids, spans counts, start times and latencies. The `view` enum follows v1 (MINIMAL/ROOTSPAN/COMPLETE).',
       inputSchema: z.object({
         project: z.string().min(1),
         startTime: z.string().optional().describe('RFC3339 lower bound for start times, e.g. 2026-12-20T00:00:00Z.'),
@@ -36,12 +37,10 @@ export const cloudTraceModule: IntegrationModule = {
           .max(2000)
           .optional()
           .describe('Trace filter, e.g. "service:frontend span:200ms" or "+span:0.5s" or "annotation:http.status_code=500".'),
-        latencyOption: z.enum(['ROOT_AND_ALL', 'ROOT_AND_MIN_LATENCY', 'ROOT_AND_MAX_LATENCY', 'ROOT_ONLY']).optional(),
-        minStartTime: z.string().optional().describe('Optional secondary start-time constraint (min).'),
-        maxStartTime: z.string().optional().describe('Optional secondary start-time constraint (max).'),
         pageSize: z.number().int().min(1).max(1000).default(25),
         pageToken: z.string().optional(),
-        view: z.enum(['MINIMAL', 'COMPLETE', 'ROOTTRACE', 'SPANTRACE', 'LATENCY_TRACE']).optional().describe('Amount of detail returned per trace (MINIMAL default).'),
+        // H-07: v1 view enum is MINIMAL | ROOTSPAN | COMPLETE.
+        view: z.enum(['MINIMAL', 'ROOTSPAN', 'COMPLETE']).optional().describe('Amount of detail returned per trace (MINIMAL default).'),
       }),
       requiredScopes: [CLOUD_PLATFORM_RO],
       riskLevel: 'read',
@@ -55,9 +54,6 @@ export const cloudTraceModule: IntegrationModule = {
             ...(input.startTime ? { startTime: input.startTime } : {}),
             ...(input.endTime ? { endTime: input.endTime } : {}),
             ...(input.filter ? { filter: input.filter } : {}),
-            ...(input.latencyOption ? { latencyOption: input.latencyOption } : {}),
-            ...(input.minStartTime ? { minStartTime: input.minStartTime } : {}),
-            ...(input.maxStartTime ? { maxStartTime: input.maxStartTime } : {}),
             ...(input.view ? { view: input.view } : {}),
             pageSize: input.pageSize,
             pageToken: input.pageToken,
@@ -99,13 +95,13 @@ export const cloudTraceModule: IntegrationModule = {
       service: 'cloud_trace',
       title: 'Write Trace Spans (v2 batchWrite)',
       description:
-        'Ingest custom spans (up to 2000 per call) into Cloud Trace via the v2 API — name, span id, parent span id, start/end timestamps (RFC3339 with nanoseconds) and attributes.',
+        'Ingest custom spans (up to 100 per call — the schema maximum) into Cloud Trace via the v2 API — name, span id, parent span id, start/end timestamps (RFC3339 with nanoseconds) and attributes. When a span omits traceId, one trace id is generated for the whole batch so the spans land in a single trace.',
       inputSchema: z.object({
         project: z.string().min(1),
         spans: z
           .array(
             z.object({
-              name: z.string().min(1).describe('Span name, e.g. /orders/checkout. Trace id is generated server-side per unique parent.'),
+              name: z.string().min(1).describe('Span name, e.g. /orders/checkout. When traceId is omitted, one trace id is generated for the batch.'),
               spanId: z.string().regex(/^[0-9a-f]{16}$/).optional().describe('16-hex-char span id; generated when omitted.'),
               parentSpanId: z.string().regex(/^[0-9a-f]{16}$/).optional(),
               traceId: z.string().regex(/^[0-9a-f]{32}$/).optional().describe('Shared 32-hex-char trace id for grouping spans into one trace.'),
@@ -124,7 +120,11 @@ export const cloudTraceModule: IntegrationModule = {
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM]);
         const cloudtrace = google.cloudtrace({ version: 'v2', auth: auth });
-        const randomHex = (length: number): string => Array.from({ length }, () => Math.floor(Math.random() * 16).toString(16)).join('');
+        // M-12: crypto-grade identifiers (the codebase uses node:crypto elsewhere).
+        const randomHex = (length: number): string => randomBytes(length / 2).toString('hex');
+        // M-12: one generated trace id per batch, so spans without an explicit
+        // traceId form ONE trace instead of N single-span traces.
+        const batchTraceId = randomHex(32);
         const spans = input.spans as Array<{
           name: string;
           spanId?: string;
@@ -140,7 +140,7 @@ export const cloudTraceModule: IntegrationModule = {
             name: `projects/${input.project}`,
             requestBody: {
               spans: spans.map((span) => ({
-                name: `projects/${input.project}/traces/${span.traceId ?? randomHex(32)}/spans/${span.spanId ?? randomHex(16)}`,
+                name: `projects/${input.project}/traces/${span.traceId ?? batchTraceId}/spans/${span.spanId ?? randomHex(16)}`,
                 ...(span.parentSpanId ? { parentSpanId: span.parentSpanId } : {}),
                 displayName: { value: span.displayName ?? span.name },
                 startTime: span.startTime,

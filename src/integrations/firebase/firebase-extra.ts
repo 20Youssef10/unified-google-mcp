@@ -1,5 +1,6 @@
-import { google, type firestore_v1 } from 'googleapis';
+import { google } from 'googleapis';
 import { z } from 'zod';
+import { toFirestoreFields, wrapFirestoreValue } from './firestore-values.js';
 import type { IntegrationModule } from '../types.js';
 
 const CLOUD_PLATFORM = 'https://www.googleapis.com/auth/cloud-platform';
@@ -12,27 +13,6 @@ function firestoreDocPath(project: string, documentPath: string, databaseId: str
 
 function documentsRoot(project: string, databaseId: string): string {
   return `projects/${project}/databases/${databaseId}/documents`;
-}
-
-function wrapValue(value: unknown): firestore_v1.Schema$Value {
-  if (typeof value === 'number') {
-    return Number.isInteger(value) ? { integerValue: String(value) } : { doubleValue: value };
-  }
-  if (typeof value === 'boolean') {
-    return { booleanValue: value };
-  }
-  if (value === null) {
-    return { nullValue: null };
-  }
-  return { stringValue: String(value) };
-}
-
-function toFirestoreFields(fields: Record<string, unknown>): Record<string, firestore_v1.Schema$Value> {
-  const out: Record<string, firestore_v1.Schema$Value> = {};
-  for (const [key, value] of Object.entries(fields)) {
-    out[key] = wrapValue(value);
-  }
-  return out;
 }
 
 /**
@@ -165,7 +145,7 @@ export const firebaseExtraModule: IntegrationModule = {
         };
         if (input.fieldPath !== undefined && input.value !== undefined) {
           structuredQuery['where'] = {
-            fieldFilter: { field: { fieldPath: input.fieldPath }, op: input.operator, value: wrapValue(input.value) },
+            fieldFilter: { field: { fieldPath: input.fieldPath }, op: input.operator, value: wrapFirestoreValue(input.value) },
           };
         }
         const res = await firestore.projects.databases.documents.runAggregationQuery(
@@ -278,22 +258,26 @@ export const firebaseExtraModule: IntegrationModule = {
       name: 'google_rules_release_ruleset',
       service: 'firebase_rules',
       title: 'Release Ruleset',
-      description: 'Release a ruleset to a named release (cloud.firestore / firebase.storage / firebase.database).',
+      description:
+        'Release a ruleset to a named release (cloud.firestore / firebase.storage / firebase.database). A wrong release can lock out every client of the app. [destructive]',
       inputSchema: z.object({
         project: z.string().min(1),
         releaseName: z.enum(['cloud.firestore', 'firebase.storage', 'firebase.database']),
         rulesetName: z.string().regex(/^projects\/[a-z0-9-]+\/rulesets\/[A-Za-z0-9_-]+$/),
       }),
       requiredScopes: ['https://www.googleapis.com/auth/firebase'],
-      riskLevel: 'write',
+      // L-06: releasing a ruleset can lock out every client of the app.
+      riskLevel: 'destructive',
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/firebase']);
         const rules = google.firebaserules({ version: 'v1', auth: auth });
         const res = await rules.projects.releases.create(
           {
-            name: `projects/${input.project}/releases/${input.releaseName}`,
-            requestBody: { name: input.rulesetName },
+            // H-02: the path parameter is the PROJECT (v1/{+name}/releases),
+            // and the ruleset name belongs in Release.rulesetName.
+            name: `projects/${input.project}`,
+            requestBody: { rulesetName: input.rulesetName },
           },
           { signal: ctx.abortSignal },
         );

@@ -71,6 +71,15 @@ export interface ToolDefinition<TInput extends z.ZodTypeAny = z.ZodTypeAny> {
   requiredScopes: readonly string[];
   riskLevel: RiskLevel;
   tier: ExposureTier;
+  /**
+   * True when the call incurs Google billing or quota spend even though it
+   * does not mutate user state (generative AI, Vision, Speech, TTS, Document
+   * AI OCR, BigQuery scans). H-03: such tools are classified `write` so that
+   * READ_ONLY does not expose them, and are never cached as reads. This flag
+   * marks the ones where the classification is a billing decision rather
+   * than a state-mutation one.
+   */
+  billable?: boolean;
   handler: (input: z.infer<TInput>, ctx: ExecutionContext) => Promise<unknown>;
 }
 
@@ -112,5 +121,7 @@ export interface NormalisedToolError {
     | 'UPSTREAM_ERROR';
   message: string;
   retryable: boolean;
+  /** Server-provided Retry-After delay (ms) on 429, when Google supplied one. */
+  retryAfterMs?: number;
   details?: unknown;
 }

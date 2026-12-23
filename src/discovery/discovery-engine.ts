@@ -5,7 +5,6 @@ import { McpPlatformError } from '../engine/errors.js';
 import type { IntegrationModule } from '../integrations/types.js';
 
 export const DISCOVERY_DIRECTORY_URL = 'https://discovery.googleapis.com/discovery/v1/apis';
-export const DISCOVERY_DOC_URL = 'https://{api}.googleapis.com/$discovery/rest?version={version}';
 
 /** Discovery API names are lowercase slugs (e.g. gmail, customsearch, dataproc). */
 export const DISCOVERY_API_NAME_PATTERN = /^[a-z0-9-]+$/;

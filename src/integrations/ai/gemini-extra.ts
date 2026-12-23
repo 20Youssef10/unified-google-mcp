@@ -1,18 +1,9 @@
 import { z } from 'zod';
 import { McpPlatformError } from '../../engine/errors.js';
+import { consumeSseChunks, type SseChunk } from './sse.js';
 import type { IntegrationModule } from '../types.js';
 
 const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta';
-
-interface GeminiResultPart {
-  text?: string;
-}
-
-interface GeminiChunk {
-  candidates?: Array<{ content?: { parts?: GeminiResultPart[] }; finishReason?: string }>;
-  usageMetadata?: Record<string, number>;
-  modelVersion?: string;
-}
 
 /**
  * v0.4.0 Gemini API expansion: server-streamed generation aggregated for MCP
@@ -49,7 +40,8 @@ export function createGeminiExtraModule(fetchFn: typeof fetch = fetch, apiKeyOve
           maxOutputTokens: z.number().int().min(1).max(65_536).optional(),
         }),
         requiredScopes: [],
-        riskLevel: 'read',
+        riskLevel: 'write',
+      billable: true,
         tier: 'extended',
         async handler(input, ctx) {
           const apiKey = resolveKey(ctx);
@@ -74,13 +66,9 @@ export function createGeminiExtraModule(fetchFn: typeof fetch = fetch, apiKeyOve
               retryable: res.status === 429 || (res.status >= 500 && res.status !== 501),
             });
           }
-          const reader = res.body.getReader();
-          const decoder = new TextDecoder();
-          let buffer = '';
-          const chunks: GeminiChunk[] = [];
           let streamed = 0;
           let cumulativeChars = 0;
-          const emitChunk = (chunk: GeminiChunk): void => {
+          const emitChunk = (chunk: SseChunk): void => {
             const delta = (chunk.candidates ?? [])
               .flatMap((c) => c.content?.parts ?? [])
               .map((p) => p.text ?? '')
@@ -90,29 +78,7 @@ export function createGeminiExtraModule(fetchFn: typeof fetch = fetch, apiKeyOve
             streamed += 1;
             ctx.notifyStreamChunk({ tool: 'google_gemini_generate_stream', index: streamed, delta, cumulativeChars });
           };
-          for (;;) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            buffer += decoder.decode(value, { stream: true });
-            let sep = buffer.indexOf('\n');
-            while (sep >= 0) {
-              const line = buffer.slice(0, sep).trim();
-              buffer = buffer.slice(sep + 1);
-              if (line.startsWith('data:')) {
-                const json = line.slice(5).trim();
-                if (json && json !== '[DONE]') {
-                  try {
-                    const parsed = JSON.parse(json) as GeminiChunk;
-                    chunks.push(parsed);
-                    emitChunk(parsed);
-                  } catch {
-                    // ignore malformed keep-alive lines
-                  }
-                }
-              }
-              sep = buffer.indexOf('\n');
-            }
-          }
+          const chunks = await consumeSseChunks(res.body, emitChunk);
           const text = chunks
             .flatMap((c) => c.candidates ?? [])
             .flatMap((c) => c.content?.parts ?? [])
@@ -214,7 +180,8 @@ export function createGeminiExtraModule(fetchFn: typeof fetch = fetch, apiKeyOve
           model: z.string().default('gemini-2.5-flash-image').describe('Image-capable model id.'),
         }),
         requiredScopes: [],
-        riskLevel: 'read',
+        riskLevel: 'write',
+      billable: true,
         tier: 'extended',
         async handler(input, ctx) {
           const apiKey = resolveKey(ctx);

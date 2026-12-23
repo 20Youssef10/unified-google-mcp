@@ -28,6 +28,8 @@ const GMAIL_COMPOSE = 'https://www.googleapis.com/auth/gmail.send';
 const GMAIL_MODIFY = 'https://www.googleapis.com/auth/gmail.modify';
 const DRIVE_FILE = 'https://www.googleapis.com/auth/drive.file';
 const DRIVE_READ = 'https://www.googleapis.com/auth/drive.readonly';
+// P0 #1: Drive Activity (who-changed-what audit trail) has its own read scope.
+const DRIVE_ACTIVITY_READ = 'https://www.googleapis.com/auth/drive.activity.readonly';
 const DRIVE_FULL = 'https://www.googleapis.com/auth/drive';
 const DOCS_READ = 'https://www.googleapis.com/auth/documents.readonly';
 const DOCS_WRITE = 'https://www.googleapis.com/auth/documents';
@@ -68,7 +70,146 @@ const CLASSROOM_COURSEWORK_READ = 'https://www.googleapis.com/auth/classroom.cou
 const CLASSROOM_ANNOUNCEMENTS_READ = 'https://www.googleapis.com/auth/classroom.announcements.readonly';
 const CLASSROOM_COURSEWORK_ME = 'https://www.googleapis.com/auth/classroom.coursework.me';
 const CLASSROOM_COURSEWORK = 'https://www.googleapis.com/auth/classroom.coursework.students';
-const CLOUD_RESOURCE_MANAGER_RO = 'https://www.googleapis.com/auth/cloudresourcemanager.read-only';
+// P3 #17: Chrome Management + Classroom roster/guardian read scopes.
+const CHROME_TELEMETRY_READ = 'https://www.googleapis.com/auth/chrome.management.telemetry.readonly';
+const CHROME_BROWSERS_READ = 'https://www.googleapis.com/auth/chrome.management.browsers.readonly';
+const CHROME_PROFILES_READ = 'https://www.googleapis.com/auth/chrome.management.profiles.readonly';
+const CHROME_TOKENS_READ = 'https://www.googleapis.com/auth/chrome.management.enrollmenttokens.readonly';
+const CHROME_REPORTS_READ = 'https://www.googleapis.com/auth/chrome.management.reports.readonly';
+const CLASSROOM_ROSTERS_READ = 'https://www.googleapis.com/auth/classroom.rosters.readonly';
+const CLASSROOM_GUARDIAN_READ = 'https://www.googleapis.com/auth/classroom.guardianlinks.students.readonly';
+
+// Read-capable scopes that have no `.readonly` variant of their own (or whose
+// tools deliberately use the settings/basic variant). H-09: these belong in
+// everything-ro because read tools legitimately require them.
+const GMAIL_SETTINGS_BASIC = 'https://www.googleapis.com/auth/gmail.settings.basic';
+const CHAT_MEMBERSHIPS_READ = 'https://www.googleapis.com/auth/chat.memberships.readonly';
+const CONTACTS_GROUPS_READ = 'https://www.googleapis.com/auth/contactsgroups.readonly';
+const USERINFO_PROFILE = 'https://www.googleapis.com/auth/userinfo.profile';
+const CLOUD_VISION = 'https://www.googleapis.com/auth/cloud-vision';
+const CLOUD_LANGUAGE = 'https://www.googleapis.com/auth/cloud-language';
+const ADMIN_DIRECTORY_USER_READ = 'https://www.googleapis.com/auth/admin.directory.user.readonly';
+const ADMIN_DIRECTORY_ORGUNIT_READ = 'https://www.googleapis.com/auth/admin.directory.orgunit.readonly';
+// P1 #5: Admin read scopes with no existing constant.
+const ADMIN_USER_ALIAS_READ = 'https://www.googleapis.com/auth/admin.directory.user.alias.readonly';
+const ADMIN_GROUP_MEMBER_READ = 'https://www.googleapis.com/auth/admin.directory.group.member.readonly';
+const CI_DEVICES_READ = 'https://www.googleapis.com/auth/cloud-identity.devices.readonly';
+// P1 #7: read-only scopes that DO exist in Discovery.
+const ORG_POLICY_READ = 'https://www.googleapis.com/auth/organizationpolicy.readonly';
+const SERVICE_HEALTH_READ = 'https://www.googleapis.com/auth/servicehealth.readonly';
+const ADMIN_DIRECTORY_GROUP_READ = 'https://www.googleapis.com/auth/admin.directory.group.readonly';
+const ADMIN_REPORTS_AUDIT_READ = 'https://www.googleapis.com/auth/admin.reports.audit.readonly';
+const ADMIN_REPORTS_USAGE_READ = 'https://www.googleapis.com/auth/admin.reports.usage.readonly';
+const EDISCOVERY_READ = 'https://www.googleapis.com/auth/ediscovery.readonly';
+const ANALYTICS_READ = 'https://www.googleapis.com/auth/analytics.readonly';
+const WEBMASTERS_READ = 'https://www.googleapis.com/auth/webmasters.readonly';
+
+/**
+ * Scopes that grant write authority. A tool classified `read` must never
+ * require one of these (H-02): the T-1 catalogue invariant enforces it, and
+ * the READ_ONLY startup check reports any violation.
+ */
+export const WRITE_SCOPES: ReadonlySet<string> = new Set([
+  // P1 #4/#5: Gmail lifecycle + Admin/identity write scopes (live Discovery).
+  'https://www.googleapis.com/auth/admin.directory.user',
+  'https://www.googleapis.com/auth/admin.directory.user.security',
+  'https://www.googleapis.com/auth/admin.directory.user.alias',
+  'https://www.googleapis.com/auth/admin.directory.group',
+  'https://www.googleapis.com/auth/admin.directory.group.member',
+  'https://www.googleapis.com/auth/admin.directory.orgunit',
+  'https://www.googleapis.com/auth/apps.alerts',
+  'https://www.googleapis.com/auth/apps.groups.settings',
+  'https://www.googleapis.com/auth/cloud-identity.devices',
+  // P1 #7: no read-only variants exist for these APIs in Discovery.
+  'https://www.googleapis.com/auth/securitycenter',
+  'https://www.googleapis.com/auth/cloudasset',
+  'https://www.googleapis.com/auth/bigquery',
+  'https://www.googleapis.com/auth/bigquery.insertdata',
+  'https://www.googleapis.com/auth/bigquery.jobs.create',
+  'https://www.googleapis.com/auth/calendar',
+  'https://www.googleapis.com/auth/calendar.events',
+  'https://www.googleapis.com/auth/chat.bot',
+  'https://www.googleapis.com/auth/chat.messages',
+  'https://www.googleapis.com/auth/chat.messages.create',
+  'https://www.googleapis.com/auth/chat.spaces',
+  'https://www.googleapis.com/auth/apps.licensing',
+  'https://www.googleapis.com/auth/appsmarketplace.license',
+  'https://www.googleapis.com/auth/classroom.coursework.me',
+  'https://www.googleapis.com/auth/classroom.guardianlinks.students',
+  'https://www.googleapis.com/auth/classroom.rosters',
+  'https://www.googleapis.com/auth/classroom.coursework.students',
+  'https://www.googleapis.com/auth/cloud-build',
+  'https://www.googleapis.com/auth/cloud-identity.groups',
+  'https://www.googleapis.com/auth/cloud-language',
+  'https://www.googleapis.com/auth/cloud-tasks',
+  'https://www.googleapis.com/auth/cloud-vision',
+  'https://www.googleapis.com/auth/compute',
+  'https://www.googleapis.com/auth/contacts',
+  'https://www.googleapis.com/auth/devstorage.read_write',
+  'https://www.googleapis.com/auth/documents',
+  'https://www.googleapis.com/auth/drive',
+  'https://www.googleapis.com/auth/firebase',
+  'https://www.googleapis.com/auth/firebase.database',
+  'https://www.googleapis.com/auth/firebase.messaging',
+  'https://www.googleapis.com/auth/forms.body',
+  'https://www.googleapis.com/auth/gmail.modify',
+  'https://www.googleapis.com/auth/gmail.messages.delete',
+  'https://www.googleapis.com/auth/gmail.send',
+  'https://www.googleapis.com/auth/gmail.settings.sharing',
+  'https://www.googleapis.com/auth/keep',
+  'https://www.googleapis.com/auth/logging.write',
+  'https://www.googleapis.com/auth/monitoring.write',
+  'https://www.googleapis.com/auth/ndev.clouddns.readwrite',
+  'https://www.googleapis.com/auth/presentations',
+  'https://www.googleapis.com/auth/pubsub',
+  'https://www.googleapis.com/auth/run',
+  'https://www.googleapis.com/auth/run.admin',
+  'https://www.googleapis.com/auth/script.deployments',
+  'https://www.googleapis.com/auth/script.projects',
+  'https://www.googleapis.com/auth/script.scriptapp',
+  'https://www.googleapis.com/auth/spreadsheets',
+  'https://www.googleapis.com/auth/tasks',
+  'https://www.googleapis.com/auth/youtube',
+  'https://www.googleapis.com/auth/youtube.force-ssl',
+]);
+
+/**
+ * Scopes that are read-capable despite not carrying a `.readonly` / `.read`
+ * suffix. Google exposes no narrower scope for these read capabilities:
+ * `gmail.settings.basic` backs the Gmail settings read tools,
+ * `userinfo.profile` backs google_people_get_profile, and `drive.file` backs
+ * every Drive tool (including the `drive-file` preset). Without this explicit
+ * list, isWriteScope() falls through to the suffix check and toReadOnlyScopes()
+ * strips them — breaking READ_ONLY deployments and the drive-file preset.
+ */
+const READ_CAPABLE_SCOPE_EXCEPTIONS: ReadonlySet<string> = new Set([
+  'https://www.googleapis.com/auth/gmail.settings.basic',
+  'https://www.googleapis.com/auth/userinfo.profile',
+  'https://www.googleapis.com/auth/drive.file',
+]);
+
+/**
+ * True when a scope grants write authority: it is listed in WRITE_SCOPES or
+ * its name is not a read variant. `cloud-platform` is the full (write) scope;
+ * `cloud-platform.read-only`, `*.readonly`, `*.read` and `*_read_only` are
+ * read-capable. Exceptions that are read-capable without a read suffix are
+ * listed in READ_CAPABLE_SCOPE_EXCEPTIONS above and are checked FIRST.
+ */
+export function isWriteScope(scope: string): boolean {
+  if (READ_CAPABLE_SCOPE_EXCEPTIONS.has(scope)) return false;
+  if (WRITE_SCOPES.has(scope)) return true;
+  const tail = scope.slice(scope.lastIndexOf('/') + 1);
+  // Google uses both `*.read_only` (e.g. devstorage.read_only) and
+  // `*_read_only` forms; recognise both so read scopes are never treated as
+  // write scopes (and never stripped from READ_ONLY OAuth consent).
+  return !(
+    tail.endsWith('.readonly') ||
+    tail.endsWith('.read') ||
+    tail.endsWith('.read_only') ||
+    tail.endsWith('_read_only') ||
+    tail.endsWith('read-only')
+  );
+}
 
 /**
  * Google OAuth scope-implication map: when a client holds the KEY scope, it
@@ -85,7 +226,6 @@ export const SCOPE_IMPLICATIONS: Readonly<Record<string, readonly string[]>> = {
     LOGGING_READ,
     MONITORING_READ,
     PUBSUB_READ,
-    CLOUD_RESOURCE_MANAGER_RO,
   ],
   [CLOUD_PLATFORM_READ]: [
     BQ_READ,
@@ -93,7 +233,6 @@ export const SCOPE_IMPLICATIONS: Readonly<Record<string, readonly string[]>> = {
     LOGGING_READ,
     MONITORING_READ,
     PUBSUB_READ,
-    CLOUD_RESOURCE_MANAGER_RO,
   ],
   [FIREBASE]: [FIREBASE_READ, FIREBASE_DATABASE, FIREBASE_DATABASE_READ],
   [FIREBASE_DATABASE]: [FIREBASE_DATABASE_READ],
@@ -105,6 +244,11 @@ export const SCOPE_IMPLICATIONS: Readonly<Record<string, readonly string[]>> = {
   [TASKS_WRITE]: [TASKS_READ],
   [KEEP_WRITE]: [KEEP_READ],
   [DRIVE_FULL]: [DRIVE_READ, DRIVE_FILE],
+  // A full Drive read grant is broader than the per-file scope for read
+  // operations, so it satisfies `drive.file` (C-01). Without this entry the
+  // default workspace-read / everything-ro presets — which grant
+  // drive.readonly — could not authorise ANY Drive tool.
+  [DRIVE_READ]: [DRIVE_FILE],
 };
 
 /**
@@ -139,6 +283,7 @@ export const SCOPE_PRESETS: Record<string, ScopePreset> = {
     scopes: [
       GMAIL_READ,
       DRIVE_READ,
+      DRIVE_ACTIVITY_READ,
       DOCS_READ,
       SHEETS_READ,
       SLIDES_READ,
@@ -165,6 +310,7 @@ export const SCOPE_PRESETS: Record<string, ScopePreset> = {
       GMAIL_COMPOSE,
       GMAIL_MODIFY,
       DRIVE_FILE,
+      DRIVE_READ, // drive-extra read tools need drive.readonly; C-01 contradiction #3
       DOCS_WRITE,
       SHEETS_WRITE,
       SLIDES_WRITE,
@@ -216,10 +362,12 @@ export const SCOPE_PRESETS: Record<string, ScopePreset> = {
   'everything-ro': {
     id: 'everything-ro',
     description:
-      'All read-only scopes this server supports across Workspace, Cloud, Firebase and YouTube — incl. cloud-platform.read-only so the Cloud modules (Run, Compute, GKE, Functions, Spanner, Bigtable, KMS, Vertex AI, Firestore) pass their scope checks (includes restricted scopes).',
+      'All read-only scopes this server supports across Workspace, Cloud, Firebase and YouTube — incl. cloud-platform.read-only so the Cloud modules (Run, Compute, GKE, Functions, Spanner, Bigtable, KMS, Vertex AI, Firestore) pass their scope checks, plus the read-capable scopes that have no .readonly variant (gmail.settings.basic, cloud-vision, cloud-language, userinfo.profile) (includes restricted scopes).',
     scopes: [
       GMAIL_READ,
+      GMAIL_SETTINGS_BASIC,
       DRIVE_READ,
+      DRIVE_ACTIVITY_READ,
       DOCS_READ,
       SHEETS_READ,
       SLIDES_READ,
@@ -227,7 +375,10 @@ export const SCOPE_PRESETS: Record<string, ScopePreset> = {
       TASKS_READ,
       CHAT_SPACES_READ,
       CHAT_MESSAGES_READ,
+      CHAT_MEMBERSHIPS_READ,
       CONTACTS_READ,
+      CONTACTS_GROUPS_READ,
+      USERINFO_PROFILE,
       FORMS_READ,
       FORMS_RESP_READ,
       KEEP_READ,
@@ -237,6 +388,13 @@ export const SCOPE_PRESETS: Record<string, ScopePreset> = {
       CLASSROOM_COURSES_READ,
       CLASSROOM_COURSEWORK_READ,
       CLASSROOM_ANNOUNCEMENTS_READ,
+      CLASSROOM_ROSTERS_READ,
+      CLASSROOM_GUARDIAN_READ,
+      CHROME_TELEMETRY_READ,
+      CHROME_BROWSERS_READ,
+      CHROME_PROFILES_READ,
+      CHROME_TOKENS_READ,
+      CHROME_REPORTS_READ,
       YOUTUBE_READ,
       BQ_READ,
       GCS_READ,
@@ -244,8 +402,23 @@ export const SCOPE_PRESETS: Record<string, ScopePreset> = {
       MONITORING_READ,
       PUBSUB_READ,
       CLOUD_PLATFORM_READ,
+      CLOUD_VISION,
+      CLOUD_LANGUAGE,
       FIREBASE_READ,
       FIREBASE_DATABASE_READ,
+      ADMIN_DIRECTORY_USER_READ,
+      ADMIN_DIRECTORY_ORGUNIT_READ,
+      ADMIN_DIRECTORY_GROUP_READ,
+      ADMIN_REPORTS_AUDIT_READ,
+      ADMIN_REPORTS_USAGE_READ,
+      ADMIN_USER_ALIAS_READ,
+      ADMIN_GROUP_MEMBER_READ,
+      CI_DEVICES_READ,
+      ORG_POLICY_READ,
+      SERVICE_HEALTH_READ,
+      EDISCOVERY_READ,
+      ANALYTICS_READ,
+      WEBMASTERS_READ,
     ],
     containsRestrictedScopes: true,
   },
@@ -256,4 +429,24 @@ export const SCOPE_PRESETS: Record<string, ScopePreset> = {
  * Gemini/Maps/public-API tools use API keys instead of OAuth and are
  * therefore not part of any preset.
  */
-export const LOGIN_PRESET_IDS = Object.keys(SCOPE_PRESETS);
+/**
+ * READ_ONLY strips write scopes from the scopes requested at Google consent.
+ * A write scope is replaced by the read scopes it implies (via
+ * SCOPE_IMPLICATIONS), so `documents` becomes `documents.readonly`,
+ * `cloud-platform` becomes `cloud-platform.read-only`, etc. M-09: the security
+ * architecture doc promised this but no code implemented it.
+ */
+export function toReadOnlyScopes(scopes: readonly string[]): string[] {
+  const out = new Set<string>();
+  for (const scope of scopes) {
+    if (!isWriteScope(scope)) {
+      out.add(scope);
+      continue;
+    }
+    for (const implied of SCOPE_IMPLICATIONS[scope] ?? []) {
+      if (!isWriteScope(implied)) out.add(implied);
+    }
+  }
+  return [...out];
+}
+

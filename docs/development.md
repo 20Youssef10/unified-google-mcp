@@ -10,8 +10,10 @@
 
 ## Scripts
 - `npm run build` — compile TypeScript to `dist/`
-- `npm run typecheck` — `tsc --noEmit`
-- `npm run test` / `npm run test:watch` — Vitest suite (205 tests across 8 files: protocol, policy, registry, transports, streaming tool results, the OAuth 2.1 authorization-server flow incl. refresh rotation and CIMD protections, the deferred-tools facade with cache/invalidation semantics, Keep empty-PATCH rejection, request-scoped account binding, per-module handler assertions via a chain-recording `googleapis` proxy, mocked-fetch direct-REST tests, and a dedicated security-regression suite covering the v0.7.0 SSRF allowlists, task isolation, scope implications and OAuth hardening)
+- `npm run typecheck` — `tsc -p tsconfig.json --noEmit` (src)
+- `npm run typecheck:test` — `tsc -p tsconfig.test.json --noEmit` (tests)
+- `npm run lint` — `oxlint` (zero errors)
+- `npm run test` / `npm run test:watch` — Vitest suite (332 tests across 24 files: protocol, policy, registry, transports, streaming tool results, the OAuth 2.1 authorization-server flow incl. refresh rotation and CIMD protections, the deferred-tools facade with cache/invalidation semantics, Keep empty-PATCH rejection, request-scoped account binding, per-module handler assertions via a chain-recording `googleapis` proxy, mocked-fetch direct-REST tests, and a dedicated security-regression suite covering the v0.7.0 SSRF allowlists, task isolation, scope implications and OAuth hardening)
 - `npm run auth` — account login/list/revoke/presets CLI
 - `npm run discovery -- …` — Discovery CLI (list/inspect APIs, manage the approval manifest)
 - `npm start` / `npm run start:stdio` / `npm run start:http` — run the built server
@@ -29,4 +31,4 @@
 
 ## Testing Strategy
 - **Mocked by default:** Unit, schema, security, policy, and Google API integration tests run offline with mocked responses — `googleapis` is replaced by a Proxy that records every client/method/params chain, and direct-REST modules (Remote Config, Realtime Database, Gmail batchModify, Keep updates, Gemini/Maps fetch paths) are tested with `vi.stubGlobal('fetch', …)`. Protocol behaviour (resources, prompts, completions, subscriptions, confirmation gates) is tested against the real SDK server over `InMemoryTransport`.
-- **Live smoke tests:** Opt-in only using local credentials; never run in public CI.
+- **Asserting smoke scripts:** `node scripts/smoke-stdio.mjs` and `node scripts/smoke-http.mjs` run in CI against the built server with no live credentials.

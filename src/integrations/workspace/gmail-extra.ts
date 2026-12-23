@@ -1,7 +1,8 @@
 import { google } from 'googleapis';
 import { z } from 'zod';
 import { McpPlatformError } from '../../engine/errors.js';
-import type { IntegrationModule } from '../types.js';
+import { headersToRecord } from '../../auth/access-token.js';
+import type { ExecutionContext, IntegrationModule } from '../types.js';
 
 /** Indirection seam (resolved at call time) so tests can substitute globalThis.fetch; production uses the Node global fetch. */
 const fetchFn: typeof fetch = (input, init) => globalThis.fetch(input, init);
@@ -41,18 +42,30 @@ export const gmailExtraModule: IntegrationModule = {
       service: 'gmail',
       title: 'Create Gmail Filter',
       description: 'Create a mail filter that auto-labels, archives or forwards matching mail.',
-      inputSchema: z.object({
-        from: z.string().optional().describe('Match sender email address.'),
-        to: z.string().optional().describe('Match recipient email address.'),
-        subject: z.string().optional().describe('Substring that the subject must contain.'),
-        query: z.string().optional().describe('Gmail search query the message must match.'),
-        negatedQuery: z.string().optional().describe('Gmail search query the message must NOT match.'),
-        hasAttachment: z.boolean().optional(),
-        addLabelIds: z.array(z.string()).optional().describe('Label ids to apply to matching mail.'),
-        removeLabelIds: z.array(z.string()).optional().describe('Label ids to remove (e.g. INBOX to archive).'),
-        sizeBytes: z.number().int().positive().optional().describe('Message size in bytes to compare.'),
-        sizeComparison: z.enum(['larger', 'smaller']).optional(),
-      }),
+      inputSchema: z
+        .object({
+          from: z.string().optional().describe('Match sender email address.'),
+          to: z.string().optional().describe('Match recipient email address.'),
+          subject: z.string().optional().describe('Substring that the subject must contain.'),
+          query: z.string().optional().describe('Gmail search query the message must match.'),
+          negatedQuery: z.string().optional().describe('Gmail search query the message must NOT match.'),
+          hasAttachment: z.boolean().optional(),
+          addLabelIds: z.array(z.string()).optional().describe('Label ids to apply to matching mail.'),
+          removeLabelIds: z.array(z.string()).optional().describe('Label ids to remove (e.g. INBOX to archive).'),
+          sizeBytes: z.number().int().positive().optional().describe('Message size in bytes to compare.'),
+          sizeComparison: z.enum(['larger', 'smaller']).optional(),
+        })
+        // L-11: Gmail rejects a filter with no criteria or no action (400).
+        .refine(
+          (v) =>
+            Boolean(
+              v.from || v.to || v.subject || v.query || v.negatedQuery || v.hasAttachment !== undefined || v.sizeBytes !== undefined,
+            ),
+          { message: 'At least one filter criterion (from, to, subject, query, negatedQuery, hasAttachment or sizeBytes) is required.' },
+        )
+        .refine((v) => Boolean(v.addLabelIds?.length || v.removeLabelIds?.length), {
+          message: 'At least one filter action (addLabelIds or removeLabelIds) is required.',
+        }),
       requiredScopes: [GMAIL_SETTINGS],
       riskLevel: 'write',
       tier: 'extended',
@@ -205,25 +218,10 @@ export const gmailExtraModule: IntegrationModule = {
         if (!input.addLabelIds?.length && !input.removeLabelIds?.length) {
           return { updated: 0, note: 'Nothing to do: no addLabelIds or removeLabelIds supplied.' };
         }
-        const auth = await ctx.getAuthClient([GMAIL_MODIFY]);
-        const headers = await (auth as unknown as { getRequestHeaders?: () => Promise<Record<string, string>> }).getRequestHeaders?.();
-        if (!headers) {
-          throw new McpPlatformError('AUTH_REQUIRED', 'Failed to build OAuth headers for the Gmail batchModify call.');
-        }
-        const res = await fetchFn('https://gmail.googleapis.com/gmail/v1/users/me/batchModify', {
-          method: 'POST',
-          headers: { ...headers, 'content-type': 'application/json' },
-          body: JSON.stringify({
-            ids: input.messageIds,
-            addLabelIds: input.addLabelIds ?? [],
-            removeLabelIds: input.removeLabelIds ?? [],
-          }),
-          signal: ctx.abortSignal,
+        await gmailBatchModify(ctx, input.messageIds, {
+          addLabelIds: input.addLabelIds ?? [],
+          removeLabelIds: input.removeLabelIds ?? [],
         });
-        if (!res.ok) {
-          const detail = await res.text().catch(() => '');
-          throw new McpPlatformError('UPSTREAM_ERROR', `Gmail batchModify HTTP ${res.status}: ${detail.slice(0, 200)}`);
-        }
         return { updated: input.messageIds.length };
       },
     },
@@ -239,23 +237,40 @@ export const gmailExtraModule: IntegrationModule = {
       riskLevel: 'destructive',
       tier: 'extended',
       async handler(input, ctx) {
-        const auth = await ctx.getAuthClient([GMAIL_MODIFY]);
-        const headers = await (auth as unknown as { getRequestHeaders?: () => Promise<Record<string, string>> }).getRequestHeaders?.();
-        if (!headers) {
-          throw new McpPlatformError('AUTH_REQUIRED', 'Failed to build OAuth headers for the Gmail batchModify call.');
-        }
-        const res = await fetchFn('https://gmail.googleapis.com/gmail/v1/users/me/batchModify', {
-          method: 'POST',
-          headers: { ...headers, 'content-type': 'application/json' },
-          body: JSON.stringify({ ids: input.messageIds, addLabelIds: ['TRASH'] }),
-          signal: ctx.abortSignal,
-        });
-        if (!res.ok) {
-          const detail = await res.text().catch(() => '');
-          throw new McpPlatformError('UPSTREAM_ERROR', `Gmail batchModify HTTP ${res.status}: ${detail.slice(0, 200)}`);
-        }
+        await gmailBatchModify(ctx, input.messageIds, { addLabelIds: ['TRASH'] });
         return { trashed: input.messageIds.length };
       },
     },
   ],
 };
+
+/**
+ * Shared Gmail batchModify call (L-08): builds the OAuth request headers,
+ * POSTs the batch and normalises upstream failures. Used by
+ * google_gmail_batch_modify and google_gmail_batch_trash.
+ */
+async function gmailBatchModify(
+  ctx: ExecutionContext,
+  messageIds: readonly string[],
+  body: { addLabelIds?: string[]; removeLabelIds?: string[] },
+): Promise<void> {
+  const auth = await ctx.getAuthClient([GMAIL_MODIFY]);
+  const headers = await (
+    auth as unknown as { getRequestHeaders?: () => Promise<Headers | Record<string, string>> }
+  ).getRequestHeaders?.();
+  if (!headers) {
+    throw new McpPlatformError('AUTH_REQUIRED', 'Failed to build OAuth headers for the Gmail batchModify call.');
+  }
+  // C-01: getRequestHeaders() returns a Headers instance; spreading it drops Authorization.
+  // H-01: the Gmail v1 endpoint is users.messages.batchModify, not users.batchModify.
+  const res = await fetchFn('https://gmail.googleapis.com/gmail/v1/users/me/messages/batchModify', {
+    method: 'POST',
+    headers: { ...headersToRecord(headers), 'content-type': 'application/json' },
+    body: JSON.stringify({ ids: messageIds, addLabelIds: body.addLabelIds ?? [], removeLabelIds: body.removeLabelIds ?? [] }),
+    signal: ctx.abortSignal,
+  });
+  if (!res.ok) {
+    const detail = await res.text().catch(() => '');
+    throw new McpPlatformError('UPSTREAM_ERROR', `Gmail batchModify HTTP ${res.status}: ${detail.slice(0, 200)}`);
+  }
+}

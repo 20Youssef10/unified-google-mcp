@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { McpPlatformError } from '../engine/errors.js';
+import { headersToRecord } from '../auth/access-token.js';
 import type { ToolDefinition } from '../integrations/types.js';
 import { buildSafeDiscoveryUrl, type ApprovedDiscoveryEntry } from './discovery-engine.js';
 
@@ -66,7 +67,9 @@ export function buildApprovedDiscoveryTool(
             `Authenticated client for "${entry.toolName}" cannot provide request headers.`,
           );
         }
-        Object.assign(headers, await auth.getRequestHeaders());
+        // C-01: getRequestHeaders() returns a Headers instance; Object.assign
+        // would copy no entries and drop Authorization.
+        Object.assign(headers, headersToRecord(await auth.getRequestHeaders()));
       } else if (ctx.apiKey) {
         // LOW-001: API key in the X-Goog-Api-Key header, never the query string.
         headers['X-Goog-Api-Key'] = ctx.apiKey;

@@ -30,19 +30,29 @@ export class OfficialGoogleMcpConnector {
     this.getHeaders = options.getHeaders;
   }
 
-  async withClient<T>(fn: (client: Client) => Promise<T>): Promise<T> {
+  async withClient<T>(fn: (client: Client) => Promise<T>, signal?: AbortSignal): Promise<T> {
     const headers = await this.getHeaders();
     const transport = new StreamableHTTPClientTransport(new URL(this.endpointUrl), {
-      requestInit: { headers },
+      requestInit: { headers, ...(signal ? { signal } : {}) },
     });
     const client = new Client({
       name: `unified-google-ecosystem-mcp-proxy-${this.name}`,
       version: SERVER_VERSION,
     });
+    // M-13: closing the transport on abort stops the underlying HTTP request
+    // and MCP session instead of leaking a socket until natural timeout.
+    const onAbort = (): void => {
+      void transport.close().catch(() => undefined);
+    };
+    if (signal) {
+      if (signal.aborted) onAbort();
+      else signal.addEventListener('abort', onAbort, { once: true });
+    }
     try {
       await client.connect(transport);
       return await fn(client);
     } finally {
+      if (signal) signal.removeEventListener('abort', onAbort);
       await client.close().catch(() => undefined);
       await transport.close().catch(() => undefined);
     }

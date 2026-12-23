@@ -1,0 +1,16 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "rules": {
+    "eslint/no-unused-vars": "error",
+    "no-throw-literal": "error",
+    "typescript/no-explicit-any": "warn",
+    "typescript/only-throw-error": "error"
+  },
+  "ignorePatterns": [
+    "dist/**",
+    "node_modules/**",
+    ".data/**",
+    "coverage/**",
+    "docs/review/**"
+  ]
+}

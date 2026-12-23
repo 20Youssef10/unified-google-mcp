@@ -27,9 +27,9 @@ async function runModuleTool(
   mod: IntegrationModule,
   toolName: string,
   rawArgs: Record<string, unknown>,
-  opts: { apiKey?: string; cseCx?: string } = {},
+  opts: { apiKey?: string; cseCx?: string; readOnly?: boolean } = {},
 ) {
-  const registry = new ToolRegistry({ policy: { readOnly: true, requireConfirmation: true } });
+  const registry = new ToolRegistry({ policy: { readOnly: opts.readOnly ?? true, requireConfirmation: true } });
   registry.registerModule(mod);
   const engine = new ExecutionEngine({
     registry,
@@ -122,7 +122,7 @@ describe('Gemini Module (Interactions API)', () => {
       usage: { total_input_tokens: 5, total_output_tokens: 7, total_tokens: 12 },
     });
     const mod = createGeminiModule(fetchMock, 'test-gemini-key');
-    const res = await runModuleTool(mod, 'google_gemini_generate', { prompt: 'hi' });
+    const res = await runModuleTool(mod, 'google_gemini_generate', { prompt: 'hi' }, { readOnly: false });
     const data = res.data as { text: string; status: string };
     expect(data.text).toBe('Hello from Gemini');
     expect(data.status).toBe('completed');
@@ -152,7 +152,7 @@ describe('Gemini Module (Interactions API)', () => {
 
   it('fails closed without an API key', async () => {
     const mod = createGeminiModule(vi.fn() as unknown as typeof fetch);
-    await expect(runModuleTool(mod, 'google_gemini_generate', { prompt: 'hi' })).rejects.toThrow(/GOOGLE_GEMINI_API_KEY/);
+    await expect(runModuleTool(mod, 'google_gemini_generate', { prompt: 'hi' }, { readOnly: false })).rejects.toThrow(/GOOGLE_GEMINI_API_KEY/);
   });
 });
 
@@ -165,7 +165,7 @@ describe('Services Module (Translate, Programmable Search, Books)', () => {
     const res = await runModuleTool(mod, 'google_translate_text', {
       text: 'hello',
       targetLanguage: 'ar',
-    }, { apiKey: 'test-key' });
+    }, { apiKey: 'test-key', readOnly: false });
     const data = res.data as { translatedText: string; detectedSourceLanguage: string };
     expect(data.translatedText).toBe('مرحبا');
     expect(data.detectedSourceLanguage).toBe('en');
@@ -183,7 +183,7 @@ describe('Services Module (Translate, Programmable Search, Books)', () => {
       mod,
       'google_customsearch_web_search',
       { query: 'test' },
-      { apiKey: 'test-key', cseCx: 'test-cx' },
+      { apiKey: 'test-key', cseCx: 'test-cx', readOnly: false },
     );
     const data = res.data as { totalResults: string; results: Array<{ link: string }> };
     expect(data.totalResults).toBe('123');

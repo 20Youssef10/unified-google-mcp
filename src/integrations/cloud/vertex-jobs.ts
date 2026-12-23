@@ -5,6 +5,15 @@ import type { IntegrationModule } from '../types.js';
 const CLOUD_PLATFORM = 'https://www.googleapis.com/auth/cloud-platform';
 const CLOUD_PLATFORM_RO = 'https://www.googleapis.com/auth/cloud-platform.read-only';
 
+/** Minimal job views returned by the list handlers. */
+interface BatchPredictionJobView {
+  name?: string; displayName?: string; state?: string; createTime?: string; model?: string;
+}
+interface TuningJobView {
+  name?: string; description?: string; state?: string; baseModel?: string; createTime?: string;
+  tunedModel?: { endpoint?: string };
+}
+
 /**
  * v0.5.0 Vertex AI jobs module: batch prediction pipelines (create over
  * Vertex models or BigQuery input, list/get/cancel) and supervised LLM tuning
@@ -99,7 +108,7 @@ export const vertexJobsModule: IntegrationModule = {
           },
           { signal: ctx.abortSignal },
         );
-        const jobs = ((res.data).batchPredictionJobs ?? []).map((job: any) => ({
+        const jobs = ((res.data).batchPredictionJobs ?? []).map((job: BatchPredictionJobView) => ({
           name: job.name,
           displayName: job.displayName,
           state: job.state,
@@ -225,12 +234,14 @@ export const vertexJobsModule: IntegrationModule = {
           },
           { signal: ctx.abortSignal },
         );
-        const jobs = ((res.data).tuningJobs ?? []).map((job: any) => ({
+        const jobs = ((res.data).tuningJobs ?? []).map((job: TuningJobView) => ({
           name: job.name,
           description: job.description,
           state: job.state,
           baseModel: job.baseModel,
-          tunedModel: job.tunedModelEndpoint ?? job.tunedModel?.endpoint,
+          // The v1 TuningJob schema has no `tunedModelEndpoint`; the tuned
+          // model resource is `job.tunedModel.endpoint`.
+          tunedModel: job.tunedModel?.endpoint,
           createTime: job.createTime,
         }));
         return { tuningJobs: jobs, nextPageToken: (res.data).nextPageToken ?? undefined };

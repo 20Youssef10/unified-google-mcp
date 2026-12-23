@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { IntegrationModule } from '../types.js';
 
 const CLOUD_PLATFORM = 'https://www.googleapis.com/auth/cloud-platform';
+const CLOUD_PLATFORM_RO = 'https://www.googleapis.com/auth/cloud-platform.read-only';
 
 /**
  * v0.5.0 Google Cloud Document AI module (v1 API via googleapis):
@@ -28,11 +29,11 @@ export const documentAiModule: IntegrationModule = {
         pageSize: z.number().int().min(1).max(100).default(25),
         pageToken: z.string().optional(),
       }),
-      requiredScopes: [CLOUD_PLATFORM],
+      requiredScopes: [CLOUD_PLATFORM_RO],
       riskLevel: 'read',
       tier: 'extended',
       async handler(input, ctx) {
-        const auth = await ctx.getAuthClient([CLOUD_PLATFORM]);
+        const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
         const documentai = google.documentai({ version: 'v1', auth: auth });
         const res = await documentai.projects.locations.processors.list(
           {
@@ -53,11 +54,11 @@ export const documentAiModule: IntegrationModule = {
       inputSchema: z.object({
         name: z.string().min(1).describe('Full processor name: projects/{project}/locations/{location}/processors/{processor}.'),
       }),
-      requiredScopes: [CLOUD_PLATFORM],
+      requiredScopes: [CLOUD_PLATFORM_RO],
       riskLevel: 'read',
       tier: 'extended',
       async handler(input, ctx) {
-        const auth = await ctx.getAuthClient([CLOUD_PLATFORM]);
+        const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
         const documentai = google.documentai({ version: 'v1', auth: auth });
         const res = await documentai.projects.locations.processors.get({ name: input.name }, { signal: ctx.abortSignal });
         return res.data;
@@ -72,11 +73,11 @@ export const documentAiModule: IntegrationModule = {
         parent: z.string().min(1).describe('Full processor name: projects/{project}/locations/{location}/processors/{processor}.'),
         pageSize: z.number().int().min(1).max(100).default(25),
       }),
-      requiredScopes: [CLOUD_PLATFORM],
+      requiredScopes: [CLOUD_PLATFORM_RO],
       riskLevel: 'read',
       tier: 'extended',
       async handler(input, ctx) {
-        const auth = await ctx.getAuthClient([CLOUD_PLATFORM]);
+        const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
         const documentai = google.documentai({ version: 'v1', auth: auth });
         const res = await documentai.projects.locations.processors.processorVersions.list(
           { parent: input.parent, pageSize: input.pageSize },
@@ -97,7 +98,8 @@ export const documentAiModule: IntegrationModule = {
         mimeType: z.string().optional().describe('Document mime type, e.g. application/pdf (auto-detected when omitted).'),
       }),
       requiredScopes: [CLOUD_PLATFORM],
-      riskLevel: 'read',
+      riskLevel: 'write',
+      billable: true,
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM]);
@@ -138,7 +140,7 @@ export const documentAiModule: IntegrationModule = {
           .optional()
           .describe('Individual documents input (use either this or inputDocumentsGcsPrefix).'),
         outputGcsUri: z.string().min(1).describe('gs:// directory for the batch output.'),
-        batchSize: z.number().int().min(1).max(100).optional().describe('Documents per output shard.'),
+        batchSize: z.number().int().min(1).max(100).optional().describe('Pages per output shard (maps to shardingConfig.pagesPerShard).'),
       }),
       requiredScopes: [CLOUD_PLATFORM],
       riskLevel: 'write',
@@ -150,10 +152,17 @@ export const documentAiModule: IntegrationModule = {
           documentOutputConfig: { gcsOutputConfig: { gcsUri: input.outputGcsUri } },
         };
         if (input.documents && input.documents.length > 0) {
+          // H-06: BatchProcessRequest has no `documents` field — individual
+          // documents live under inputDocuments.gcsDocuments.documents.
           const documents = input.documents as Array<{ gcsUri: string; mimeType?: string }>;
-          requestBody.documents = documents.map((doc) => ({
-            gcsDocument: { gcsUri: doc.gcsUri, ...(doc.mimeType ? { mimeType: doc.mimeType } : {}) },
-          }));
+          requestBody.inputDocuments = {
+            gcsDocuments: {
+              documents: documents.map((doc) => ({
+                gcsUri: doc.gcsUri,
+                ...(doc.mimeType ? { mimeType: doc.mimeType } : {}),
+              })),
+            },
+          };
         } else if (input.inputDocumentsGcsPrefix) {
           requestBody.inputDocuments = {
             gcsPrefix: {
@@ -163,8 +172,12 @@ export const documentAiModule: IntegrationModule = {
           };
         }
         if (input.batchSize !== undefined) {
+          // H-06: GcsOutputConfig has no `batchSize`; sharding is shardingConfig.pagesPerShard.
           requestBody.documentOutputConfig = {
-            gcsOutputConfig: { gcsUri: input.outputGcsUri, ...(input.batchSize ? { batchSize: input.batchSize } : {}) },
+            gcsOutputConfig: {
+              gcsUri: input.outputGcsUri,
+              ...(input.batchSize ? { shardingConfig: { pagesPerShard: input.batchSize } } : {}),
+            },
           };
         }
         const res = await documentai.projects.locations.processors.batchProcess(

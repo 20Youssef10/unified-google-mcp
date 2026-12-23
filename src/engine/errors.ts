@@ -3,17 +3,19 @@ import type { NormalisedToolError } from '../integrations/types.js';
 export class McpPlatformError extends Error {
   public readonly code: NormalisedToolError['code'];
   public readonly retryable: boolean;
+  public readonly retryAfterMs?: number;
   public readonly details?: unknown;
 
   constructor(
     code: NormalisedToolError['code'],
     message: string,
-    options: { retryable?: boolean; details?: unknown; cause?: unknown } = {},
+    options: { retryable?: boolean; details?: unknown; cause?: unknown; retryAfterMs?: number } = {},
   ) {
     super(message, options.cause !== undefined ? { cause: options.cause } : undefined);
     this.name = 'McpPlatformError';
     this.code = code;
     this.retryable = options.retryable ?? false;
+    this.retryAfterMs = options.retryAfterMs;
     this.details = options.details;
   }
 
@@ -24,11 +26,43 @@ export class McpPlatformError extends Error {
       message: this.message,
       retryable: this.retryable,
     };
+    if (this.retryAfterMs !== undefined) {
+      out.retryAfterMs = this.retryAfterMs;
+    }
     if (this.details !== undefined) {
       out.details = this.details;
     }
     return out;
   }
+}
+
+/**
+ * Read a `Retry-After` header from a googleapis error response. Accepts both
+ * a Headers instance and the plain lower-cased header object googleapis uses.
+ * Returns ms, or undefined when absent/unparseable.
+ */
+function readRetryAfterMs(headers: unknown): number | undefined {
+  if (!headers) return undefined;
+  const get = (name: string): string | undefined => {
+    const maybeHeaders = headers as { get?: (key: string) => string | null };
+    if (typeof maybeHeaders.get === 'function') {
+      return maybeHeaders.get(name) ?? undefined;
+    }
+    const obj = headers as Record<string, unknown>;
+    for (const [key, value] of Object.entries(obj)) {
+      if (key.toLowerCase() === name) {
+        if (typeof value === 'string') return value;
+        if (Array.isArray(value) && typeof value[0] === 'string') return value[0];
+      }
+    }
+    return undefined;
+  };
+  const raw = get('retry-after');
+  if (!raw) return undefined;
+  const seconds = Number(raw);
+  if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1000;
+  const at = Date.parse(raw);
+  return Number.isFinite(at) ? Math.max(0, at - Date.now()) : undefined;
 }
 
 export function normaliseError(error: unknown): McpPlatformError {
@@ -42,7 +76,7 @@ export function normaliseError(error: unknown): McpPlatformError {
       message?: string;
       code?: number | string;
       status?: number;
-      response?: { status?: number; data?: { error?: { message?: string; status?: string } | string } };
+      response?: { status?: number; headers?: unknown; data?: { error?: { message?: string; status?: string } | string } };
     };
 
     if (maybeErr.name === 'AbortError' || maybeErr.name === 'TimeoutError' || maybeErr.code === 'ETIMEDOUT' || maybeErr.code === 'UND_ERR_CONNECT_TIMEOUT' || maybeErr.code === 'UND_ERR_HEADERS_TIMEOUT' || maybeErr.code === 'UND_ERR_BODY_TIMEOUT') {
@@ -95,9 +129,14 @@ export function normaliseError(error: unknown): McpPlatformError {
     }
 
     if (status === 429) {
+      // GAP-3.2-4: honour Google's Retry-After for read retries instead of
+      // always using exponential backoff (which wastes retries or hammers
+      // the API again too early).
+      const retryAfterMs = readRetryAfterMs(maybeErr.response?.headers);
       return new McpPlatformError('RATE_LIMITED', `Rate limit exceeded: ${apiMessage}`, {
         retryable: true,
         cause: error,
+        ...(retryAfterMs !== undefined ? { retryAfterMs } : {}),
       });
     }
 

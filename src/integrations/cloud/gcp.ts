@@ -279,11 +279,16 @@ export const bigqueryModule: IntegrationModule = {
         projectId: z.string().min(1),
         query: z.string().min(1),
         dryRun: z.boolean().default(false),
-        maximumBytesBilled: z.string().regex(/^\d+$/).default('1073741824'),
+        maximumBytesBilled: z
+          .string()
+          .regex(/^\d+$/)
+          .refine((v) => BigInt(v) <= 107374182400n, 'maximumBytesBilled must not exceed 100 GiB (cost control).')
+          .default('1073741824'),
         maxResults: z.number().int().min(1).max(500).default(50),
       }),
       requiredScopes: [BQ_READ],
-      riskLevel: 'read',
+      riskLevel: 'write',
+      billable: true,
       tier: 'core',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([BQ_READ]);
@@ -326,7 +331,7 @@ export const bigqueryModule: IntegrationModule = {
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([BQ_INSERT]);
         const bq = google.bigquery({ version: 'v2', auth: auth });
-        await bq.tabledata.insertAll(
+        const res = await bq.tabledata.insertAll(
           {
             projectId: input.projectId,
             datasetId: input.datasetId,
@@ -337,7 +342,14 @@ export const bigqueryModule: IntegrationModule = {
           },
           { signal: ctx.abortSignal },
         );
-        return { inserted: input.rows.length };
+        // M-02: insertAll is a partial-success API — report rejected rows
+        // instead of claiming every row was written.
+        const insertErrors = (res.data as { insertErrors?: unknown[] }).insertErrors ?? [];
+        return {
+          inserted: input.rows.length - insertErrors.length,
+          failed: insertErrors.length,
+          ...(insertErrors.length ? { errors: insertErrors } : {}),
+        };
       },
     },
   ],

@@ -2,9 +2,7 @@ import { google } from 'googleapis';
 import { z } from 'zod';
 import type { IntegrationModule } from '../types.js';
 
-const CLOUD_PLATFORM_RO = 'https://www.googleapis.com/auth/cloud-platform.read-only';
 const FIREBASE_READ = 'https://www.googleapis.com/auth/firebase.readonly';
-const FIREBASE_WRITE = 'https://www.googleapis.com/auth/firebase';
 
 /**
  * Firebase Management API (v1beta1): Firebase project and app inventory.

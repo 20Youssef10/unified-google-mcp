@@ -53,7 +53,7 @@ vi.mock('googleapis', () => ({ google: api.google }));
 
 const authClient = {
   getAccessToken: async () => ({ token: 'test-token' }),
-  getRequestHeaders: async () => ({ Authorization: 'Bearer test-token' }),
+  getRequestHeaders: async () => new Headers({ Authorization: 'Bearer test-token' }),
 };
 
 async function runTool(
@@ -148,10 +148,15 @@ describe('v0.5.0 — Document AI handlers', () => {
 
   it('processes an inline document with a processor name', async () => {
     api.responses['projects.locations.processors.process'] = { document: { text: 'extracted' } };
-    const result = await runTool(documentAiModule, 'google_documentai_process_document', {
-      name: 'projects/p/locations/us/processors/ocr',
-      documentBase64: 'ZmFrZQ==',
-    });
+    const result = await runTool(
+      documentAiModule,
+      'google_documentai_process_document',
+      {
+        name: 'projects/p/locations/us/processors/ocr',
+        documentBase64: 'ZmFrZQ==',
+      },
+      { readOnly: false },
+    );
     expect(api.calls.at(-1)?.method).toBe('projects.locations.processors.process');
     expect(api.calls.at(-1)?.params.name).toBe('projects/p/locations/us/processors/ocr');
     expect(api.calls.at(-1)?.params.requestBody.inlineDocument.content).toBe('ZmFrZQ==');
@@ -188,8 +193,9 @@ describe('v0.5.0 — Document AI handlers', () => {
       { readOnly: false },
     );
     const params = api.calls.at(-1)?.params;
-    expect(params.requestBody.documents[0].gcsDocument.gcsUri).toBe('gs://bucket/a.pdf');
-    expect(params.requestBody.documents[0].gcsDocument.mimeType).toBe('application/pdf');
+    // H-06: individual documents live under inputDocuments.gcsDocuments.documents
+    expect(params.requestBody.inputDocuments.gcsDocuments.documents[0].gcsUri).toBe('gs://bucket/a.pdf');
+    expect(params.requestBody.inputDocuments.gcsDocuments.documents[0].mimeType).toBe('application/pdf');
   });
 });
 
@@ -296,6 +302,11 @@ describe('v0.5.0 — Cloud Trace handlers', () => {
     expect(api.calls.at(-1)?.params.projectId).toBe('proj-1');
     expect(api.calls.at(-1)?.params.filter).toBe('service:frontend');
     expect(api.calls.at(-1)?.params.startTime).toBe('2026-12-20T00:00:00Z');
+    // H-07: no parameters outside the v1 API set may be forwarded.
+    const sent = api.calls.at(-1)?.params as Record<string, unknown>;
+    expect(sent).not.toHaveProperty('latencyOption');
+    expect(sent).not.toHaveProperty('minStartTime');
+    expect(sent).not.toHaveProperty('maxStartTime');
     expect((result.data as any).traces).toHaveLength(1);
     expect((result.data as any).note).toContain('v1 read surface');
   });
@@ -441,7 +452,7 @@ describe('v0.5.0 — Streaming tool results (_stream channel)', () => {
   it('delivers ordered chunks with cumulative counts when notifyStreamChunk is present', async () => {
     const fetchFn = vi.fn().mockResolvedValue(sseResponse(GEMINI_SSE));
     const geminiModule = createGeminiExtraModule(fetchFn as unknown as typeof fetch, 'test-key');
-    const registry = new ToolRegistry({ policy: { readOnly: true, requireConfirmation: true } });
+    const registry = new ToolRegistry({ policy: { readOnly: false, requireConfirmation: true } });
     registry.registerModule(geminiModule);
     const chunks: Array<{ index: number; delta: string; cumulativeChars: number }> = [];
     const result = await new ExecutionEngine({
@@ -464,7 +475,7 @@ describe('v0.5.0 — Streaming tool results (_stream channel)', () => {
   it('aggregates silently when no streaming channel is supplied', async () => {
     const fetchFn = vi.fn().mockResolvedValue(sseResponse(GEMINI_SSE));
     const geminiModule = createGeminiExtraModule(fetchFn as unknown as typeof fetch, 'test-key');
-    const registry = new ToolRegistry({ policy: { readOnly: true, requireConfirmation: true } });
+    const registry = new ToolRegistry({ policy: { readOnly: false, requireConfirmation: true } });
     registry.registerModule(geminiModule);
     const result = await new ExecutionEngine({
       registry,
@@ -478,7 +489,7 @@ describe('v0.5.0 — Streaming tool results (_stream channel)', () => {
     const keep = globalThis.fetch;
     (globalThis as any).fetch = vi.fn().mockResolvedValue(sseResponse(GEMINI_SSE));
     try {
-      const config = loadConfig({ READ_ONLY: 'true', GOOGLE_GEMINI_API_KEY: 'test-key' });
+      const config = loadConfig({ READ_ONLY: 'false', GOOGLE_GEMINI_API_KEY: 'test-key' });
       const shared = createSharedPlatform({ config, logger: createLogger({ level: 'silent' }) });
       const server = buildMcpServer(shared);
       const { InMemoryTransport } = await import('@modelcontextprotocol/server');
@@ -518,7 +529,7 @@ describe('v0.5.0 — Streaming tool results (_stream channel)', () => {
     const keep = globalThis.fetch;
     (globalThis as any).fetch = vi.fn().mockResolvedValue(sseResponse(GEMINI_SSE));
     try {
-      const config = loadConfig({ READ_ONLY: 'true', GOOGLE_GEMINI_API_KEY: 'test-key' });
+      const config = loadConfig({ READ_ONLY: 'false', GOOGLE_GEMINI_API_KEY: 'test-key' });
       const shared = createSharedPlatform({ config, logger: createLogger({ level: 'silent' }) });
       const server = buildMcpServer(shared);
       const { InMemoryTransport } = await import('@modelcontextprotocol/server');
@@ -964,10 +975,10 @@ describe('v0.5.0 — new prompts', () => {
 });
 
 describe('v0.5.0 — Discovery manifest expansion pack', () => {
-  it('carries 26 approved entries (6 seeds + 20 expansion entries)', async () => {
+  it('carries 80 approved entries across the expanded manifest', async () => {
     const manifestPath = join(process.cwd(), 'config/discovery-approved.json');
     const manifest = JSON.parse(await readFile(manifestPath, 'utf8')) as { entries: Array<{ toolName: string; requiredScopes: string[]; pathTemplate: string; riskLevel: string }> };
-    expect(manifest.entries.length).toBe(26);
+    expect(manifest.entries.length).toBe(80);
     const toolNames = manifest.entries.map((e) => e.toolName);
     expect(toolNames).toContain('google_discovery_calendar_list_calendars');
     expect(toolNames).toContain('google_discovery_tasks_list_tasklists');
@@ -979,9 +990,16 @@ describe('v0.5.0 — Discovery manifest expansion pack', () => {
     expect(toolNames).toContain('google_discovery_compute_list_instances');
     expect(toolNames).toContain('google_discovery_generativelanguage_list_models');
     expect(toolNames).toContain('google_discovery_civicinfo_find_divisions');
-    expect(manifest.entries.every((e) => e.riskLevel === 'read')).toBe(true);
+    expect(manifest.entries.every((e) => ['read', 'write', 'destructive', 'external_send'].includes(e.riskLevel))).toBe(true);
+    // Entries whose API exposes a read-only scope stay `read`; entries whose only
+    // accepted scope is write-capable are classified `write` and carry that scope.
+    expect(manifest.entries.filter((e) => e.riskLevel === 'read').length).toBeGreaterThanOrEqual(60);
+    expect(manifest.entries.filter((e) => e.riskLevel === 'write').every((e) => e.requiredScopes.length > 0)).toBe(true);
     const scoped = manifest.entries.filter((e) => e.requiredScopes.length > 0);
-    expect(scoped.length).toBeGreaterThanOrEqual(10);
+    expect(scoped.length).toBeGreaterThanOrEqual(60);
+    for (const name of ['google_discovery_gmail_list_threads', 'google_discovery_drive_list_comments', 'google_discovery_pubsub_list_topics', 'google_discovery_run_list_services']) {
+      expect(toolNames).toContain(name);
+    }
   });
 
   it('executes an OAuth-scoped expansion entry with auth headers', async () => {
@@ -1005,7 +1023,7 @@ describe('v0.5.0 — Discovery manifest expansion pack', () => {
     expect(fetchFn).toHaveBeenCalledOnce();
     const call = (fetchFn as any).mock.calls[0] as [URL, RequestInit];
     expect(call[0].toString()).toBe('https://www.googleapis.com/calendar/v3/users/me/calendarList');
-    expect((call[1].headers as Record<string, string>).Authorization).toBe('Bearer test-token');
+    expect((call[1].headers as Record<string, string>).authorization).toBe('Bearer test-token');
     expect(result.data).toMatchObject({ items: [{ id: 'cal-1' }] });
   });
 

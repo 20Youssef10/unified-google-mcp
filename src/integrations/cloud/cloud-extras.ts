@@ -217,7 +217,8 @@ export const cloudExtrasModule: IntegrationModule = {
         const rules = res.data.items ?? [];
         const openIngress = rules.filter(
           (r) =>
-            r.direction === 'INGRESS' &&
+            r.direction !== 'EGRESS' && // an omitted direction defaults to INGRESS
+            r.disabled !== true &&
             (r.sourceRanges ?? []).includes('0.0.0.0/0'),
         );
         return { firewallRules: rules, openIngressCount: openIngress.length, openIngressNames: openIngress.map((r) => r.name) };

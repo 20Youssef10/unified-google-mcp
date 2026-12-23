@@ -6,6 +6,24 @@
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 
+/**
+ * Asserting smoke helper: a failed check records a failure and the script
+ * exits non-zero (L-04). Previously every check only printed a label.
+ */
+let failures = 0;
+function check(label, condition, detail = '') {
+  const ok = Boolean(condition);
+  if (!ok) failures += 1;
+  console.log(`${ok ? 'PASS' : 'FAIL'}:`, label, detail);
+  return ok;
+}
+function finish() {
+  if (failures > 0) {
+    console.error(`Smoke test failed: ${failures} check(s)`);
+    process.exitCode = 1;
+  }
+}
+
 const transport = new StdioClientTransport({
   command: process.execPath,
   args: ['dist/index.js'],
@@ -21,23 +39,23 @@ await client.connect(transport);
 
 const init = await client.listTools();
 const toolNames = init.tools.map((t) => t.name);
-console.log('TOOL_COUNT:', toolNames.length);
-console.log('HAS_META_HEALTH:', toolNames.includes('google_meta_health'));
-console.log('HAS_GEMINI:', toolNames.includes('google_gemini_generate'));
-console.log('HAS_DIRECTIONS:', toolNames.includes('google_maps_get_directions'));
-console.log('HAS_DISCOVERY_PAGESPEED:', toolNames.includes('google_discovery_pagespeedonline_run_audit'));
-console.log('HAS_KEEP:', toolNames.includes('google_keep_list_notes'));
-console.log('HAS_MEET:', toolNames.includes('google_meet_list_conference_records'));
-console.log('HAS_SCRIPT:', toolNames.includes('google_script_get_project_content'));
-console.log('HAS_GKE:', toolNames.includes('google_cloud_gke_list_clusters'));
-console.log('HAS_VERTEX:', toolNames.includes('google_vertex_generate_content'));
-console.log('HAS_FIREBASE_PROJECTS:', toolNames.includes('google_firebase_list_projects'));
-console.log('HAS_FIRESTORE_QUERY:', toolNames.includes('google_firestore_run_query'));
-console.log('HAS_RTDB_READ:', toolNames.includes('google_firebase_rtdb_get_data'));
-console.log('HAS_REMOTECONFIG:', toolNames.includes('google_firebase_remoteconfig_get_template'));
-console.log('HAS_FCM:', toolNames.includes('google_firebase_send_message'));
-console.log('HAS_CLOUD_INVENTORY:', toolNames.includes('google_cloud_project_inventory'));
-console.log('HAS_V050_M11_TOOLS:', [
+check('TOOL_COUNT', toolNames.length === 389);
+check('HAS_META_HEALTH', toolNames.includes('google_meta_health'));
+check('HAS_GEMINI', toolNames.includes('google_gemini_generate'));
+check('HAS_DIRECTIONS', toolNames.includes('google_maps_get_directions'));
+check('HAS_DISCOVERY_PAGESPEED', toolNames.includes('google_discovery_pagespeedonline_run_audit'));
+check('HAS_KEEP', toolNames.includes('google_keep_list_notes'));
+check('HAS_MEET', toolNames.includes('google_meet_list_conference_records'));
+check('HAS_SCRIPT', toolNames.includes('google_script_get_project_content'));
+check('HAS_GKE', toolNames.includes('google_cloud_gke_list_clusters'));
+check('HAS_VERTEX', toolNames.includes('google_vertex_generate_content'));
+check('HAS_FIREBASE_PROJECTS', toolNames.includes('google_firebase_list_projects'));
+check('HAS_FIRESTORE_QUERY', toolNames.includes('google_firestore_run_query'));
+check('HAS_RTDB_READ', toolNames.includes('google_firebase_rtdb_get_data'));
+check('HAS_REMOTECONFIG', toolNames.includes('google_firebase_remoteconfig_get_template'));
+check('HAS_FCM', toolNames.includes('google_firebase_send_message'));
+check('HAS_CLOUD_INVENTORY', toolNames.includes('google_cloud_project_inventory'));
+check('HAS_V050_M11_TOOLS', [
   'google_documentai_list_processors',
   'google_documentai_process_document',
   'google_documentai_batch_process_documents',
@@ -51,7 +69,7 @@ console.log('HAS_V050_M11_TOOLS:', [
   'google_classroom_return_submission',
   'google_classroom_list_student_submissions',
 ].every((n) => toolNames.includes(n)));
-console.log('HAS_V050_DISCOVERY_EXPANSION:', [
+check('HAS_V050_DISCOVERY_EXPANSION', [
   'google_discovery_calendar_list_calendars',
   'google_discovery_tasks_list_tasklists',
   'google_discovery_gmail_list_labels',
@@ -64,7 +82,7 @@ console.log('HAS_V050_DISCOVERY_EXPANSION:', [
   'google_discovery_generativelanguage_list_models',
   'google_discovery_civicinfo_find_divisions',
 ].every((n) => toolNames.includes(n)));
-console.log('HAS_V040_PROTOCOL_TOOLS:', [
+check('HAS_V040_PROTOCOL_TOOLS', [
   'google_gmail_list_filters',
   'google_drive_list_permissions',
   'google_docs_batch_update',
@@ -98,7 +116,7 @@ console.log('HAS_V040_PROTOCOL_TOOLS:', [
   'google_meta_inspect_api',
   'google_cloud_run_scale_service',
 ].every((n) => toolNames.includes(n)));
-console.log('HAS_V060_META_TOOLS:', [
+check('HAS_V060_META_TOOLS', [
   'google_meta_search_tools',
   'google_meta_get_tool_schema',
   'google_meta_invoke_tool',
@@ -108,71 +126,71 @@ console.log('HAS_V060_META_TOOLS:', [
 ].every((n) => toolNames.includes(n)));
 
 const capabilities = client.getServerCapabilities?.() ?? null;
-console.log('CAPABILITIES_RESOURCES:', Boolean(capabilities?.resources));
-console.log('CAPABILITIES_PROMPTS:', Boolean(capabilities?.prompts));
-console.log('CAPABILITIES_LOGGING:', Boolean(capabilities?.logging));
-console.log('CAPABILITIES_COMPLETIONS:', Boolean(capabilities?.completions));
+check('CAPABILITIES_RESOURCES', Boolean(capabilities?.resources));
+check('CAPABILITIES_PROMPTS', Boolean(capabilities?.prompts));
+check('CAPABILITIES_LOGGING', Boolean(capabilities?.logging));
+check('CAPABILITIES_COMPLETIONS', Boolean(capabilities?.completions));
 
 const resources = await client.listResources();
-console.log('RESOURCE_COUNT:', resources.resources.length);
-console.log('HAS_META_HEALTH_RESOURCE:', resources.resources.some((r) => r.uri === 'google://meta/health'));
+check('RESOURCE_COUNT', resources.resources.length > 0);
+check('HAS_META_HEALTH_RESOURCE', resources.resources.some((r) => r.uri === 'google://meta/health'));
 
 const templates = await client.listResourceTemplates();
-console.log('RESOURCE_TEMPLATE_COUNT:', templates.resourceTemplates.length);
-console.log('HAS_GMAIL_THREAD_TEMPLATE:', templates.resourceTemplates.some((t) => t.uriTemplate === 'gmail://threads/{threadId}'));
-console.log('HAS_CALENDAR_SCOPED_TEMPLATE:', templates.resourceTemplates.some((t) => t.uriTemplate === 'calendar://calendars/{calendarId}/events/{eventId}'));
+check('RESOURCE_TEMPLATE_COUNT', templates.resourceTemplates.length > 0);
+check('HAS_GMAIL_THREAD_TEMPLATE', templates.resourceTemplates.some((t) => t.uriTemplate === 'gmail://threads/{threadId}'));
+check('HAS_CALENDAR_SCOPED_TEMPLATE', templates.resourceTemplates.some((t) => t.uriTemplate === 'calendar://calendars/{calendarId}/events/{eventId}'));
 
 const search = await client.callTool({
   name: 'google_meta_search_tools',
   arguments: { query: 'gmail label', limit: 5 },
 });
 const searchPayload = JSON.parse(search.content[0].text);
-console.log('META_SEARCH_GMAIL_LABEL_COUNT:', searchPayload.data.count);
-console.log('META_SEARCH_MATCHES_GMAIL:', searchPayload.data.tools.every((t) => t.name.includes('gmail')));
+check('META_SEARCH_GMAIL_LABEL_COUNT', searchPayload.data.count > 0);
+check('META_SEARCH_MATCHES_GMAIL', searchPayload.data.tools.every((t) => t.name.includes('gmail')));
 const schema = await client.callTool({
   name: 'google_meta_get_tool_schema',
   arguments: { tool: 'google_gmail_search_messages' },
 });
 const schemaPayload = JSON.parse(schema.content[0].text);
-console.log('META_SCHEMA_TYPE:', schemaPayload.data.inputSchema.type);
-console.log('META_SCHEMA_HAS_QUERY:', Object.keys(schemaPayload.data.inputSchema.properties ?? {}).includes('query'));
+check('META_SCHEMA_TYPE', schemaPayload.data.inputSchema.type === 'object');
+check('META_SCHEMA_HAS_QUERY', Object.keys(schemaPayload.data.inputSchema.properties ?? {}).includes('query'));
 
 const prompts = await client.listPrompts();
-console.log('PROMPT_COUNT:', prompts.prompts.length);
-console.log('HAS_TRIAGE_PROMPT:', prompts.prompts.some((p) => p.name === 'triage-inbox'));
-console.log('HAS_LOG_ALERTING_PROMPT:', prompts.prompts.some((p) => p.name === 'log-alerting-review'));
-console.log('HAS_AUDIT_DIGEST_PROMPT:', prompts.prompts.some((p) => p.name === 'cross-service-audit-digest'));
+check('PROMPT_COUNT', prompts.prompts.length > 0);
+check('HAS_TRIAGE_PROMPT', prompts.prompts.some((p) => p.name === 'triage-inbox'));
+check('HAS_LOG_ALERTING_PROMPT', prompts.prompts.some((p) => p.name === 'log-alerting-review'));
+check('HAS_AUDIT_DIGEST_PROMPT', prompts.prompts.some((p) => p.name === 'cross-service-audit-digest'));
 const rendered = await client.getPrompt({ name: 'triage-inbox', arguments: {} });
-console.log('TRIAGE_PROMPT_RENDERS:', JSON.stringify(rendered).includes('google_gmail_search_messages'));
+check('TRIAGE_PROMPT_RENDERS', JSON.stringify(rendered).includes('google_gmail_search_messages'));
 
 const health = await client.callTool({ name: 'google_meta_health', arguments: {} });
 const healthStructured = health.structuredContent;
-console.log('HEALTH_STATUS:', healthStructured?.data?.status ?? 'missing');
-console.log('HEALTH_TOOLCOUNT:', healthStructured?.data?.toolCount ?? 'missing');
-console.log('HEALTH_NODEVERSION:', healthStructured?.data?.nodeVersion ?? 'missing');
+check('HEALTH_STATUS', healthStructured?.data?.status === 'ok');
+check('HEALTH_TOOLCOUNT', healthStructured?.data?.toolCount === 389);
+check('HEALTH_NODEVERSION', Boolean(healthStructured?.data?.nodeVersion));
 
 const listTools = await client.callTool({
   name: 'google_meta_list_tools',
   arguments: { serviceFilter: 'gemini' },
 });
 const lt = listTools.structuredContent;
-console.log('GEMINI_TOOL_LIST_COUNT:', lt?.data?.count ?? 'missing');
+check('GEMINI_TOOL_LIST_COUNT', (lt?.data?.count ?? 0) > 0);
 
 // A Gmail call without credentials must fail closed with structured AUTH_REQUIRED.
 const gmailRes = await client.callTool({ name: 'google_gmail_search_messages', arguments: { query: 'test' } });
 const gmailErr = gmailRes.structuredContent;
-console.log('GMAIL_FAIL_CLOSED_CODE:', gmailErr?.code ?? 'missing');
-console.log('GMAIL_IS_ERROR_TEXT:', JSON.stringify(gmailRes.content).includes('AUTH_REQUIRED'));
+check('GMAIL_FAIL_CLOSED_CODE', gmailErr?.code === 'AUTH_REQUIRED');
+check('GMAIL_IS_ERROR_TEXT', JSON.stringify(gmailRes.content).includes('AUTH_REQUIRED'));
 
 // A destructive call must be blocked without _confirm even in READ_ONLY=false.
 const driveRes = await client.callTool({ name: 'google_drive_delete_file', arguments: { fileId: 'abc' } });
 const driveErr = driveRes.structuredContent;
-console.log('DRIVE_CONFIRMATION_GATE:', driveErr?.code ?? 'missing');
+check('DRIVE_CONFIRMATION_GATE', driveErr?.code === 'CONFIRMATION_REQUIRED');
 
 // Gemini without an API key must fail closed.
 const geminiRes = await client.callTool({ name: 'google_gemini_generate', arguments: { prompt: 'hi' } });
 const geminiErr = geminiRes.structuredContent;
-console.log('GEMINI_FAIL_CLOSED_CODE:', geminiErr?.code ?? 'missing');
+check('GEMINI_FAIL_CLOSED_CODE', geminiErr?.code === 'AUTH_REQUIRED');
 
 await client.close();
-process.exit(0);
+finish();

@@ -20,6 +20,8 @@ export const OFFICIAL_GOOGLE_MCP_ENDPOINTS = {
   slides: 'https://slidesmcp.googleapis.com/mcp/v1',
   tasks: 'https://tasksmcp.googleapis.com/mcp/v1',
   people: 'https://people.googleapis.com/mcp/v1',
+  // Developer Preview: cross-service Workspace Universal Search (P0 #2).
+  workspace: 'https://workspacemcp.googleapis.com/mcp/v1',
 
   // Google Cloud (docs.cloud.google.com/mcp/supported-products)
   agentRegistry: 'https://agentregistry.googleapis.com/mcp',
@@ -42,9 +44,6 @@ export const OFFICIAL_GOOGLE_MCP_ENDPOINTS = {
   mapsTools: 'https://mapstools.googleapis.com/mcp',
   mapsCodeAssist: 'https://mapscodeassist.googleapis.com/mcp',
   developerKnowledge: 'https://developerknowledge.googleapis.com/mcp',
-
-  // AI (Gemini API reference docs MCP)
-  geminiDocs: 'https://gemini-api-docs-mcp.dev',
 } as const;
 
 export type OfficialGoogleMcpEndpointKey = keyof typeof OFFICIAL_GOOGLE_MCP_ENDPOINTS;

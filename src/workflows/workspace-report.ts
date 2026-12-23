@@ -1,6 +1,80 @@
 import { z } from 'zod';
+import { McpPlatformError } from '../engine/errors.js';
 import type { IntegrationModule } from '../integrations/types.js';
 import type { ExecutionEngine } from '../engine/execution-engine.js';
+
+/** Offset (ms) of an IANA time zone from UTC at the given instant. */
+function zoneOffsetMs(date: Date, timeZone: string): number {
+  const dtf = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    hour12: false,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  });
+  const parts: Record<string, string> = {};
+  for (const part of dtf.formatToParts(date)) {
+    if (part.type !== 'literal') parts[part.type] = part.value;
+  }
+  const asUtc = Date.UTC(
+    Number(parts.year),
+    Number(parts.month) - 1,
+    Number(parts.day),
+    Number(parts.hour) % 24,
+    Number(parts.minute),
+    Number(parts.second),
+  );
+  return asUtc - date.getTime();
+}
+
+/** UTC instant of local midnight for the given calendar date in `timeZone`. */
+function localMidnightUtc(year: number, month: number, day: number, timeZone: string): number {
+  const wall = Date.UTC(year, month - 1, day, 0, 0, 0);
+  let guess = wall;
+  for (let i = 0; i < 2; i += 1) {
+    guess = wall - zoneOffsetMs(new Date(guess), timeZone);
+  }
+  return guess;
+}
+
+/**
+ * M-14: day bounds in the caller's IANA time zone (the prompt promises
+ * "times in my timezone"; the previous implementation used UTC midnight).
+ */
+export function zonedDayBounds(
+  now: Date,
+  timeZone: string,
+): { start: string; end: string; date: string; timeZone: string } {
+  const parts: Record<string, string> = {};
+  try {
+    const dtf = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      hour12: false,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    });
+    for (const part of dtf.formatToParts(now)) {
+      if (part.type !== 'literal') parts[part.type] = part.value;
+    }
+  } catch {
+    throw new McpPlatformError('INVALID_ARGUMENT', `timeZone "${timeZone}" is not a valid IANA time zone (e.g. Europe/London).`);
+  }
+  const year = Number(parts.year);
+  const month = Number(parts.month);
+  const day = Number(parts.day);
+  const start = localMidnightUtc(year, month, day, timeZone);
+  const end = localMidnightUtc(year, month, day + 1, timeZone);
+  return {
+    start: new Date(start).toISOString(),
+    end: new Date(end).toISOString(),
+    date: `${parts.year}-${parts.month}-${parts.day}`,
+    timeZone,
+  };
+}
 
 export interface WorkflowStepOutcome {
   step: string;
@@ -139,14 +213,15 @@ export function createWorkflowModule(getEngine: () => ExecutionEngine): Integrat
           maxEvents: z.number().int().min(1).max(20).default(10),
           maxMails: z.number().int().min(1).max(20).default(10),
           maxTasks: z.number().int().min(1).max(20).default(15),
+          timeZone: z.string().default('UTC').describe('IANA time zone for the day window, e.g. Europe/London (default UTC).'),
         }),
         requiredScopes: [],
         riskLevel: 'read',
         tier: 'core',
         async handler(input, ctx) {
-          const today = new Date();
-          const dayStart = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate())).toISOString();
-          const dayEnd = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + 1)).toISOString();
+          const window = zonedDayBounds(new Date(), input.timeZone);
+          const dayStart = window.start;
+          const dayEnd = window.end;
           const outcome = await runSteps(getEngine(), ctx.accountId, ctx.requestId, [
             {
               step: 'calendar',
@@ -156,7 +231,7 @@ export function createWorkflowModule(getEngine: () => ExecutionEngine): Integrat
             {
               step: 'gmail_unread',
               tool: 'google_gmail_search_messages',
-              args: { query: 'is:unread newer_than:1d', maxResults: input.maxMails },
+              args: { query: `is:unread after:${Math.floor(new Date(dayStart).getTime() / 1000)} before:${Math.floor(new Date(dayEnd).getTime() / 1000)}`, maxResults: input.maxMails },
             },
             {
               step: 'tasks',
@@ -167,12 +242,12 @@ export function createWorkflowModule(getEngine: () => ExecutionEngine): Integrat
               step: 'drive_changed_today',
               tool: 'google_drive_search_files',
               args: {
-                query: `modifiedTime > '${today.toISOString().slice(0, 10)}' and trashed = false`,
+                query: `modifiedTime > '${dayStart}' and modifiedTime < '${dayEnd}' and trashed = false`,
                 pageSize: input.maxEvents,
               },
             },
           ]);
-          return { date: dayStart.slice(0, 10), ...outcome };
+          return { date: window.date, window: { start: dayStart, end: dayEnd, timeZone: window.timeZone }, ...outcome };
         },
       },
     ],

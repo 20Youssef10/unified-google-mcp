@@ -1,0 +1,9 @@
+# Default owner for all files
+* @20Youssef10
+
+# Security-sensitive areas
+/src/auth/ @20Youssef10
+/src/security/ @20Youssef10
+/src/engine/ @20Youssef10
+/.github/workflows/ @20Youssef10
+/SECURITY.md @20Youssef10

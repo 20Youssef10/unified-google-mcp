@@ -1,0 +1,33 @@
+name: Feature request
+description: Propose a new Google API surface or protocol capability
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: input
+    id: api
+    attributes:
+      label: Google API / capability
+      placeholder: "e.g. Drive Labels v2 / subscriptions/listen"
+    validations:
+      required: true
+  - type: textarea
+    id: usecase
+    attributes:
+      label: Use case
+      description: What agent workflow does this unlock?
+    validations:
+      required: true
+  - type: textarea
+    id: methods
+    attributes:
+      label: Discovery method IDs / specification links
+      description: Provide method IDs and OAuth scopes from live Discovery where possible
+  - type: dropdown
+    id: priority
+    attributes:
+      label: Suggested priority
+      options: [P0, P1, P2, P3]
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered

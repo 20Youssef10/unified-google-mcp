@@ -6,7 +6,7 @@
 ## 1. Confirmed Requirements
 
 ### A. Project Scope
-- **R-SCOPE-01 (Incremental rollout):** Start with a solid foundation and core **Google Workspace** integrations (Gmail, Drive, Docs, Sheets, Calendar), then expand incrementally through Dynamic API Discovery, Google Cloud, Maps Platform, YouTube, Developer APIs, and cross-service workflows. **As of v0.6.0 the expansion target is exceeded:** full Workspace (20 services incl. Keep, Meet, Apps Script, Groups, Admin SDK, Vault, Classroom + management + coursework/submission write layers), full Google Cloud Platform (28 modules incl. ops/data/AI suites, Document AI, Vertex batch prediction + tuning and Cloud Trace), full Firebase (10 modules + extras), Maps environment APIs, GA4 + Search Console — **363 curated tools across 67 modules** plus the full MCP protocol surface (resources, prompts, completions, logging, progress, subscriptions, elicitation, streaming tool results, MCP Tasks, deferred tool discovery).
+- **R-SCOPE-01 (Incremental rollout):** Start with a solid foundation and core **Google Workspace** integrations (Gmail, Drive, Docs, Sheets, Calendar), then expand incrementally through Dynamic API Discovery, Google Cloud, Maps Platform, YouTube, Developer APIs, and cross-service workflows. **As of v0.6.0 the expansion target is exceeded:** full Workspace (20 services incl. Keep, Meet, Apps Script, Groups, Admin SDK, Vault, Classroom + management + coursework/submission write layers), full Google Cloud Platform (28 modules incl. ops/data/AI suites, Document AI, Vertex batch prediction + tuning and Cloud Trace), full Firebase (10 modules + extras), Maps environment APIs, GA4 + Search Console — **635 curated tools across 81 modules** plus the full MCP protocol surface (resources, prompts, completions, logging, progress, subscriptions, elicitation, streaming tool results, MCP Tasks, deferred tool discovery).
 - **R-SCOPE-02 (Unapproved APIs):** APIs discovered via Google API Discovery Service `v1` that are not approved remain **hidden from `tools/list`** and disabled for execution. They may be inspected via read-only meta tools (`google_meta_discover_apis` with manifest-driven approval flags, `google_meta_inspect_api` with cached Discovery documents) and managed through the `discovery` CLI.
 - **R-SCOPE-03 (Ecosystem boundary):** Scope strictly covers the Google ecosystem; upstream MCP adapter interfaces remain clean enough to support future extensions without broadening v1 scope.
 - **R-SCOPE-04 (Excluded by lifecycle):** Firebase Dynamic Links (shut down 2025-08-25) and other retired services must not be integrated; Crashlytics/Test Lab/Extensions surfaces are out of scope (covered by BigQuery tooling or gcloud).
@@ -41,12 +41,12 @@
 - **R-DEPLOY-04 (Per-tool allowlist, v0.4.0):** `ENABLED_TOOLS` pins an exact tool set on top of `ENABLED_MODULES`, enforced at registration and execution.
 
 ### F. Runtime & Dependencies
-- **R-TECH-01 (Node.js LTS):** Target **Node.js 26 Active LTS**, pinned to **`>=26.15.1`** (includes the 17 Dec 2026 fix for CVE-2026-143945 `JSON.parse` memory corruption / RCE; Node.js `>=24.24.0` Maintenance LTS is documented as fallback if a host environment lags behind).
+- **R-TECH-01 (Node.js LTS):** Target **Node.js 24 LTS or 26 LTS** — `package.json` enforces **`>=24.0.0`**; CI and Docker pin **`26.15.1`** (the 17 Dec 2026 build includes the fix for CVE-2026-143945 `JSON.parse` memory corruption / RCE).
 - **R-TECH-02 (Latest stable dependencies):** Pin verified latest stable releases (`@modelcontextprotocol/server@2.6.0`, `@modelcontextprotocol/client@2.6.0`, `@modelcontextprotocol/node@2.1.3`, `googleapis@191.0.0`, `google-auth-library@11.4.1`, `zod@4.6.7`, `pino@10.4.0`, `vitest@5.1.2`, `typescript@7.1.2`, `@types/node@26.6.12`).
 - **R-TECH-03 (Licence & package manager):** MIT licence, `npm` package manager.
 
 ## 2. Assumptions
-- **A-01:** In the sandbox environment, Node.js is currently `v18.20.4`; Node `26.15.1` must be installed (or run via nvm/mise/Docker) before Stage 6 builds and test runs.
+- **A-01 (historical):** the original review sandbox ran Node `v18.20.4`; the supported floor is now Node 24 LTS (CI pins 26.15.1).
 - **A-02:** Live Google API credentials will not be committed to the repository; automated tests in CI will rely on mocked HTTP/`googleapis` responses, with live smoke tests explicitly separated and opt-in.
 - **A-03:** TypeScript `>=6.0` (we target `7.1.2`) requires explicit `"types": ["node"]` in `tsconfig.json`.
 

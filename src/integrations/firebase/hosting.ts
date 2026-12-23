@@ -2,7 +2,6 @@ import { google } from 'googleapis';
 import { z } from 'zod';
 import type { IntegrationModule } from '../types.js';
 
-const CLOUD_PLATFORM_RO = 'https://www.googleapis.com/auth/cloud-platform.read-only';
 const FIREBASE_READ = 'https://www.googleapis.com/auth/firebase.readonly';
 
 /**

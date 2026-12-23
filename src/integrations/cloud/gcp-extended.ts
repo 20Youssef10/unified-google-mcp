@@ -1,9 +1,8 @@
 import { google } from 'googleapis';
+import { documentsRoot } from '../firebase/firestore.js';
 import { z } from 'zod';
-import { McpPlatformError } from '../../engine/errors.js';
 import type { IntegrationModule } from '../types.js';
 
-const CLOUD_PLATFORM = 'https://www.googleapis.com/auth/cloud-platform';
 const CLOUD_PLATFORM_RO = 'https://www.googleapis.com/auth/cloud-platform.read-only';
 const PUBSUB_RO = 'https://www.googleapis.com/auth/pubsub.readonly';
 
@@ -251,8 +250,9 @@ export const cloudPlatformModule: IntegrationModule = {
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
         const fs = google.firestore({ version: 'v1', auth: auth });
-        const parent = `projects/${input.project}/databases/${input.databaseId}/documents` +
-          (input.documentPath ? `/${input.documentPath}` : '');
+        // L-16: share the parent-builder with the Firebase Firestore module
+        // so the two list-documents aliases cannot drift.
+        const parent = documentsRoot(input.project, input.documentPath, input.databaseId);
         const res = await fs.projects.databases.documents.list(
           { parent, collectionId: input.collectionId, pageSize: input.pageSize },
           { signal: ctx.abortSignal },
@@ -354,7 +354,7 @@ export const cloudPlatformModule: IntegrationModule = {
       name: 'google_cloud_billing_list_services_skus',
       service: 'cloud_billing',
       title: 'List Cloud Billing SKUs',
-      description: 'List public billing SKUs for a Google Cloud service (pricing metadata; no auth required beyond API key/ADC).',
+      description: 'List public billing SKUs for a Google Cloud service (pricing metadata; requires cloud-platform.read-only via OAuth or ADC).',
       inputSchema: z.object({
         parent: z.string().default('services/6F81-5844-456A').describe('Service resource, defaults to Compute Engine'),
         pageSize: z.number().int().min(1).max(200).default(50),

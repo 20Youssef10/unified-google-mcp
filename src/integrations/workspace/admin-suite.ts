@@ -256,7 +256,6 @@ export const classroomModule: IntegrationModule = {
   requiredScopes: [
     'https://www.googleapis.com/auth/classroom.courses.readonly',
     'https://www.googleapis.com/auth/classroom.coursework.students.readonly',
-    'https://www.googleapis.com/auth/classroom.coursework.me',
     'https://www.googleapis.com/auth/classroom.coursework.students',
   ],
   tools: [
@@ -358,11 +357,11 @@ export const classroomModule: IntegrationModule = {
         dueTimeMinute: z.number().int().min(0).max(59).optional().describe('Due minute 0-59 UTC.'),
         assigneeMode: z.enum(['ALL_STUDENTS', 'INDIVIDUAL_STUDENTS']).optional(),
       }),
-      requiredScopes: ['https://www.googleapis.com/auth/classroom.coursework.me'],
+      requiredScopes: ['https://www.googleapis.com/auth/classroom.coursework.students'],
       riskLevel: 'write',
       tier: 'extended',
       async handler(input, ctx) {
-        const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/classroom.coursework.me']);
+        const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/classroom.coursework.students']);
         const classroom = google.classroom({ version: 'v1', auth: auth });
         const [dueYear, dueMonth, dueDay] = input.dueDate ? input.dueDate.split('-').map(Number) : undefined;
         const res = await classroom.courses.courseWork.create(
@@ -407,11 +406,11 @@ export const classroomModule: IntegrationModule = {
         state: z.enum(['PUBLISHED', 'DRAFT', 'DELETED']).optional(),
         maxPoints: z.number().int().min(0).max(1000).optional(),
       }),
-      requiredScopes: ['https://www.googleapis.com/auth/classroom.coursework.me'],
+      requiredScopes: ['https://www.googleapis.com/auth/classroom.coursework.students'],
       riskLevel: 'write',
       tier: 'extended',
       async handler(input, ctx) {
-        const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/classroom.coursework.me']);
+        const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/classroom.coursework.students']);
         const classroom = google.classroom({ version: 'v1', auth: auth });
         const res = await classroom.courses.courseWork.patch(
           {

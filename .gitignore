@@ -25,3 +25,7 @@ coverage/
 .vscode/
 *.swp
 .DS_Store
+
+# local reviews
+docs/review
+.ruff_cache/

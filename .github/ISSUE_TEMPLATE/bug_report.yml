@@ -1,0 +1,55 @@
+name: Bug report
+description: Report a reproducible defect in unified-google-mcp
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Security notice:** never paste access tokens, refresh tokens, `GOOGLE_MCP_MASTER_KEY`,
+        or real user data. For security vulnerabilities use private reporting in `SECURITY.md`.
+  - type: input
+    id: version
+    attributes:
+      label: Server version
+      placeholder: "0.9.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: transport
+    attributes:
+      label: Transport
+      options: [stdio, http]
+    validations:
+      required: true
+  - type: input
+    id: node
+    attributes:
+      label: Node.js version
+      placeholder: "v26.15.1"
+    validations:
+      required: true
+  - type: textarea
+    id: config
+    attributes:
+      label: Configuration (redacted)
+      description: READ_ONLY posture, enabled modules, relevant env vars (no secrets)
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      description: Minimal tool call or CLI invocation
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behaviour
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behaviour / error output
+    validations:
+      required: true

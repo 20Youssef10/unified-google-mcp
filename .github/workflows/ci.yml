@@ -21,9 +21,29 @@ jobs:
         run: npm ci
       - name: Type check
         run: npm run typecheck
+      - name: Type check (tests)
+        run: npm run typecheck:test
+      - name: Lint
+        run: npm run lint
       - name: Test
         run: npm test
       - name: Build
         run: npm run build
       - name: Security audit (production deps)
         run: npm audit --omit=dev --audit-level=high
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Build
+        run: npm run build
+      - name: STDIO smoke (asserting)
+        run: node scripts/smoke-stdio.mjs
+      - name: HTTP smoke (asserting)
+        run: node scripts/smoke-http.mjs

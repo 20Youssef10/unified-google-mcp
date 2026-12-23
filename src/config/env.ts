@@ -19,6 +19,11 @@ const CommaListSchema = z
 export const DEFAULT_ENABLED_MODULES = [
   'workspace:gmail',
   'workspace:gmail-management',
+  'workspace:gmail-complete',
+  'workspace:events',
+  'workspace:admin-identity',
+  'workspace:completeness',
+  'workspace:premium-suite',
   'workspace:drive',
   'workspace:drive-management',
   'workspace:docs',
@@ -56,12 +61,18 @@ export const DEFAULT_ENABLED_MODULES = [
   'cloud:documentai',
   'cloud:trace',
   'cloud:ops',
+  'cloud:write-paths',
+  'cloud:security-posture',
   'cloud:ai',
+  'cloud:classic-ai-extras',
+  'ai:breadth',
   'cloud:ops-extras',
+  'cloud:ops-extras-v2',
   'firebase:management',
   'firebase:firestore',
   'firebase:database',
   'firebase:auth',
+  'firebase:lifecycle',
   'firebase:remoteconfig',
   'firebase:messaging',
   'firebase:hosting',
@@ -70,6 +81,7 @@ export const DEFAULT_ENABLED_MODULES = [
   'firebase:extras',
   'maps:platform',
   'maps:environment',
+  'maps:breadth',
   'media:youtube',
   'media:youtube-management',
   'ai:gemini',
@@ -81,6 +93,7 @@ export const DEFAULT_ENABLED_MODULES = [
   'developer:proxy',
   'discovery',
   'workflow:workspace',
+  'workflow:workspace-search',
   'workflow:cloud',
 ] as const;
 
@@ -147,6 +160,21 @@ export const EnvConfigSchema = z.object({
   MCP_ALLOWED_ORIGINS: CommaListSchema.default([]),
   MCP_MAX_BODY_BYTES: z.coerce.number().int().min(1024).max(10 * 1024 * 1024).default(1_048_576),
   MCP_TOOL_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(600_000).default(30_000),
+  /** P3 #18: per-tool policy JSON path (hot-reloaded; fail-closed on invalid content). */
+  MCP_POLICY_FILE: z.string().min(1).optional(),
+  /** P3 #18: dry-run mode — mutating tools return a plan instead of executing. */
+  MCP_DRY_RUN: BooleanStringSchema.default(false),
+  /** P3 #18: JSONL audit sink path (best-effort append). */
+  MCP_AUDIT_SINK_PATH: z.string().min(1).optional(),
+  /** P3 #18: circuit breaker threshold (0 = disabled) and cooldown. */
+  MCP_CIRCUIT_BREAKER_FAILURES: z.coerce.number().int().min(0).max(1000).default(0),
+  MCP_CIRCUIT_BREAKER_COOLDOWN_MS: z.coerce.number().int().min(1000).max(600_000).default(30_000),
+  /** P3 #18: idempotency-key replay window for mutating tools. */
+  MCP_IDEMPOTENCY_TTL_MS: z.coerce.number().int().min(1000).max(86_400_000).default(300_000),
+  /** P3 #18: expose Prometheus /metrics (requires auth like /mcp). */
+  MCP_METRICS_ENABLED: BooleanStringSchema.default(false),
+  /** P3 #18: optional OTLP HTTP JSON metrics endpoint (periodic push). */
+  MCP_OTLP_ENDPOINT: z.string().url().optional(),
   /** Per-client request budget (requests per minute) on the HTTP transport. 0 disables rate limiting. */
   MCP_RATE_LIMIT_RPM: z.coerce.number().int().min(0).max(100_000).default(0),
   /**
@@ -163,6 +191,14 @@ export const EnvConfigSchema = z.object({
   MCP_READ_CACHE_MAX_ENTRIES: z.coerce.number().int().min(1).max(10_000).default(128),
   /** Enable the official Google remote MCP proxy module (google_proxy_* tools). */
   MCP_PROXY_ENABLED: BooleanStringSchema.default(true),
+  /**
+   * P1 #6 opt-ins: Secret Manager write/access and IAM service-account key
+   * creation are high-blast-radius; off by default (metadata-only posture).
+   */
+  MCP_CLOUD_SECRET_WRITE: BooleanStringSchema.default(false),
+  MCP_CLOUD_IAM_KEY_WRITE: BooleanStringSchema.default(false),
+  /** P1 #8 opt-in: Crashlytics v1alpha tools (alpha API) default off. */
+  MCP_FIREBASE_CRASHLYTICS_ALPHA: BooleanStringSchema.default(false),
   /**
    * Progressive tool discovery: expose only the meta discovery surface over MCP
    * (google_meta_search_tools / google_meta_get_tool_schema / google_meta_invoke_tool

@@ -1,5 +1,6 @@
 import { google } from 'googleapis';
 import { z } from 'zod';
+import { McpPlatformError } from '../../engine/errors.js';
 import type { IntegrationModule } from '../types.js';
 
 const CLOUD_PLATFORM = 'https://www.googleapis.com/auth/cloud-platform';
@@ -12,7 +13,6 @@ const LOGGING_ADMIN = 'https://www.googleapis.com/auth/logging.write';
 const MON_READ = 'https://www.googleapis.com/auth/monitoring.read';
 const MON_WRITE = 'https://www.googleapis.com/auth/monitoring.write';
 const COMPUTE = 'https://www.googleapis.com/auth/compute';
-const RUN_ADMIN = 'https://www.googleapis.com/auth/run.admin';
 const BQ_JOBS = 'https://www.googleapis.com/auth/bigquery.jobs.create';
 
 /**
@@ -355,7 +355,9 @@ export const cloudOpsModule: IntegrationModule = {
         const auth = await ctx.getAuthClient([LOGGING_ADMIN]);
         const logging = google.logging({ version: 'v2', auth: auth });
         await logging.projects.sinks.delete(
-          { sinkName: `${input.project}/${input.sinkName}` },
+          // H-06: Logging v2 requires ^projects/[^/]+/sinks/[^/]+$ — the previous
+          // `{project}/{sink}` form was rejected with 400/404.
+          { sinkName: `projects/${input.project}/sinks/${input.sinkName}` },
           { signal: ctx.abortSignal },
         );
         return { deleted: true, sinkName: input.sinkName };
@@ -372,11 +374,13 @@ export const cloudOpsModule: IntegrationModule = {
         filter: z.string().min(1).describe('Advanced logs query that the metric counts.'),
         description: z.string().optional(),
       }),
-      requiredScopes: [MON_WRITE],
+      // H-05: logging.projects.metrics.create accepts cloud-platform,
+      // logging.admin or logging.write — monitoring.write is rejected with 403.
+      requiredScopes: [LOGGING_ADMIN],
       riskLevel: 'write',
       tier: 'extended',
       async handler(input, ctx) {
-        const auth = await ctx.getAuthClient([MON_WRITE]);
+        const auth = await ctx.getAuthClient([LOGGING_ADMIN]);
         const logging = google.logging({ version: 'v2', auth: auth });
         const res = await logging.projects.metrics.create(
           {
@@ -616,25 +620,34 @@ export const cloudOpsModule: IntegrationModule = {
         minInstances: z.number().int().min(0).max(100).optional(),
         maxInstances: z.number().int().min(1).max(1000).optional(),
       }),
-      requiredScopes: [RUN_ADMIN],
+      requiredScopes: [CLOUD_PLATFORM],
       riskLevel: 'write',
       tier: 'extended',
       async handler(input, ctx) {
-        const auth = await ctx.getAuthClient([RUN_ADMIN]);
+        const auth = await ctx.getAuthClient([CLOUD_PLATFORM]);
         const run = google.run({ version: 'v2', auth: auth });
+        // H-07: Cloud Run v2 RevisionTemplate has no `spec` field. Concurrency
+        // is `maxInstanceRequestConcurrency` and autoscaling is `scaling`
+        // (GoogleCloudRunV2RevisionScaling: minInstanceCount/maxInstanceCount).
         const mask: string[] = [];
-        if (input.containerConcurrency !== undefined) mask.push('template.spec.containerConcurrency');
         const template: Record<string, unknown> = {};
-        const spec: Record<string, unknown> = {};
-        if (input.containerConcurrency !== undefined) spec.containerConcurrency = input.containerConcurrency;
+        if (input.containerConcurrency !== undefined) {
+          template.maxInstanceRequestConcurrency = input.containerConcurrency;
+          mask.push('template.maxInstanceRequestConcurrency');
+        }
         if (input.minInstances !== undefined || input.maxInstances !== undefined) {
-          spec.autoscaling = {
+          template.scaling = {
             minInstanceCount: input.minInstances ?? 0,
             maxInstanceCount: input.maxInstances ?? 100,
           };
-          mask.push('template.spec.autoscaling');
+          mask.push('template.scaling');
         }
-        template.spec = spec;
+        if (mask.length === 0) {
+          throw new McpPlatformError(
+            'INVALID_ARGUMENT',
+            'At least one of containerConcurrency, minInstances or maxInstances is required to scale a Cloud Run service.',
+          );
+        }
         const res = await run.projects.locations.services.patch(
           {
             name: `projects/${input.project}/locations/${input.region}/services/${input.service}`,
@@ -678,26 +691,33 @@ export const cloudOpsModule: IntegrationModule = {
       description: 'Create a task in a Cloud Tasks queue (HTTP target with optional JSON body, schedule, or idempotency key).',
       inputSchema: z.object({
         queue: z.string().regex(/^projects\/[a-z0-9-]+\/locations\/[a-z0-9-]+\/queues\/[A-Za-z0-9_-]+$/),
-        url: z.string().url().refine((u) => u.startsWith('https://') || u.startsWith('http://localhost') || u.startsWith('http://127.0.0.1'), 'Task HTTP targets must use https (or loopback for dev).'),
+        url: z.string().url().refine((u) => u.startsWith('https://'), 'Task HTTP targets must use https:// (Cloud Tasks requirement).'),
         httpMethod: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']).default('POST'),
         bodyJson: z.record(z.string(), z.unknown()).optional().describe('JSON body payload for POST/PUT/PATCH.'),
         scheduleDelaySeconds: z.number().int().min(0).max(3600 * 24 * 30).optional(),
         idempotencyKey: z.string().optional(),
       }),
-      requiredScopes: ['https://www.googleapis.com/auth/cloud-tasks'],
+      requiredScopes: [CLOUD_PLATFORM],
       riskLevel: 'write',
       tier: 'extended',
       async handler(input, ctx) {
-        const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/cloud-tasks']);
+        const auth = await ctx.getAuthClient([CLOUD_PLATFORM]);
         const tasks = google.cloudtasks({ version: 'v2', auth: auth });
+        // H-10: build the headers object once — the two spreads previously
+        // targeted httpRequest.headers and the idempotency key REPLACED the
+        // Content-Type header instead of adding to it.
+        const headers: Record<string, string> = {
+          ...(input.bodyJson !== undefined ? { 'Content-Type': 'application/json' } : {}),
+          ...(input.idempotencyKey ? { 'X-Idempotency-Key': input.idempotencyKey } : {}),
+        };
         const task: Record<string, unknown> = {
           httpRequest: {
             url: input.url,
             httpMethod: input.httpMethod,
             ...(input.bodyJson !== undefined
-              ? { body: Buffer.from(JSON.stringify(input.bodyJson)).toString('base64'), headers: { 'Content-Type': 'application/json' } }
+              ? { body: Buffer.from(JSON.stringify(input.bodyJson)).toString('base64') }
               : {}),
-            ...(input.idempotencyKey ? { headers: { 'X-Idempotency-Key': input.idempotencyKey } } : {}),
+            ...(Object.keys(headers).length > 0 ? { headers } : {}),
           },
         };
         if (input.scheduleDelaySeconds) {
@@ -727,11 +747,11 @@ export const cloudOpsModule: IntegrationModule = {
           .optional()
           .describe('Build steps; omit to build images with Dockerfile from source root.'),
       }),
-      requiredScopes: ['https://www.googleapis.com/auth/cloud-build'],
+      requiredScopes: [CLOUD_PLATFORM],
       riskLevel: 'write',
       tier: 'extended',
       async handler(input, ctx) {
-        const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/cloud-build']);
+        const auth = await ctx.getAuthClient([CLOUD_PLATFORM]);
         const cb = google.cloudbuild({ version: 'v1', auth: auth });
         const res = await cb.projects.builds.create(
           {
@@ -839,7 +859,8 @@ export const cloudOpsModule: IntegrationModule = {
           .default([]),
       }),
       requiredScopes: ['https://www.googleapis.com/auth/ndev.clouddns.readwrite'],
-      riskLevel: 'write',
+      // L-06: a change with deletions can take a production domain offline.
+      riskLevel: 'destructive',
       tier: 'extended',
       async handler(input, ctx) {
         if (input.additions.length === 0 && input.deletions.length === 0) {

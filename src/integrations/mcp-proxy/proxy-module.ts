@@ -1,10 +1,12 @@
 import { z } from 'zod';
 import { McpPlatformError } from '../../engine/errors.js';
+import { mintAccessToken } from '../../auth/access-token.js';
 import type { GoogleAuthClient, IntegrationModule } from '../types.js';
 import { OfficialGoogleMcpConnector } from './remote-mcp-client.js';
 import { OFFICIAL_GOOGLE_MCP_ENDPOINTS, PROXYABLE_CLOUD_ENDPOINTS } from './official-endpoints.js';
 
 const CLOUD_PLATFORM = 'https://www.googleapis.com/auth/cloud-platform';
+const CLOUD_PLATFORM_RO = 'https://www.googleapis.com/auth/cloud-platform.read-only';
 
 /** Default OAuth scope per endpoint family (Workspace product servers need their product scope). */
 const ENDPOINT_DEFAULT_SCOPES: Partial<Record<keyof typeof OFFICIAL_GOOGLE_MCP_ENDPOINTS, string[]>> = {
@@ -17,6 +19,14 @@ const ENDPOINT_DEFAULT_SCOPES: Partial<Record<keyof typeof OFFICIAL_GOOGLE_MCP_E
   slides: ['https://www.googleapis.com/auth/presentations.readonly'],
   tasks: ['https://www.googleapis.com/auth/tasks.readonly'],
   people: ['https://www.googleapis.com/auth/userinfo.profile'],
+  // Universal Search spans five Workspace products; fixed read-only scopes (SEC-005).
+  workspace: [
+    'https://www.googleapis.com/auth/gmail.readonly',
+    'https://www.googleapis.com/auth/drive.readonly',
+    'https://www.googleapis.com/auth/calendar.readonly',
+    'https://www.googleapis.com/auth/chat.spaces.readonly',
+    'https://www.googleapis.com/auth/contacts.readonly',
+  ],
 };
 
 /** Endpoints that authenticate with an API key instead of OAuth. */
@@ -47,6 +57,7 @@ function endpointFor(key: string): string {
 async function buildHeaders(
   key: string,
   ctx: { apiKey?: string; getAuthClient: (scopes: readonly string[]) => Promise<GoogleAuthClient> },
+  readOnly = false,
 ): Promise<Record<string, string>> {
   if (API_KEY_ENDPOINTS.has(key)) {
     if (!ctx.apiKey) {
@@ -55,15 +66,15 @@ async function buildHeaders(
     return { 'X-Goog-Api-Key': ctx.apiKey };
   }
   // Fixed per-endpoint scope — callers cannot escalate (SEC-005).
-  const requiredScopes = ENDPOINT_DEFAULT_SCOPES[key as keyof typeof OFFICIAL_GOOGLE_MCP_ENDPOINTS] ?? [CLOUD_PLATFORM];
+  // H-13: a read-labelled operation must not mint a project-wide write token.
+  const requiredScopes =
+    ENDPOINT_DEFAULT_SCOPES[key as keyof typeof OFFICIAL_GOOGLE_MCP_ENDPOINTS] ??
+    [readOnly ? CLOUD_PLATFORM_RO : CLOUD_PLATFORM];
   const client = await ctx.getAuthClient(requiredScopes);
   // GoogleAuth.getAccessToken() resolves to the bare token string; OAuth2Client
-  // resolves to { token } — both shapes are accepted (INFO-001: typed, no cast).
-  const obtained = await client.getAccessToken();
-  const tokenValue = typeof obtained === 'string' ? obtained : obtained?.token;
-  if (!tokenValue) {
-    throw new McpPlatformError('AUTH_REQUIRED', 'Failed to obtain an OAuth access token for the proxy call.');
-  }
+  // resolves to { token } — both shapes are accepted by the shared helper
+  // (H-01: one implementation for every direct-REST adapter).
+  const tokenValue = await mintAccessToken(client, 'Failed to obtain an OAuth access token for the proxy call.');
   return { Authorization: `Bearer ${tokenValue}` };
 }
 
@@ -124,7 +135,7 @@ export function createProxyModule(): IntegrationModule {
           const connector = new OfficialGoogleMcpConnector({
             name: key,
             endpointUrl: endpointFor(key),
-            getHeaders: () => buildHeaders(key, ctx),
+            getHeaders: () => buildHeaders(key, ctx, true),
           });
           return await connector.withClient(async (client) => {
             const result = await client.listTools();
@@ -137,7 +148,7 @@ export function createProxyModule(): IntegrationModule {
                 description: t.description?.slice(0, 400),
               })),
             };
-          });
+          }, ctx.abortSignal);
         },
       },
       {
@@ -173,7 +184,7 @@ export function createProxyModule(): IntegrationModule {
               content: result.content ?? [],
               structuredContent: result.structuredContent,
             };
-          });
+          }, ctx.abortSignal);
         },
       },
     ],

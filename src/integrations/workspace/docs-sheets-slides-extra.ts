@@ -1,5 +1,6 @@
 import { google } from 'googleapis';
 import { z } from 'zod';
+import { McpPlatformError } from '../../engine/errors.js';
 import type { IntegrationModule } from '../types.js';
 
 const DOCS_WRITE = 'https://www.googleapis.com/auth/documents';
@@ -63,13 +64,13 @@ export const docsSheetsSlidesExtraModule: IntegrationModule = {
       service: 'docs',
       title: 'Docs Batch Update',
       description:
-        'Apply an array of Docs API requests (insertText, updateTextStyle, createTable, insertTable, createParagraphBullets, deleteContent, updateDocumentStyle, ...).',
+        'Apply an array of Docs API requests (insertText, updateTextStyle, createTable, insertTable, createParagraphBullets, deleteContent, updateDocumentStyle, ...). [destructive — requests may delete content; requires _confirm when REQUIRE_CONFIRMATION=true]',
       inputSchema: z.object({
         documentId: z.string().min(1),
         requests: z.array(RequestObjectSchema).min(1).max(200),
       }),
       requiredScopes: [DOCS_WRITE],
-      riskLevel: 'write',
+      riskLevel: 'destructive',
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([DOCS_WRITE]);
@@ -146,8 +147,8 @@ export const docsSheetsSlidesExtraModule: IntegrationModule = {
         if (input.italic !== undefined) fields.push('italic');
         if (input.underline !== undefined) fields.push('underline');
         if (input.strikethrough !== undefined) fields.push('strikethrough');
-        if (input.fontSizePt !== undefined) fields.push('fontSize.magnitude');
-        if (input.foregroundColor !== undefined) fields.push('foregroundColor.color.color.rgbColor');
+        if (input.fontSizePt !== undefined) fields.push('fontSize');
+        if (input.foregroundColor !== undefined) fields.push('foregroundColor.color.rgbColor');
         const style: Record<string, unknown> = {};
         if (input.bold !== undefined) style.bold = input.bold;
         if (input.italic !== undefined) style.italic = input.italic;
@@ -155,7 +156,13 @@ export const docsSheetsSlidesExtraModule: IntegrationModule = {
         if (input.strikethrough !== undefined) style.strikethrough = input.strikethrough;
         if (input.fontSizePt !== undefined) style.fontSize = { magnitude: input.fontSizePt, unit: 'PT' };
         if (input.foregroundColor !== undefined) {
-          style.foregroundColor = { color: { color: { rgbColor: input.foregroundColor } } };
+          style.foregroundColor = { color: { rgbColor: input.foregroundColor } };
+        }
+        if (fields.length === 0) {
+          throw new McpPlatformError(
+            'INVALID_ARGUMENT',
+            'At least one formatting property (bold, italic, underline, strikethrough, fontSizePt or foregroundColor) is required for google_docs_apply_format.',
+          );
         }
         const res = await docs.documents.batchUpdate(
           {
@@ -243,13 +250,13 @@ export const docsSheetsSlidesExtraModule: IntegrationModule = {
       service: 'sheets',
       title: 'Sheets Batch Update',
       description:
-        'Apply an array of Sheets API requests: formatting (repeatCell/updateCells), conditional formatting, addSheet/deleteSheet, insertDimension, protected ranges, named ranges, merges, sort, findReplace...',
+        'Apply an array of Sheets API requests: formatting (repeatCell/updateCells), conditional formatting, addSheet/deleteSheet, insertDimension, protected ranges, named ranges, merges, sort, findReplace... [destructive — requests may delete sheets/ranges; requires _confirm when REQUIRE_CONFIRMATION=true]',
       inputSchema: z.object({
         spreadsheetId: z.string().min(1),
         requests: z.array(RequestObjectSchema).min(1).max(500),
       }),
       requiredScopes: [SHEETS_WRITE],
-      riskLevel: 'write',
+      riskLevel: 'destructive',
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([SHEETS_WRITE]);
@@ -268,7 +275,7 @@ export const docsSheetsSlidesExtraModule: IntegrationModule = {
       description: 'Create a new worksheet (tab) in a spreadsheet, optionally from a header row.',
       inputSchema: z.object({
         spreadsheetId: z.string().min(1),
-        title: z.string().min(1),
+        title: z.string().min(1).max(100).describe('Sheet title (Sheets limit: 100 characters).'),
         headers: z.array(z.string()).optional().describe('Optional header row to write into the new tab.'),
       }),
       requiredScopes: [SHEETS_WRITE],
@@ -289,7 +296,8 @@ export const docsSheetsSlidesExtraModule: IntegrationModule = {
           await sheets.spreadsheets.values.update(
             {
               spreadsheetId: input.spreadsheetId,
-              range: `'${input.title}'!A1`,
+              // L-12: escape apostrophes by doubling them inside the A1 sheet qualifier.
+              range: `'${input.title.replace(/'/g, "''")}'!A1`,
               valueInputOption: 'RAW',
               requestBody: { values: [input.headers] },
             },
@@ -374,18 +382,35 @@ export const docsSheetsSlidesExtraModule: IntegrationModule = {
         const matchedSheet = (meta.data.sheets ?? []).find(
           (s) => !sheetTitle || s.properties?.title === sheetTitle,
         );
-        if (!matchedSheet?.properties?.sheetId) {
-          throw new Error(`Sheet not found for range "${input.range}".`);
+        // H-04: sheetId 0 is the first sheet of every new spreadsheet, so the
+        // previous truthiness check rejected the most common case.
+        const matchedSheetId = matchedSheet?.properties?.sheetId;
+        if (matchedSheetId === undefined || matchedSheetId === null) {
+          throw new McpPlatformError('NOT_FOUND', `Sheet not found for range "${input.range}".`);
         }
         const cellFormat: Record<string, unknown> = {};
         if (input.numberFormat) cellFormat.numberFormat = { type: input.numberFormat.type, pattern: input.numberFormat.pattern ?? null };
         if (input.horizontalAlignment) cellFormat.horizontalAlignment = input.horizontalAlignment;
         if (input.backgroundColor) cellFormat.backgroundColor = input.backgroundColor;
         const textStyle: Record<string, unknown> = {};
-        if (input.bold !== undefined) textStyle.bold = input.bold;
-        if (input.italic !== undefined) textStyle.italic = input.italic;
-        if (input.fontSize !== undefined) textStyle.fontSize = input.fontSize;
+        const textFields: string[] = [];
+        if (input.bold !== undefined) { textStyle.bold = input.bold; textFields.push('bold'); }
+        if (input.italic !== undefined) { textStyle.italic = input.italic; textFields.push('italic'); }
+        if (input.fontSize !== undefined) { textStyle.fontSize = input.fontSize; textFields.push('fontSize'); }
         if (Object.keys(textStyle).length) cellFormat.textFormat = textStyle;
+        // M-01: an empty field mask is rejected by Sheets; fail locally instead.
+        if (Object.keys(cellFormat).length === 0) {
+          throw new McpPlatformError(
+            'INVALID_ARGUMENT',
+            'At least one format field (numberFormat, horizontalAlignment, backgroundColor, bold, italic, fontSize) is required.',
+          );
+        }
+        // M-01: use sub-fields so a bold-only request does not wipe fontFamily,
+        // foregroundColor, link and other TextFormat properties.
+        const fields = [
+          ...Object.keys(cellFormat).filter((k) => k !== 'textFormat').map((k) => `userEnteredFormat.${k}`),
+          ...textFields.map((k) => `userEnteredFormat.textFormat.${k}`),
+        ].join(',');
         await sheets.spreadsheets.batchUpdate(
           {
             spreadsheetId: input.spreadsheetId,
@@ -393,9 +418,9 @@ export const docsSheetsSlidesExtraModule: IntegrationModule = {
               requests: [
                 {
                   repeatCell: {
-                    range: a1ToGridRange(a1Only, matchedSheet.properties.sheetId),
+                    range: a1ToGridRange(a1Only, matchedSheetId),
                     cell: { userEnteredFormat: cellFormat },
-                    fields: Object.keys(cellFormat).map((k) => `userEnteredFormat.${k === 'textFormat' ? 'textFormat' : k}`).join(','),
+                    fields,
                   },
                 },
               ],
@@ -412,13 +437,13 @@ export const docsSheetsSlidesExtraModule: IntegrationModule = {
       name: 'google_slides_batch_update',
       service: 'slides',
       title: 'Slides Batch Update',
-      description: 'Apply an array of Slides API requests: createSlide, insertText, insertTable, createShape, deleteObject, updatePageProperties...',
+      description: 'Apply an array of Slides API requests: createSlide, insertText, insertTable, createShape, deleteObject, updatePageProperties... [destructive — requests may delete objects; requires _confirm when REQUIRE_CONFIRMATION=true]',
       inputSchema: z.object({
         presentationId: z.string().min(1),
         requests: z.array(RequestObjectSchema).min(1).max(200),
       }),
       requiredScopes: [SLIDES_WRITE],
-      riskLevel: 'write',
+      riskLevel: 'destructive',
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([SLIDES_WRITE]);

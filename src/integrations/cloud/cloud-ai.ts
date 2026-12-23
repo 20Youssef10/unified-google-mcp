@@ -1,7 +1,9 @@
 import { google } from 'googleapis';
 import { z } from 'zod';
 import { McpPlatformError } from '../../engine/errors.js';
-import type { IntegrationModule } from '../types.js';
+import { mintAccessToken } from '../../auth/access-token.js';
+import { consumeSseChunks, type SseChunk } from '../ai/sse.js';
+import type { GoogleAuthClient, IntegrationModule } from '../types.js';
 
 const CLOUD_PLATFORM_RO = 'https://www.googleapis.com/auth/cloud-platform.read-only';
 const CLOUD_PLATFORM = 'https://www.googleapis.com/auth/cloud-platform';
@@ -59,18 +61,18 @@ export function createCloudAiModule(fetchFn: typeof fetch = fetch): IntegrationM
         maxOutputTokens: z.number().int().min(1).max(32_768).optional(),
       }),
       requiredScopes: [CLOUD_PLATFORM_RO],
-      riskLevel: 'read',
+      riskLevel: 'write',
+      billable: true,
       tier: 'extended',
       async handler(input, ctx) {
         assertSafeVertexInputs(input.region, input.project, input.model); // SSRF guard before any auth
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
-        const authClient = auth as unknown as {
-          getAccessToken?: () => Promise<{ token?: string | null }>;
-        };
-        const token = (await authClient.getAccessToken?.())?.token;
-        if (!token) {
-          throw new McpPlatformError('AUTH_REQUIRED', 'Failed to obtain an OAuth access token for Vertex streaming.');
-        }
+        // H-01: GoogleAuth.getAccessToken() returns a bare string, OAuth2Client
+        // returns { token } — mintAccessToken accepts both.
+        const token = await mintAccessToken(
+          auth as GoogleAuthClient,
+          'Failed to obtain an OAuth access token for Vertex streaming.',
+        );
         const parts: Record<string, unknown>[] = [{ text: input.prompt }];
         const generationConfig: Record<string, unknown> = {};
         if (input.temperature !== undefined) generationConfig.temperature = input.temperature;
@@ -101,13 +103,9 @@ export function createCloudAiModule(fetchFn: typeof fetch = fetch): IntegrationM
             retryable: res.status === 429 || (res.status >= 500 && res.status !== 501),
           });
         }
-        const reader = res.body.getReader();
-        const decoder = new TextDecoder();
-        let buffer = '';
-        const chunks: Array<{ candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>; usageMetadata?: Record<string, number> }> = [];
         let streamed = 0;
         let cumulativeChars = 0;
-        const emitChunk = (chunk: { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> }): void => {
+        const emitChunk = (chunk: SseChunk): void => {
           const delta = (chunk.candidates ?? [])
             .flatMap((c) => c.content?.parts ?? [])
             .map((p) => p.text ?? '')
@@ -117,32 +115,7 @@ export function createCloudAiModule(fetchFn: typeof fetch = fetch): IntegrationM
           streamed += 1;
           ctx.notifyStreamChunk({ tool: 'google_vertex_generate_content_stream', index: streamed, delta, cumulativeChars });
         };
-        for (;;) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-          let sep = buffer.indexOf('\n');
-          while (sep >= 0) {
-            const line = buffer.slice(0, sep).trim();
-            buffer = buffer.slice(sep + 1);
-            if (line.startsWith('data:')) {
-              const json = line.slice(5).trim();
-              if (json && json !== '[DONE]') {
-                try {
-                  const parsed = JSON.parse(json) as {
-                    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-                    usageMetadata?: Record<string, number>;
-                  };
-                  chunks.push(parsed);
-                  emitChunk(parsed);
-                } catch {
-                  // ignore malformed keep-alive lines
-                }
-              }
-            }
-            sep = buffer.indexOf('\n');
-          }
-        }
+        const chunks = await consumeSseChunks(res.body, emitChunk);
         const text = chunks
           .flatMap((c) => c.candidates ?? [])
           .flatMap((c) => c.content?.parts ?? [])
@@ -167,13 +140,20 @@ export function createCloudAiModule(fetchFn: typeof fetch = fetch): IntegrationM
         outputDimensionality: z.number().int().min(1).max(3072).optional(),
       }),
       requiredScopes: [CLOUD_PLATFORM_RO],
-      riskLevel: 'read',
+      riskLevel: 'write',
+      billable: true,
       tier: 'extended',
       async handler(input, ctx) {
         assertSafeVertexInputs(input.region, input.project, input.model);
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
         const aiplatform = google.aiplatform({ version: 'v1', auth: auth });
         const modelPath = `projects/${input.project}/locations/${input.region}/publishers/google/models/${input.model}`;
+        // M-15: build the config object once (the previous double spread was
+        // dead whenever outputDimensionality was supplied).
+        const embedContentConfig = {
+          ...(input.taskType ? { taskType: input.taskType } : {}),
+          ...(input.outputDimensionality !== undefined ? { outputDimensionality: input.outputDimensionality } : {}),
+        };
         const responses = await Promise.all(
           input.texts.map((text: string) =>
             aiplatform.projects.locations.publishers.models.embedContent(
@@ -181,19 +161,20 @@ export function createCloudAiModule(fetchFn: typeof fetch = fetch): IntegrationM
                 model: modelPath,
                 requestBody: {
                   content: { parts: [{ text }] },
-                  ...(input.taskType ? { embedContentConfig: { taskType: input.taskType } } : {}),
-                  ...(input.outputDimensionality ? { embedContentConfig: { outputDimensionality: input.outputDimensionality, ...(input.taskType ? { taskType: input.taskType } : {}) } } : {}),
+                  ...(Object.keys(embedContentConfig).length ? { embedContentConfig } : {}),
                 },
               },
               { signal: ctx.abortSignal },
-            ).then((res) => res.data as { values?: number[] }),
+            ).then((res) => res.data as { embedding?: { values?: number[] } }),
           ),
         );
+        // H-05: the response field is `embedding.values`, not top-level `values`.
+        const vectors = responses.map((r) => r.embedding?.values ?? []);
         return {
           model: input.model,
-          count: responses.length,
-          dimensions: responses[0]?.values?.length ?? 0,
-          embeddings: responses,
+          count: vectors.length,
+          dimensions: vectors[0]?.length ?? 0,
+          embeddings: vectors,
         };
       },
     },
@@ -203,7 +184,25 @@ export function createCloudAiModule(fetchFn: typeof fetch = fetch): IntegrationM
       title: 'Annotate Image (Cloud Vision)',
       description: 'Analyse an image URL: labels, text detection (OCR), landmarks, logos, faces presence and safety properties.',
       inputSchema: z.object({
-        imageUrl: z.string().url().refine((u) => u.startsWith('https://'), 'Only https image URLs are accepted.'),
+        // M-13: Google fetches imageUri itself. Restrict it to Google-hosted
+        // object stores so a caller cannot make Google fetch arbitrary URLs.
+        imageUrl: z
+          .string()
+          .url()
+          .refine(
+            (u) => {
+              try {
+                const url = new URL(u);
+                return (
+                  url.protocol === 'https:' &&
+                  (url.hostname === 'storage.googleapis.com' || url.hostname.endsWith('.googleusercontent.com'))
+                );
+              } catch {
+                return false;
+              }
+            },
+            'imageUrl must be an https:// URL on storage.googleapis.com or *.googleusercontent.com (Google fetches the image on your behalf).',
+          ),
         features: z
           .array(z.enum(['LABEL_DETECTION', 'TEXT_DETECTION', 'DOCUMENT_TEXT_DETECTION', 'LANDMARK_DETECTION', 'LOGO_DETECTION', 'FACE_DETECTION', 'OBJECT_LOCALIZATION', 'SAFE_SEARCH_DETECTION', 'IMAGE_PROPERTIES']))
           .min(1)
@@ -211,7 +210,8 @@ export function createCloudAiModule(fetchFn: typeof fetch = fetch): IntegrationM
           .default(['LABEL_DETECTION', 'TEXT_DETECTION']),
       }),
       requiredScopes: ['https://www.googleapis.com/auth/cloud-vision'],
-      riskLevel: 'read',
+      riskLevel: 'write',
+      billable: true,
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/cloud-vision']);
@@ -246,7 +246,8 @@ export function createCloudAiModule(fetchFn: typeof fetch = fetch): IntegrationM
         language: z.string().optional().describe('ISO 639-1 language code; omit for auto-detect.'),
       }),
       requiredScopes: ['https://www.googleapis.com/auth/cloud-language'],
-      riskLevel: 'read',
+      riskLevel: 'write',
+      billable: true,
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/cloud-language']);
@@ -272,7 +273,8 @@ export function createCloudAiModule(fetchFn: typeof fetch = fetch): IntegrationM
         language: z.string().optional(),
       }),
       requiredScopes: ['https://www.googleapis.com/auth/cloud-language'],
-      riskLevel: 'read',
+      riskLevel: 'write',
+      billable: true,
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/cloud-language']);
@@ -302,7 +304,8 @@ export function createCloudAiModule(fetchFn: typeof fetch = fetch): IntegrationM
         enableWordTimeOffsets: z.boolean().default(false),
       }),
       requiredScopes: ['https://www.googleapis.com/auth/cloud-platform'],
-      riskLevel: 'read',
+      riskLevel: 'write',
+      billable: true,
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/cloud-platform']);
@@ -339,7 +342,8 @@ export function createCloudAiModule(fetchFn: typeof fetch = fetch): IntegrationM
         pitch: z.number().min(-20).max(20).optional(),
       }),
       requiredScopes: [CLOUD_PLATFORM],
-      riskLevel: 'read',
+      riskLevel: 'write',
+      billable: true,
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM]);

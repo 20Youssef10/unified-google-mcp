@@ -2,7 +2,7 @@
 
 ## 1. Architectural Overview
 
-The **Unified Google Ecosystem MCP Server** is a modular, zero-framework TypeScript platform built on **Node.js `26.15.1+` LTS** and **MCP TypeScript SDK v2 (`@modelcontextprotocol/server@2.6.0`)**. It exposes one consistent MCP endpoint across both **local (`stdio`)** and **self-hosted remote (Streamable HTTP)** deployments.
+The **Unified Google Ecosystem MCP Server** is a modular, zero-framework TypeScript platform built on **Node.js 24 LTS or 26 LTS** (CI and Docker pin **`26.15.1`**) and **MCP TypeScript SDK v2 (`@modelcontextprotocol/server@2.6.0`)**. It exposes one consistent MCP endpoint across both **local (`stdio`)** and **self-hosted remote (Streamable HTTP)** deployments.
 
 ### High-Level Architecture Diagram
 
@@ -147,7 +147,7 @@ sequenceDiagram
 | --- | --- | --- |
 | **ADR-01** | **MCP SDK v2 (`@modelcontextprotocol/server`)** | v1 is maintenance-only (`2025-11-25`); v2 is current stable supporting `2026-07-28`, `inputRequired`, and `requestState`. |
 | **ADR-02** | **Zero HTTP framework (`node:http` + `@modelcontextprotocol/node`)** | Minimises supply-chain surface, cold start, and churn; official adapter handles Streamable HTTP cleanly. |
-| **ADR-03** | **Node.js `>=26.15.1` LTS** | Active LTS through Apr 2029 with CVE-2026-143945 patched. |
+| **ADR-03** | **Node.js `>=24.0.0` (24 LTS / 26 LTS supported)** | Active LTS through Apr 2029 with CVE-2026-143945 patched. |
 | **ADR-04** | **Hybrid MCP + REST + gated Discovery** | Leverages Google's 50+ managed MCP servers whilst keeping unified OAuth, YouTube/custom workflows, and strict security over Discovery APIs. |
 | **ADR-05** | **File-backed AES-256-GCM token store (interface-abstracted)** | Zero infrastructure required for local/self-hosted v1; cleanly swappable for DB/Secret Manager later. |
 | **ADR-06** | **Firebase as a first-class integration family** | Firebase admin surfaces (Management, Firestore, RTDB, Auth admin, Remote Config, FCM, Hosting, Rules, App Distribution) share the same registry/policy/audit pipeline; service accounts via ADC are the recommended credential. Dynamic Links is excluded (service shut down 2025-08-25). |

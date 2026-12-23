@@ -35,7 +35,8 @@ export function createGeminiModule(fetchFn: typeof fetch = fetch, apiKeyOverride
             .describe('Optional JSON schema to force a structured JSON response'),
         }),
         requiredScopes: [],
-        riskLevel: 'read',
+        riskLevel: 'write',
+      billable: true,
         tier: 'core',
         async handler(input, ctx) {
           const apiKey = apiKeyOverride ?? ctx.apiKey;
@@ -154,7 +155,8 @@ export function createGeminiModule(fetchFn: typeof fetch = fetch, apiKeyOverride
             .optional(),
         }),
         requiredScopes: [],
-        riskLevel: 'read',
+        riskLevel: 'write',
+      billable: true,
         tier: 'extended',
         async handler(input, ctx) {
           const apiKey = apiKeyOverride ?? ctx.apiKey;

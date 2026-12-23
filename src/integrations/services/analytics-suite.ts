@@ -85,7 +85,7 @@ export const analyticsModule: IntegrationModule = {
       name: 'google_analytics_list_accounts',
       service: 'ga4',
       title: 'List GA4 Accounts',
-      description: 'List Google Analytics admin accounts and their GA4 properties (the property inventory used for reports).',
+      description: 'List Google Analytics admin accounts (use google_analytics_list_properties for the GA4 property inventory).',
       inputSchema: z.object({ pageSize: z.number().int().min(1).max(200).default(50) }),
       requiredScopes: ['https://www.googleapis.com/auth/analytics.readonly'],
       riskLevel: 'read',

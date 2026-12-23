@@ -21,7 +21,6 @@ import { workspaceExtrasModule } from '../src/integrations/workspace/extended-ex
 import { workspaceAdminModule, classroomModule } from '../src/integrations/workspace/admin-suite.js';
 import { cloudOpsModule } from '../src/integrations/cloud/gcp-ops.js';
 import { createCloudAiModule } from '../src/integrations/cloud/cloud-ai.js';
-import { cloudExtrasModule } from '../src/integrations/cloud/cloud-extras.js';
 import { firebaseExtraModule } from '../src/integrations/firebase/firebase-extra.js';
 import { createGeminiExtraModule } from '../src/integrations/ai/gemini-extra.js';
 import { youtubeExtraModule } from '../src/integrations/media/youtube-extra.js';
@@ -65,7 +64,7 @@ vi.mock('googleapis', () => ({ google: api.google }));
 
 const authClient = {
   getAccessToken: async () => ({ token: 'test-token' }),
-  getRequestHeaders: async () => ({ Authorization: 'Bearer test-token' }),
+  getRequestHeaders: async () => new Headers({ Authorization: 'Bearer test-token' }),
 };
 
 async function runTool(
@@ -275,8 +274,8 @@ describe('v0.4.0 — Workspace handler assertions', () => {
       expect(result.data).toMatchObject({ trashed: 2 });
       expect(batchFetch).toHaveBeenCalledOnce();
       const call = (batchFetch as any).mock.calls[0] as [string, RequestInit];
-      expect(call[0]).toBe('https://gmail.googleapis.com/gmail/v1/users/me/batchModify');
-      expect((call[1].headers as Record<string, string>).Authorization).toBe('Bearer test-token');
+      expect(call[0]).toBe('https://gmail.googleapis.com/gmail/v1/users/me/messages/batchModify');
+      expect((call[1].headers as Record<string, string>).authorization).toBe('Bearer test-token');
       expect(JSON.parse(String(call[1].body)).ids).toEqual(['m1', 'm2']);
     } finally {
       globalThis.fetch = keep;
@@ -536,12 +535,15 @@ describe('v0.4.0 — Cloud & Firebase handler assertions', () => {
     const vision = await runTool(
       createCloudAiModule(),
       'google_vision_annotate_image',
-      { imageUrl: 'https://example.com/cat.jpg' },
+      { imageUrl: 'https://storage.googleapis.com/my-bucket/cat.jpg' },
+      { readOnly: false },
     );
     expect(vision.data).toMatchObject({ labelAnnotations: [{ description: 'cat' }] });
-    expect(api.calls.at(-1)?.params.requestBody.requests[0].image.source.imageUri).toBe('https://example.com/cat.jpg');
+    expect(api.calls.at(-1)?.params.requestBody.requests[0].image.source.imageUri).toBe(
+      'https://storage.googleapis.com/my-bucket/cat.jpg',
+    );
 
-    await runTool(createCloudAiModule(), 'google_language_analyze_sentiment', { text: 'great' });
+    await runTool(createCloudAiModule(), 'google_language_analyze_sentiment', { text: 'great' }, { readOnly: false });
     expect(api.calls.at(-1)?.method).toBe('documents.analyzeSentiment');
   });
 
@@ -581,6 +583,9 @@ describe('v0.4.0 — Cloud & Firebase handler assertions', () => {
       { readOnly: false },
     );
     expect(api.calls.at(-1)?.method).toBe('projects.releases.create');
+    // H-02: parent is the project; the ruleset name is Release.rulesetName.
+    expect(api.calls.at(-1)?.params.name).toBe('projects/p1');
+    expect(api.calls.at(-1)?.params.requestBody.rulesetName).toBe('projects/p1/rulesets/r9');
   });
 
   it('sends an FCM multicast across tokens with per-token results', async () => {
@@ -636,7 +641,7 @@ describe('v0.4.0 — AI / media / analytics handlers', () => {
   });
 
   it('reads Street View metadata and Weather API with the API key', async () => {
-    const fetchMock = vi.fn().mockImplementation((url: any) =>
+    const fetchMock = vi.fn().mockImplementation((_url: any) =>
       Promise.resolve({
         ok: true,
         status: 200,

@@ -1,10 +1,13 @@
 import { z } from 'zod';
 import { McpPlatformError } from '../../engine/errors.js';
-import type { IntegrationModule } from '../types.js';
+import { mintAccessToken } from '../../auth/access-token.js';
+import type { GoogleAuthClient, IntegrationModule } from '../types.js';
 
-const CLOUD_PLATFORM_RO = 'https://www.googleapis.com/auth/cloud-platform.read-only';
 const FIREBASE = 'https://www.googleapis.com/auth/firebase';
 const FIREBASE_READ = 'https://www.googleapis.com/auth/firebase.readonly';
+
+/** Direct-REST adapter: uses the Node global fetch (tests substitute globalThis.fetch). */
+const fetchFn: typeof fetch = (input, init) => globalThis.fetch(input, init);
 
 const REMOTE_CONFIG_URL = 'https://firebaseremoteconfig.googleapis.com/v1/projects/{project}/remoteConfig';
 
@@ -33,9 +36,11 @@ export const firebaseRemoteConfigModule: IntegrationModule = {
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([FIREBASE_READ]);
         const token = await getBearer(auth);
-        const res = await fetch(remoteConfigUrl(input.project), {
+        const res = await fetchFn(remoteConfigUrl(input.project), {
           method: 'GET',
           headers: { authorization: token },
+          // L-09: never bounce a bearer token to a redirect target.
+          redirect: 'error',
           signal: ctx.abortSignal,
         });
         if (!res.ok) {
@@ -72,7 +77,13 @@ export const firebaseRemoteConfigModule: IntegrationModule = {
           parameters: input.parameters,
           conditions: input.conditions ?? [],
         });
-        const res = await fetch(remoteConfigUrl(input.project), { method: 'PUT', headers, body, signal: ctx.abortSignal });
+        const res = await fetchFn(remoteConfigUrl(input.project), {
+          method: 'PUT',
+          headers,
+          body,
+          redirect: 'error',
+          signal: ctx.abortSignal,
+        });
         if (!res.ok) {
           throw remoteConfigError(res.status, await res.text());
         }
@@ -88,14 +99,11 @@ function remoteConfigUrl(project: string): string {
 }
 
 async function getBearer(authClient: unknown): Promise<string> {
-  const auth = authClient as { getAccessToken?: () => Promise<{ token?: string | null }> };
-  if (typeof auth.getAccessToken !== 'function') {
-    throw new McpPlatformError('AUTH_REQUIRED', 'The resolved auth client cannot mint an access token for Remote Config.');
-  }
-  const { token } = await auth.getAccessToken();
-  if (!token) {
-    throw new McpPlatformError('AUTH_REQUIRED', 'No access token available for the Remote Config call.');
-  }
+  // H-01: accept both GoogleAuth (bare string) and OAuth2Client ({ token }).
+  const token = await mintAccessToken(
+    authClient as GoogleAuthClient,
+    'No access token available for the Remote Config call.',
+  );
   return `Bearer ${token}`;
 }
 

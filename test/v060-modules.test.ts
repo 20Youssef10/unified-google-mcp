@@ -14,7 +14,7 @@ import { OAuthAuthorizationServer } from '../src/auth/authorization-server.js';
 import { FileOAuthStateStore } from '../src/auth/oauth-state-store.js';
 import { ResponseCache, WORKSPACE_DATA_MAX_AGE_MS } from '../src/security/response-cache.js';
 import { createMetaModule } from '../src/server/meta-module.js';
-import { McpTaskManager, createTasksModule } from '../src/server/tasks.js';
+import { McpTaskManager } from '../src/server/tasks.js';
 import { registerMcpResources } from '../src/server/resources.js';
 import { McpServer } from '@modelcontextprotocol/server';
 import type { IntegrationModule, ToolDefinition } from '../src/integrations/types.js';
@@ -31,7 +31,7 @@ import type { IntegrationModule, ToolDefinition } from '../src/integrations/type
 const logger = createLogger({ level: 'silent' });
 const authClient = {
   getAccessToken: async () => ({ token: 'test-token' }),
-  getRequestHeaders: async () => ({ Authorization: 'Bearer test-token' }),
+  getRequestHeaders: async () => new Headers({ Authorization: 'Bearer test-token' }),
 };
 
 function sseResponse(lines: string[]): Response {
@@ -130,7 +130,9 @@ describe('v0.6.0 — P0 quick fixes', () => {
 
     const streamTool = byName.get('google_gemini_generate_stream')!;
     expect(Object.keys(streamTool.inputSchema.properties ?? {})).toContain('_stream');
-    expect(Object.keys(streamTool.inputSchema.properties ?? {})).not.toContain('_confirm');
+    // H-03: billable tools are write-level, so the generic _confirm field is
+    // exposed (policy does not require it for write — only destructive/send).
+    expect(Object.keys(streamTool.inputSchema.properties ?? {})).toContain('_confirm');
 
     const createTool = byName.get('google_vertex_create_batch_prediction_job')!;
     expect(Object.keys(createTool.inputSchema.properties ?? {})).toContain('_confirm');
@@ -148,7 +150,9 @@ describe('v0.6.0 — P0 quick fixes', () => {
     const { tools } = await client.listTools();
     const byName = new Map(tools.map((t) => [t.name, t]));
 
-    expect(byName.get('google_gemini_generate_stream')!.annotations?.idempotentHint).toBe(true);
+    // H-03: billable generative tools are classified write, so they are no
+    // longer hinted as reads (idempotentHint follows the risk level).
+    expect(byName.get('google_gemini_generate_stream')!.annotations?.idempotentHint).toBe(false);
     expect(byName.get('google_task_get')!.annotations?.idempotentHint).toBe(true);
     expect(byName.get('google_vertex_create_batch_prediction_job')!.annotations?.idempotentHint).toBe(false);
     expect(byName.get('google_vertex_cancel_batch_prediction_job')!.annotations?.idempotentHint).toBe(true);
@@ -591,7 +595,7 @@ describe('v0.6.0 — cache metadata & non-deprecated stream channel', () => {
     const keep = globalThis.fetch;
     (globalThis as any).fetch = vi.fn().mockResolvedValue(sseResponse(GEMINI_SSE));
     try {
-      const config = loadConfig({ READ_ONLY: 'true', GOOGLE_GEMINI_API_KEY: 'test-key', ENABLED_MODULES: 'ai:gemini-extras' });
+      const config = loadConfig({ READ_ONLY: 'false', GOOGLE_GEMINI_API_KEY: 'test-key', ENABLED_MODULES: 'ai:gemini-extras' });
       const shared = createSharedPlatform({ config, logger });
       const server = buildMcpServer(shared);
       const { client, close } = await connectClient(server);

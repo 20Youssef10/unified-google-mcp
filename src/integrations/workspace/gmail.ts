@@ -14,7 +14,6 @@ function buildRawMime(input: {
   cc?: string;
   bcc?: string;
   inReplyToHeader?: string;
-  threadId?: string;
 }): string {
   const headers: string[] = [
     `To: ${input.to.replace(/[\r\n]/g, '')}`,
@@ -35,10 +34,17 @@ function buildRawMime(input: {
   return [...headers, '', input.body].join('\r\n');
 }
 
+/** Minimal Gmail MessagePart shape used by extractBodies. */
+interface MessagePartLike {
+  mimeType?: string;
+  body?: { data?: string };
+  parts?: MessagePartLike[];
+}
+
 /** Extract the most readable body parts from a Gmail message payload. */
 function extractBodies(payload: unknown): { textPlain?: string; textHtml?: string } {
   const out: { textPlain?: string; textHtml?: string } = {};
-  const walk = (part: any): void => {
+  const walk = (part: MessagePartLike): void => {
     if (!part || typeof part !== 'object') {
       return;
     }
@@ -315,9 +321,10 @@ export const gmailModule: IntegrationModule = {
         const headers = source.data.payload?.headers ?? [];
         const header = (name: string): string | undefined =>
           headers.find((h) => h.name?.toLowerCase() === name.toLowerCase())?.value ?? undefined;
-        const subject = (header('Subject') ?? '').replace(/^Re:\s*/i, 'Re: ').startsWith('Re:')
-          ? (header('Subject') ?? 'Re: ')
-          : `Re: ${header('Subject') ?? ''}`;
+        // L-03: single expression (the previous form called header('Subject')
+        // twice and mis-handled an empty subject).
+        const rawSubject = header('Subject') ?? '';
+        const subject = /^re:\s*/i.test(rawSubject) ? rawSubject : `Re: ${rawSubject}`;
         const messageTo = header('Reply-To') ?? header('From');
         if (!messageTo) {
           throw new McpPlatformError('INVALID_ARGUMENT', 'Cannot determine reply address for the source message.');
@@ -328,7 +335,6 @@ export const gmailModule: IntegrationModule = {
             subject,
             body: input.body,
             inReplyToHeader: header('Message-Id'),
-            threadId: source.data.threadId ?? undefined,
           }),
           'utf8',
         ).toString('base64url');

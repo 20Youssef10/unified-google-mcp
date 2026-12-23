@@ -257,7 +257,10 @@ describe('BUG-001 — scope implication semantics', () => {
   });
 
   it('unrelated scopes are still denied (no over-broad implication)', () => {
-    expect(scopeSatisfiedBy('https://www.googleapis.com/auth/drive.readonly', asSet(SCOPE_PRESETS['workspace-rw']!.scopes))).toBe(false);
+    // workspace-rw intentionally includes drive.readonly (C-01): the
+    // drive-extra read tools require it. Keep the "unrelated" check with a
+    // scope that genuinely has no business being granted there.
+    expect(scopeSatisfiedBy('https://www.googleapis.com/auth/youtube.readonly', asSet(SCOPE_PRESETS['workspace-rw']!.scopes))).toBe(false);
     expect(scopeSatisfiedBy('https://www.googleapis.com/auth/gmail.readonly', asSet(SCOPE_PRESETS['youtube-read']!.scopes))).toBe(false);
   });
 

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { McpPlatformError } from '../engine/errors.js';
 import type { IntegrationModule, ToolDefinition } from '../integrations/types.js';
 import type { ExecutionEngine } from '../engine/execution-engine.js';
 import type { ToolRegistry } from '../registry/tool-registry.js';
@@ -18,6 +19,63 @@ export const STREAMING_TOOLS: ReadonlySet<string> = new Set([
   'google_gemini_generate_stream',
   'google_vertex_generate_content_stream',
 ]);
+
+export interface FacadeTarget {
+  tool: ToolDefinition<any>;
+  /** Sanitised target arguments (meta-parameters stripped from the nested record). */
+  args: Record<string, unknown>;
+  nestedStreamRequested: boolean;
+  error?: undefined;
+}
+export interface FacadeTargetError {
+  error: McpPlatformError;
+}
+
+/**
+ * Single implementation of google_meta_invoke_tool target resolution (M-03).
+ * Used by the MCP interception in create-server; the module handler below is
+ * the direct-engine entry point used by tests and internal callers.
+ *
+ * Nested meta-parameters (_account/_confirm/_stream) are stripped from the
+ * target arguments so they cannot bypass the facade's policy gates.
+ */
+export function resolveMetaFacadeTarget(
+  registry: ToolRegistry,
+  args: Record<string, unknown>,
+): FacadeTarget | FacadeTargetError {
+  const targetName = typeof args.tool === 'string' ? args.tool.trim() : '';
+  if (!targetName) {
+    return {
+      error: new McpPlatformError(
+        'INVALID_ARGUMENT',
+        'google_meta_invoke_tool requires "tool" (the registered tool name to execute).',
+      ),
+    };
+  }
+  const target = registry.getTool(targetName);
+  if (!target) {
+    return { error: new McpPlatformError('NOT_FOUND', `Unknown or disabled tool: ${targetName}`) };
+  }
+  // Self-recursion guard: the facade must never invoke itself.
+  if (target.name === 'google_meta_invoke_tool') {
+    return {
+      error: new McpPlatformError(
+        'INVALID_ARGUMENT',
+        'google_meta_invoke_tool cannot invoke itself; pass the target tool name directly.',
+      ),
+    };
+  }
+  const rawTargetArgs =
+    args.args && typeof args.args === 'object' && !Array.isArray(args.args)
+      ? (args.args as Record<string, unknown>)
+      : {};
+  const nestedStreamRequested = rawTargetArgs._stream === true;
+  const sanitized: Record<string, unknown> = { ...rawTargetArgs };
+  delete sanitized._account;
+  delete sanitized._confirm;
+  delete sanitized._stream;
+  return { tool: target, args: sanitized, nestedStreamRequested };
+}
 
 export interface MetaModuleOptions {
   /** Lazily resolved engine for the invoke facade (avoids registration cycles). */

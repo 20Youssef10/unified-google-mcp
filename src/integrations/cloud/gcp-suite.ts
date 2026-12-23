@@ -1,5 +1,6 @@
 import { google } from 'googleapis';
 import { z } from 'zod';
+import { assertSafeVertexInputs } from './cloud-ai.js';
 import type { IntegrationModule } from '../types.js';
 
 const CLOUD_PLATFORM_RO = 'https://www.googleapis.com/auth/cloud-platform.read-only';
@@ -451,9 +452,13 @@ export const vertexAiModule: IntegrationModule = {
         maxOutputTokens: z.number().int().min(1).max(32_768).optional(),
       }),
       requiredScopes: [CLOUD_PLATFORM_RO],
-      riskLevel: 'read',
+      riskLevel: 'write',
+      billable: true,
       tier: 'extended',
       async handler(input, ctx) {
+        // M-02: validate region/project/model exactly like the streaming sibling
+        // (assertSafeVertexInputs) before interpolating them into a path.
+        assertSafeVertexInputs(input.region, input.project, input.model);
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
         const aiplatform = google.aiplatform({ version: 'v1', auth: auth });
         const contents = [{ role: 'user', parts: [{ text: input.prompt }] }];
@@ -465,7 +470,10 @@ export const vertexAiModule: IntegrationModule = {
         if (input.systemInstruction !== undefined) {
           requestBody.systemInstruction = { parts: [{ text: input.systemInstruction }] };
         }
-        const res = await aiplatform.projects.locations.endpoints.generateContent(
+        // M-02: publisher models are served by publishers.models.generateContent
+        // (its `model` parameter is patterned for publishers/*/models/*); the
+        // endpoints.generateContent pattern only allows .../endpoints/*.
+        const res = await aiplatform.projects.locations.publishers.models.generateContent(
           {
             model: `projects/${input.project}/locations/${input.region}/publishers/google/models/${input.model}`,
             requestBody,

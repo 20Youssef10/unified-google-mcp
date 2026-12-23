@@ -4,13 +4,16 @@ import { createMcpHandler } from '@modelcontextprotocol/server';
 import { hostHeaderValidation, toNodeHandler } from '@modelcontextprotocol/node';
 import type { AppConfig } from '../config/env.js';
 import type { AppLogger } from '../logging/logger.js';
+import { accessSync, constants, existsSync, statSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { exportMetricsOtlp } from '../engine/reliability.js';
 import { isOriginAllowed, verifyBearerTokenConstantTime } from '../security/policy.js';
 import { RateLimiter } from '../security/rate-limiter.js';
 import { runWithAccountScope } from '../server/request-context.js';
 import { buildMcpServer, createSharedPlatform, registerApprovedDiscoveryTools } from '../server/create-server.js';
 import { OAuthAuthorizationServer, type OAuthRouteResponse } from '../auth/authorization-server.js';
 import { FileOAuthStateStore } from '../auth/oauth-state-store.js';
-import { SCOPE_PRESETS } from '../auth/types.js';
+import { SCOPE_PRESETS, toReadOnlyScopes } from '../auth/types.js';
 
 function sendJson(res: ServerResponse, statusCode: number, body: unknown, extraHeaders: Record<string, string> = {}): void {
   const payload = JSON.stringify(body);
@@ -296,6 +299,11 @@ export async function startHttpServer(config: AppConfig, logger: AppLogger) {
       }
       googleScopes = preset.scopes;
     }
+    // M-09: READ_ONLY must not ask Google for write authority, even if the
+    // configured preset or explicit scope list contains write scopes.
+    if (config.READ_ONLY) {
+      googleScopes = toReadOnlyScopes(googleScopes);
+    }
     oauthServer = new OAuthAuthorizationServer({
       baseUrl: serverBaseUrl,
       googleScopes,
@@ -364,6 +372,12 @@ export async function startHttpServer(config: AppConfig, logger: AppLogger) {
 
   shared.setChangeNotifier(mcpFetchHandler.notify);
 
+  // P3 #18: optional OTLP metrics push (unref'd timer; cleared on server close).
+  const otlpTimer = config.MCP_OTLP_ENDPOINT
+    ? setInterval(() => { void exportMetricsOtlp(config.MCP_OTLP_ENDPOINT!, shared.engine.metricsCollector); }, 60_000)
+    : undefined;
+  if (otlpTimer) otlpTimer.unref();
+
   const rateLimiter = new RateLimiter({ requestsPerMinute: config.MCP_RATE_LIMIT_RPM });
 
   // The public URL hostname (when configured) is always accepted so Docker /
@@ -403,7 +417,10 @@ export async function startHttpServer(config: AppConfig, logger: AppLogger) {
     }
     if (config.MCP_HTTP_BEARER_TOKEN) {
       if (verifyBearerTokenConstantTime(req.headers.authorization, config.MCP_HTTP_BEARER_TOKEN)) {
-        return { ok: true, accountAlias: 'default', authSubject: 'token:default' };
+        // M-04: a single static token authenticates the deployment, not one
+        // Google account. Leave accountAlias unset so _account can select a
+        // stored alias (create-server falls back to 'default').
+        return { ok: true, authSubject: 'token:default' };
       }
     }
     // Bearer tokens issued by the built-in OAuth 2.1 authorization server
@@ -420,21 +437,21 @@ export async function startHttpServer(config: AppConfig, logger: AppLogger) {
     if ((config.MCP_HTTP_BEARER_TOKENS && config.MCP_HTTP_BEARER_TOKENS.size > 0) || config.MCP_HTTP_BEARER_TOKEN || oauthServer) {
       return { ok: false };
     }
-    return { ok: loopback && config.ALLOW_UNAUTHENTICATED_LOOPBACK, accountAlias: 'default', authSubject: clientSubject(req, config.MCP_TRUST_PROXY_HOPS) };
+    // M-04: same as the single-token path — an unauthenticated loopback
+    // deployment is single-user, so _account remains selectable.
+    return { ok: loopback && config.ALLOW_UNAUTHENTICATED_LOOPBACK, authSubject: clientSubject(req, config.MCP_TRUST_PROXY_HOPS) };
   };
 
   const resourceMetadata = () => ({
     resource: mcpResourceUrl,
     ...(config.MCP_HTTP_DOCUMENTATION_URL ? { resource_documentation: config.MCP_HTTP_DOCUMENTATION_URL } : {}),
-    scopes_required: ['mcp:google-ecosystem'],
+    scopes_supported: ['mcp:google-ecosystem'], // RFC 9728 §2
     ...(oauthServer
       ? { authorization_servers: [serverBaseUrl] }
       : config.MCP_HTTP_OAUTH_ISSUER
         ? { authorization_servers: [config.MCP_HTTP_OAUTH_ISSUER] }
         : {}),
-    ...(config.MCP_HTTP_BEARER_TOKENS && config.MCP_HTTP_BEARER_TOKENS.size > 0
-      ? { token_types_supported: ['access_token'] }
-      : { token_types_supported: ['bearer'] }),
+    bearer_methods_supported: ['header'], // RFC 9728 §2 (bearer token sent in Authorization header)
   });
 
   const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
@@ -451,16 +468,47 @@ export async function startHttpServer(config: AppConfig, logger: AppLogger) {
     }
 
     if (url.pathname === '/healthz' && req.method === 'GET') {
-      sendJson(res, 200, {
-        status: 'ok',
-        nodeVersion: process.version,
-        tools: shared.registry.listTools().length,
-        readOnly: config.READ_ONLY,
-      });
+      // L-01: unauthenticated liveness probe only — no Node version / tool
+      // counts / posture leak to unauthenticated callers.
+      sendJson(res, 200, { status: 'ok' });
       return;
     }
 
     // RFC 9728: OAuth 2.0 Protected Resource Metadata for MCP clients.
+    // P3 #18: readiness probe — checks token-store path accessibility (vs liveness).
+    if (url.pathname === '/readyz' && req.method === 'GET') {
+      try {
+        const storePath = config.GOOGLE_MCP_TOKEN_STORE_PATH;
+        if (existsSync(storePath)) {
+          accessSync(storePath, constants.R_OK);
+          if (!statSync(storePath).isFile()) throw new Error('token store path is not a file');
+        } else {
+          accessSync(dirname(storePath), constants.W_OK | constants.X_OK);
+        }
+        sendJson(res, 200, { status: 'ready' });
+      } catch {
+        sendJson(res, 503, { status: 'not_ready' });
+      }
+      return;
+    }
+
+    // P3 #18: Prometheus metrics (authenticated, only when enabled).
+    if (url.pathname === '/metrics' && req.method === 'GET') {
+      if (!config.MCP_METRICS_ENABLED) {
+        sendJson(res, 404, { error: 'Not Found' });
+        return;
+      }
+      const mAuth = resolveAuth(req);
+      if (!mAuth.ok) {
+        sendJson(res, 401, { error: 'unauthorized' }, { 'www-authenticate': 'Bearer' });
+        return;
+      }
+      const body = shared.engine.metricsCollector.render();
+      res.writeHead(200, { 'content-type': 'text/plain; version=0.0.4; charset=utf-8', 'cache-control': 'no-store' });
+      res.end(body);
+      return;
+    }
+
     if (url.pathname === '/.well-known/oauth-protected-resource' && req.method === 'GET') {
       sendJson(res, 200, resourceMetadata());
       return;
@@ -581,7 +629,11 @@ export async function startHttpServer(config: AppConfig, logger: AppLogger) {
     try {
       await runWithAccountScope(
         {
-          accountAlias: auth.accountAlias ?? 'default',
+          // C-02 (M-04): only bind an alias when authentication actually
+          // resolved one. Single-token / loopback paths leave it unset so
+          // `_account` can select a stored alias (getRequestAccount returns
+          // undefined and create-server falls back to requestedAlias/default).
+          ...(auth.accountAlias !== undefined ? { accountAlias: auth.accountAlias } : {}),
           authSubject: auth.authSubject ?? clientSubject(req),
           // W3C Trace Context (SEP-414) capture for tool-audit correlation.
           traceparent: typeof req.headers.traceparent === 'string' ? req.headers.traceparent : undefined,
@@ -648,6 +700,7 @@ export async function startHttpServer(config: AppConfig, logger: AppLogger) {
       .close()
       .catch((err) => logger.warn({ err }, 'Error closing MCP handler'))
       .then(() => {
+        if (otlpTimer) clearInterval(otlpTimer);
         server.closeIdleConnections?.();
         server.close(() => {
           clearTimeout(forceTimer);

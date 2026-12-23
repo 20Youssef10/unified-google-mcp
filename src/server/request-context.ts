@@ -7,7 +7,12 @@ import { AsyncLocalStorage } from 'node:async_hooks';
  * clients having to pass `_account` explicitly. STDIO always uses "default".
  */
 export interface RequestAccountScope {
-  accountAlias: string;
+  /**
+   * The alias bound by authentication, if any. Undefined for single-token and
+   * unauthenticated-loopback HTTP deployments, where `_account` remains
+   * selectable (C-02 / M-04). Consumers fall back to `'default'` explicitly.
+   */
+  accountAlias?: string;
   /** Authentication subject used for rate limiting (token alias or remote address). */
   authSubject: string;
   /**
@@ -30,10 +35,6 @@ export function runWithAccountScope<T>(scope: RequestAccountScope, fn: () => Pro
 
 export function getRequestAccount(): string | undefined {
   return storage.getStore()?.accountAlias;
-}
-
-export function getRequestAuthSubject(): string | undefined {
-  return storage.getStore()?.authSubject;
 }
 
 /** W3C trace context of the current request, for audit-log correlation. */

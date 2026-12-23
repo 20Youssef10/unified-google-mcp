@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { McpPlatformError } from '../../engine/errors.js';
 import { OfficialGoogleMcpConnector } from '../mcp-proxy/remote-mcp-client.js';
 import { OFFICIAL_GOOGLE_MCP_ENDPOINTS } from '../mcp-proxy/official-endpoints.js';
 import type { IntegrationModule } from '../types.js';
@@ -32,7 +33,7 @@ export const developerKnowledgeModule: IntegrationModule = {
           endpointUrl: OFFICIAL_GOOGLE_MCP_ENDPOINTS.developerKnowledge,
           getHeaders: async (): Promise<Record<string, string>> => {
             if (!ctx.apiKey) {
-              throw new Error('AUTH_REQUIRED: GOOGLE_API_KEY is required for Developer Knowledge MCP.');
+              throw new McpPlatformError('AUTH_REQUIRED', 'GOOGLE_API_KEY is required for Developer Knowledge MCP.');
             }
             return { 'X-Goog-Api-Key': ctx.apiKey };
           },
@@ -62,7 +63,7 @@ export const developerKnowledgeModule: IntegrationModule = {
           endpointUrl: OFFICIAL_GOOGLE_MCP_ENDPOINTS.developerKnowledge,
           getHeaders: async (): Promise<Record<string, string>> => {
             if (!ctx.apiKey) {
-              throw new Error('AUTH_REQUIRED: GOOGLE_API_KEY is required for Developer Knowledge MCP.');
+              throw new McpPlatformError('AUTH_REQUIRED', 'GOOGLE_API_KEY is required for Developer Knowledge MCP.');
             }
             return { 'X-Goog-Api-Key': ctx.apiKey };
           },
@@ -92,7 +93,7 @@ export const developerKnowledgeModule: IntegrationModule = {
           endpointUrl: OFFICIAL_GOOGLE_MCP_ENDPOINTS.developerKnowledge,
           getHeaders: async (): Promise<Record<string, string>> => {
             if (!ctx.apiKey) {
-              throw new Error('AUTH_REQUIRED: GOOGLE_API_KEY is required for Developer Knowledge MCP.');
+              throw new McpPlatformError('AUTH_REQUIRED', 'GOOGLE_API_KEY is required for Developer Knowledge MCP.');
             }
             return { 'X-Goog-Api-Key': ctx.apiKey };
           },

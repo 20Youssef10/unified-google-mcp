@@ -2,6 +2,344 @@
 
 All notable changes to this project are documented in this file. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.9.0] — 2026-12-24
+
+Major release: full remediation of the 49 post-v0.8.0 audit findings and implementation of all 18
+items in the capability-gap backlog (P0–P3). Curated tools grew from **363 → 635 across 81 modules**,
+approved Discovery entries from **26 → 80**, and the READ_ONLY surface from **242 → 332**
+(**715** tools registered with write-enabled). All changes below are included in this release.
+
+### Remediation & verification
+
+Full remediation of the 44 findings in the code audit (`docs/review/`, gitignored). Tool surface is
+unchanged (363 curated / 67 modules / 389 with Discovery); the READ_ONLY posture now exposes 239
+tools (was 256) because billable, sensitive-scope and destructive calls are classified `write`/`destructive`.
+
+### Fixed — Critical / High
+- **C-01 — Drive unreachable with the default presets**: `SCOPE_IMPLICATIONS` now maps `drive.readonly ⇒ drive.file`, and `workspace-rw` grants both scopes. `everything-ro` is regenerated from the read-tool catalogue (H-09) and now covers every read tool.
+- **H-01 — ADC/service-account tokens broken in direct-REST adapters**: new shared `mintAccessToken()` (`src/auth/access-token.ts`) accepts both `GoogleAuth` (bare string) and `OAuth2Client` (`{ token }`); used by `rtdb.ts`, `remoteconfig.ts`, `cloud-ai.ts` and the proxy module.
+- **H-02/H-03 — read tools with write scopes / billable calls labelled read**: Document AI inventory tools use `cloud-platform.read-only`; 14 billable tools (Gemini, Vertex, Vision, Language, Speech, TTS, Document AI OCR, BigQuery query) are `write` with a `billable: true` flag, excluded from READ_ONLY, the read cache and `readOnlyHint`. A startup warning lists read tools whose API exposes no read-only scope. `READ_ONLY=true` now strips write scopes from the Google consent request (M-09), replacing them with the read scopes they imply.
+- **H-04 — `google_sheets_format_range` rejected `sheetId: 0`**: explicit nullish check, `NOT_FOUND` taxonomy.
+- **H-05 — `google_cloud_logging_create_metric` used `monitoring.write`**: now `logging.write` (verified against the live Discovery document).
+- **H-06 — `google_cloud_logging_delete_sink` malformed resource name**: now `projects/{p}/sinks/{s}`.
+- **H-07 — `google_cloud_run_scale_service` patched non-existent v2 paths**: now `template.maxInstanceRequestConcurrency` / `template.scaling` with a matching mask.
+- **H-08 — Keep tools used non-existent fields**: `update_note` writes `title` at the note level and `body.text`; `archive_note` now toggles `trashed` (the only lifecycle field on the Keep `Note` schema).
+- **H-10 — `google_cloud_tasks_create_task` dropped `Content-Type`**: headers built once, both headers present.
+- **H-11 — `google_docs_apply_format` double-nested `foregroundColor`**: now `foregroundColor.color.rgbColor`, empty masks rejected.
+- **H-12 — Firestore `wrapValue` corrupted null/arrays/objects**: one shared `firestore-values.ts` handles `nullValue`, `arrayValue` and `mapValue`; both adapters use it.
+
+### Fixed — Medium / Low
+- **M-01** Classroom coursework write tools use `classroom.coursework.students`. **M-02** Vertex generate uses `publishers.models.generateContent` + `assertSafeVertexInputs`. **M-03** one shared facade-target resolver (`resolveMetaFacadeTarget`). **M-04** single-token / loopback HTTP no longer hard-binds `_account` to `default`. **M-05** RSVP no longer invents attendees; `NOT_FOUND` when absent. **M-06** `people.updateContact` sends the required `updatePersonFields` and preserves untouched fields. **M-07** developer-knowledge tools throw typed `AUTH_REQUIRED`. **M-08** only reads are retried (429 on writes is no longer retried). **M-11** `forms.create_watch` requires a Pub/Sub topic; dead `includeReadInValues` removed. **M-12** trace spans use one batch trace id and `crypto` randomness; documented 100-span cap. **M-13** Vision `imageUrl` restricted to Google-hosted origins. **M-14** daily digest accepts an IANA `timeZone`.
+- **L-01** `/healthz` is a liveness-only `{status:'ok'}`. **L-02** unused scope constants / methods removed. **L-03** Gmail reply subject simplified. **L-04** smoke scripts now assert and CI runs both transports. **L-05** calendar events notify attendees. **L-06** DNS changes, sheet clears, script runs and rules releases are confirmation-gated. **L-07** Maps timezone rejects unparseable dates. **L-08** shared Gmail batch helper. **L-09** Remote Config uses an injectable fetch with `redirect:'error'`. **L-10/I-02** Node floor unified (24/26 LTS; CI pins 26.15.1). **L-11** Gmail filters require criteria + action. **I-04** `count-modes.mjs` asserts counts.
+
+### Lint, resilience & final test gates
+- **I-03 — lint gate:** added `oxlint` 1.98.0, `.oxlintrc.json` (`no-unused-vars` / `no-throw-literal` / `only-throw-error` errors, `no-explicit-any` warning), `npm run lint` and a CI step; six pre-existing unused-variable findings fixed. `typescript-eslint` was rejected because it refuses to run on TypeScript 7.1.2.
+- **Gap 3.2-4 — `Retry-After`:** `normaliseError` now parses `Retry-After` (plain header objects and `Headers.get`) into `retryAfterMs`, and the engine prefers it for rate-limited reads (bounded to 30 s) over exponential backoff.
+- **Gap 3.2-12 — RTDB paths:** `buildRtdbUrl` collapses duplicate slashes and strips an accidental trailing `.json` before appending the REST suffix.
+- **T-4 / T-7 / T-8:** added the scope→handler consistency scan, single-token HTTP `_account` test and `PlatformChangeNotifier` runtime-shape test to `test/remediation.test.ts`.
+
+
+### Post-remediation audit — 49 findings (`docs/review/07-…`)
+
+Full remediation of the v0.8.0 post-remediation audit. Tool surface unchanged (363 curated / 67
+modules / 389 with Discovery); READ_ONLY is now **239** (213 curated read + 26 Discovery).
+
+- **Critical:** `headersToRecord()` materialises `Headers` before merging (C-01 — Gmail batch, Keep
+  writes and the 12 authenticated Discovery entries no longer drop `Authorization`); HTTP `_account`
+  binding is no longer hard-wired to `default` (C-02).
+- **High:** repaired the Gmail batch path, Firebase Rules release, Forms watch, Maps Place Details,
+  Vertex embed response, Document AI batch and Cloud Trace list contracts (H-01…H-07); corrected the
+  Cloud Run/Tasks/Build, Chat and YouTube OAuth scopes (H-08…H-10); split the Drive `files.get` field
+  mask and fixed the Sheets `timeZone` mask (H-11/H-12); proxy `list_tools` uses the read-only scope
+  (H-13); generic `batchUpdate` tools are `destructive` (H-14); smoke DCR assertion is `201` (H-15).
+- **Medium:** Sheets format sub-fields, BigQuery `insertErrors` and a 100 GiB spend cap, resource id
+  fields, audit error-code redaction, billable Translate/Custom Search reclassification, daily-digest
+  window, upstream `auth revoke`, fail-closed ADC alias, test typechecking (`tsconfig.test.json`),
+  honest fetch-seam comments and proxy abort-signal forwarding (M-01…M-13).
+- **Low:** RFC 9728 metadata fields, session cleanup API, unused exports, invalid scope, duplicate
+  scopes/descriptions, firewall disabled rules, idempotency hints, `fontSize.unit`, HTTPS-only Cloud
+  Tasks, empty PATCH guards, A1 title escaping, count assertions and doc drift (L-01…L-16).
+- Also fixed a pre-existing `isWriteScope()` defect: Google's `devstorage.read_only` (dot form) was
+  misclassified as a write scope and stripped from READ_ONLY consent.
+- **Tests:** 332 tests across 24 files (was 225/9). The three `getRequestHeaders` stubs are now real `Headers`; chain assertions were added
+  for the repaired Gmail/Rules/Document AI/Trace contracts and the fixed scopes; new tests cover the
+  header helper, audit redaction and proxy read scope. CI adds `typecheck:test`; `count-modes.mjs` now asserts 239/389.
+
+
+### P0 capability build (plan: `docs/review/10-implementation-plan.md`)
+
+Implementing the P0 headline gaps from the v0.8.0 capability analysis (`docs/review/09-…`).
+Tool surface grows to **378 curated / 69 modules** (223 read / 107 write / 37 destructive / 11
+external_send); READ_ONLY is **249** (223 curated + 26 Discovery), total **404** registered.
+
+- **P0 #1 — eventing foundation:** new `workspace:events` module with 13 tools — Workspace Events
+  subscriptions (create/list/get/delete/reactivate), Gmail `watch`/`history.list`/`getProfile`,
+  Drive `changes.list`/`getStartPageToken`, Calendar `events.watch`, Chat `spaceEvents.list` and
+  Drive Activity `activity.query`. All request shapes verified against live Discovery documents;
+  `drive.activity.readonly` added to the `workspace-read`/`everything-ro` presets.
+- **P0 #2 — unified search:** new `google_workspace_search` workflow fans out to Gmail, Drive,
+  Calendar, Chat and People via `runSteps`; new `google_chat_search_spaces` tool supplies the Chat
+  leg; `workspacemcp.googleapis.com/mcp/v1` registered as an official proxy endpoint with fixed
+  read-only scopes.
+- **P0 #3 — modern-era MCP conformance:** `cacheHints` on `tools/list` (60 s public) and
+  `resources/read` (5 s private) emit `ttlMs`/`cacheScope`; deterministic `tools/list` ordering for
+  prompt-cache stability; `resourcesChanged` published on mutating tool success over the existing
+  `subscriptions/listen` notifier bus. `server/discover` and `subscriptions/listen` remain SDK-served.
+- **Tests:** `test/p0-capability.test.ts` covers registration, Discovery-derived shapes, fan-out,
+  endpoint host gate, cache hints and notifier wiring. `count-modes.mjs` asserts 249/404.
+
+
+### P1 #4/#5 — Gmail & Admin/identity completeness (plan tranche B)
+
+Catalogue grows to **433 curated / 71 modules** (234 read / 137 write / 50 destructive / 12
+external_send); READ_ONLY **260** (234 curated + 26 Discovery), total **459**.
+
+- **P1 #4 — Gmail completeness:** new `workspace:gmail-complete` module with 21 tools — drafts
+  list/get/update/delete/send, labels create/get/update/delete, message untrash/delete/batchDelete,
+  thread delete/trash/untrash/modify, auto-forwarding read/write, IMAP/POP reads and `stop`.
+  `gmail.messages.delete` and `gmail.settings.sharing` added to the write-scope taxonomy;
+  irreversible deletes are `destructive`, auto-forwarding changes are `destructive`, draft sends
+  are `external_send`.
+- **P1 #5 — Admin & identity:** new `workspace:admin-identity` module with 34 tools — Directory
+  user lifecycle (create/update/suspend/signOut/delete/undelete), user aliases, group CRUD and
+  membership, org-unit CRUD, Groups Settings get/patch, Alert Center list/get/metadata/feedback
+  and Cloud Identity device list/wipe/cancelWipe/blockUser/approveUser. High-blast-radius
+  operations are `destructive`. Alert Center and Groups Settings read operations are classified
+  `write` because their APIs expose no read-only OAuth scope.
+- New shared `rest-helpers.ts` (Headers-safe bearer, status taxonomy, redirect guard, path-segment
+  validation). All shapes verified against live Discovery documents fetched 2026-12-21.
+- **Tests:** `test/p1-capability.test.ts` covers registration, Discovery-derived URLs/bodies,
+  risk classification and redirect/abort wiring. `count-modes.mjs` asserts 260/459.
+
+
+### P1 #6 — Cloud write paths (plan tranche B)
+
+Catalogue grows to **463 curated / 72 modules**; READ_ONLY stays **260** (all new tools are
+write/destructive); total **489** registered with the opt-in families enabled.
+
+- New `cloud:write-paths` module with 30 tools across eight APIs: Compute instance lifecycle
+  (create/delete/reset/setMetadata/setLabels), GKE node pools + cluster create, Cloud SQL instance
+  lifecycle, Secret Manager create/addVersion/access, IAM service-account lifecycle + keys, Pub/Sub
+  topic/subscription CRUD + pull/acknowledge, Cloud Run service create/update/delete and Cloud
+  Functions create/update/delete. Shapes verified against 8 live Discovery documents fetched
+  2026-12-21.
+- **Opt-in gates:** Secret Manager write/access (`MCP_CLOUD_SECRET_WRITE`) and IAM service-account
+  key creation (`MCP_CLOUD_IAM_KEY_WRITE`) default to `false`; the other 25 tools register by default.
+  Secret payload access is `destructive` (confirmation-gated). All delete/wipe/reset operations are
+  `destructive`.
+- **Fixed a registration bug:** the P0/P1 modules added in earlier passes (`workspace:events`,
+  `workspace:gmail-complete`, `workspace:admin-identity`, `workflow:workspace-search`) were missing
+  from `DEFAULT_ENABLED_MODULES` and would not have registered under default config.
+- `run` added to `WRITE_SCOPES`; `count-modes.mjs` enables the opt-ins so it asserts the full 260/489.
+- **Tests:** `test/p1-cloud-write.test.ts` covers default opt-in gating, Discovery-derived paths
+  (compute insert, Pub/Sub pull/ack, Secret Manager addVersion) and risk classification.
+
+
+### P1 #7 — Security posture APIs (plan tranche B)
+
+Catalogue grows to **484 curated / 73 modules**; READ_ONLY **268** (242 curated + 26 Discovery);
+total **510**.
+
+- New `cloud:security-posture` module with 21 tools across six APIs: Security Command Center
+  (sources/findings/assets list, setState, setMute), IAM Policy Troubleshooter (`iam.troubleshoot`),
+  Org Policy (policies/constraints list, get, getEffectivePolicy), Recommender (recommendations and
+  insights list/get), Cloud Asset Inventory (searchAllResources, searchAllIamPolicies,
+  analyzeIamPolicy) and Service Health (events/impacts list, getStatus, organization events).
+- Scope/risk: SCC (`securitycenter`), Policy Troubleshooter / Recommender / Cloud Asset
+  (`cloud-platform`) have no read-only variant, so their query tools are `write`; Org Policy
+  (`organizationpolicy.readonly`) and Service Health (`servicehealth.readonly`) expose real read
+  scopes and remain `read`. Both read scopes added to `everything-ro`.
+- Moved `resourcePath()` into the shared `rest-helpers.ts` (used by both Cloud write and security
+  modules). Shapes verified against 6 live Discovery documents fetched 2026-12-21.
+- **Tests:** `test/p1-security-posture.test.ts` covers registration, Discovery-derived paths
+  (SCC findings, Policy Troubleshooter tuple, org-policy suffix, asset search) and risk/scope
+  classification. `count-modes.mjs` asserts 268/510.
+
+
+### P1 #8 — Firebase user lifecycle (plan tranche B)
+
+Catalogue grows to **507 curated / 74 modules**; READ_ONLY stays **268** (all new tools are
+write/destructive); total **533** with opt-ins enabled.
+
+- New `firebase:lifecycle` module with 23 tools across four APIs: Identity Toolkit account admin
+  (lookup/update/delete/revokeTokens) and tenant CRUD + password/reCAPTCHA policy, App Check
+  service config + debug-token CRUD, Crashlytics issues/events/reports (v1alpha, opt-in), and App
+  Hosting backend CRUD. Shapes verified against 5 live Discovery documents fetched 2026-12-21.
+- **Opt-in:** Crashlytics alpha tools gated by `MCP_FIREBASE_CRASHLYTICS_ALPHA` (default false);
+  the other 19 tools register by default. All deletions are `destructive`; no tool is `read`
+  because these APIs accept only `cloud-platform`/`firebase` scopes.
+- `queryUrl()` moved into shared `rest-helpers.ts` (now used by the Cloud write, security posture
+  and Firebase lifecycle modules).
+- **Tests:** `test/p1-firebase-lifecycle.test.ts` covers default alpha gating, Discovery-derived
+  paths (v1 account lookup, v2 tenant create, App Hosting create) and risk classification.
+  `count-modes.mjs` asserts 268/533.
+
+
+### P1 #9 — AI breadth (plan tranche B)
+
+Catalogue grows to **525 curated / 75 modules**; READ_ONLY stays **268**; total **551**.
+
+- New `ai:breadth` module with 18 tools: Gemini Batch API (batchGenerateContent, batch list/get/cancel),
+  File Search stores (create/list/get), media upload + file delete, Vertex RAG corpora (create/list/delete),
+  Vector Search indexes (create/list) and Agent Engine reasoning engines + sessions (create/list).
+  Shapes verified against live Discovery documents fetched 2026-12-21 (generativelanguage v1beta,
+  aiplatform v1). Gemini tools use `GOOGLE_API_KEY`; Vertex tools use cloud-platform OAuth.
+- Billable/long-running tools (batch generate, File Search create, upload, RAG corpus create, index
+  create, Agent Engine create) are `write` + `billable: true`; no tool is `read`.
+- **Context caching** (`cachedContents`) is absent from the published v1beta Discovery document as of
+  2026-12-21 and is documented as such rather than invented. Veo video generation is reachable via
+  the existing `google_vertex_generate_content` with a Veo publisher model path.
+- **Tests:** `test/p1-ai-breadth.test.ts` covers registration, API-key gating, Discovery-derived paths
+  (Gemini batch, Vertex RAG corpus, Agent Engine session) and billable classification.
+
+
+### P1 #10 — Analytics & marketing breadth (plan tranche B)
+
+Catalogue grows to **541 curated / 76 modules**; READ_ONLY stays **268**; total **567**.
+
+- New `services:analytics-breadth` module with 16 tools: YouTube Analytics `reports.query`, GA4 Admin
+  property CRUD + data streams / custom dimensions / conversion events, Search Console site +
+  sitemap management + URL inspection, and Gmail Postmaster Tools domain reputation. Shapes verified
+  against 4 live Discovery documents fetched 2026-12-21. All tools are `write`/`destructive` because
+  these APIs accept only write-capable scopes even for queries.
+- **Tests:** `test/p1-analytics-breadth.test.ts` covers registration, Discovery-derived paths (YT
+  Analytics reports, Search Console sitemap submit, Postmaster domainStats:query) and risk classes.
+
+
+### P2 #11 — Workspace completeness (plan tranche C)
+
+Catalogue grows to **564 curated / 77 modules**; READ_ONLY stays **268**; total **590**.
+
+- New `workspace:completeness` module with 23 tools: Drive `files.export`, shared-drive CRUD +
+  hide/unhide, permission create/update, comment/reply edit+delete, access proposals list/resolve;
+  Slides `pages.getThumbnail`; Sheets `values.batchGet`/`batchUpdate` + `get` with `includeGridData`;
+  Meet recordings / smart notes / space members. Shapes verified against 4 live Discovery documents
+  fetched 2026-12-21. All tools are `write`/`destructive` (write-capable scopes only).
+- **Tests:** `test/p2-workspace-completeness.test.ts` covers registration, Discovery-derived paths
+  (Drive export, Sheets batch ranges, Meet recordings) and risk classes.
+
+
+### P2 #12 — Maps breadth (plan tranche C)
+
+Catalogue grows to **572 curated / 78 modules**; READ_ONLY **276** (250 curated + 26 Discovery);
+total **598**.
+
+- New `maps:breadth` module with 8 API-key tools: Places Autocomplete + photo media, Solar building
+  insights / data layers / GeoTIFF, Roads snapToRoads / nearestRoads, and Geolocation. Shapes
+  verified against live Discovery documents fetched 2026-12-21 (places v1, solar v1, roads v1);
+  Geolocation's REST contract documented (no published Discovery doc). All tools are `read` with
+  no OAuth scopes; API keys stay in `X-Goog-Api-Key` headers (LOW-001).
+- **Tests:** `test/p2-maps-breadth.test.ts` covers registration, autocomplete field mask, Solar
+  dotted query params, Geolocation key-in-header, and read/no-scope invariants.
+
+
+### P2 #13 — Cloud ops extras (plan tranche C)
+
+Catalogue grows to **596 curated / 79 modules**; READ_ONLY stays **276**; total **622**.
+
+- New `cloud:ops-extras-v2` module with 24 tools: Monitoring notification channels, Logging
+  `entries.write` + metric update, Cloud Scheduler job CRUD + pause/resume, Cloud Tasks queue/task
+  management, Cloud Build triggers, Artifact Registry versions, BigQuery load jobs + `tabledata.list`,
+  and GCS object metadata update / compose / IAM policy. Shapes verified against 8 live Discovery
+  documents fetched 2026-12-21. BigQuery load jobs are `write` + `billable`; deletions are
+  `destructive`.
+- **Tests:** `test/p2-cloud-ops-extras.test.ts` covers registration, Logging/BigQuery/GCS chain
+  assertions, Scheduler/Tasks suffixes and risk/billable classification.
+
+
+### P2 #14 — Classic + premium AI extras (plan tranche C)
+
+Catalogue grows to **609 curated / 80 modules**; READ_ONLY stays **276**; total **635**.
+
+- New `cloud:classic-ai-extras` module with 13 tools: Translation v3 batch/document/detect/supported
+  languages, Vision asyncBatchAnnotate + files.annotate, Speech longrunningrecognize + operation
+  poll, TTS voices.list + synthesizeLongAudio, and Natural Language v2 classify/moderate/syntax
+  (syntax via annotateText extractSyntax). Shapes verified against 5 live Discovery documents fetched
+  2026-12-21. All tools are `write` (billable where noted) because these APIs accept only
+  write-capable scopes.
+- **Tests:** `test/p2-classic-ai-extras.test.ts` covers registration, Discovery-derived paths
+  (batch translation, speech long-running, vision async, NL moderate) and billable classification.
+
+
+### P2 #15 — Discovery manifest expansion (plan tranche C)
+
+Catalogue: **609 curated / 80 modules** plus **80 approved Discovery entries** (was 26); READ_ONLY
+**319** (250 curated + 69 Discovery); total **689** registered with write-enabled.
+
+- `config/discovery-approved.json` expanded from 26 to 80 entries across the previously missing
+  services: Gmail (labels/threads/drafts/messages), Drive (files/comments/permissions/revisions/
+  about/shared drives), Chat (spaces/messages/members), People (connections/contact groups/other
+  contacts), Slides, Docs, Forms, Keep, Meet, Classroom, Search Console, Cloud Billing, GKE, Pub/Sub,
+  IAM, Secret Manager, Vertex AI, Translation v3, Logging, Monitoring, Compute, Storage, BigQuery,
+  Cloud Run, Cloud Functions, Cloud Build, Artifact Registry, DNS, Spanner, Bigtable, AlloyDB,
+  Redis, Cloud Asset, Org Policy, SCC, Recommender, Service Health, Workspace Events, Drive
+  Activity, Admin Directory, Alert Center, Cloud Identity, App Check, App Hosting, Postmaster and
+  GA4 Admin. Every entry was generated from live Discovery documents fetched 2026-12-21
+  (methodId/httpMethod/path/rootUrl/scope verified, 0 schema errors, 0 duplicates).
+- Entries whose API exposes a read-only scope are `read`; entries whose only accepted scope is
+  write-capable (e.g. Pub/Sub, IAM, Secret Manager) are `write` with that scope so READ_ONLY never
+  advertises them.
+- **Tests:** updated `test/v050-modules.test.ts` manifest assertions for the 80-entry expanded
+  manifest (risk/scope invariants + new entry checks).
+
+
+### P3 #16 — MCP Apps interactive result resources (plan tranche D)
+
+Tool counts unchanged (609 curated / 80 modules; 80 Discovery entries; READ_ONLY 319; total 689).
+
+- New `src/server/ui-resources.ts` registers three `ui://` MCP Apps resources
+  (`ui://sheets/table`, `ui://bigquery/table`, `ui://analytics/chart`) with
+  `text/html;profile=mcp-app` self-contained table/chart shells.
+- Tool results for `google_sheets_read_range`, `google_bigquery_query` and
+  `google_analytics_run_report` now include a `resource_link` content block and
+  `_meta.ui.resourceUri` pointing at the matching view, via a shared `toolResultEnvelope`
+  helper in `create-server.ts`. Clients without MCP Apps support ignore the extra block.
+- **Tests:** `test/p3-mcp-apps.test.ts` covers view declarations (ui:// URI, mime type,
+  self-contained HTML), `resource_link`/`_meta` extras, resource registration and server wiring.
+
+
+### P3 #17 — Licensing, Chrome Management, Apps Marketplace, Classroom rosters (plan tranche D)
+
+Catalogue grows to **635 curated / 81 modules**; READ_ONLY **332** (263 curated + 69 Discovery);
+total **715**.
+
+- New `workspace:premium-suite` module with 27 tools: Licensing license assignments
+  (list/get/assign/update/remove), Chrome Management telemetry devices/users, browsers, profiles,
+  enrollment tokens and attention reports, Apps Marketplace customer/user licenses, and Classroom
+  rosters/invitations/guardians (students, teachers, invitations, user profiles, guardians and
+  guardian invitations). Shapes verified against 4 live Discovery documents fetched 2026-12-21.
+- Chrome Management read tools use the `chrome.management.*.readonly` scopes and stay `read`;
+  Licensing, Apps Marketplace and Classroom roster/guardian writes are `write`/`destructive`.
+  New read scopes added to `everything-ro`; write scopes added to `WRITE_SCOPES`.
+- **Tests:** `test/p3-premium-suite.test.ts` covers registration, Discovery-derived paths (licensing
+  insert, Chrome telemetry, Classroom guardians/invitations) and risk/scope classification.
+
+
+### P3 #18 — Operator reliability & governance controls (plan tranche D)
+
+Tool counts unchanged (635 curated / 81 modules; 80 Discovery entries; READ_ONLY 332; total 715).
+
+- **Per-tool policy file (`MCP_POLICY_FILE`):** JSON rules (`effect: allow|deny|confirm`,
+  `maxArgumentBytes`, `denyArgPatterns`) enforced inside `ExecutionEngine`; hot-reloaded on mtime
+  change and **fail-closed** on invalid content.
+- **Dry-run mode (`MCP_DRY_RUN`):** mutating tools return a validated plan instead of executing.
+- **Idempotency keys:** client-supplied `_idempotencyKey` replays the earlier result for mutating
+  tools within `MCP_IDEMPOTENCY_TTL_MS` instead of re-executing.
+- **Circuit breaker:** `MCP_CIRCUIT_BREAKER_FAILURES` / `MCP_CIRCUIT_BREAKER_COOLDOWN_MS` (default
+  disabled) open per service after repeated upstream failures.
+- **Audit sink (`MCP_AUDIT_SINK_PATH`):** best-effort JSONL audit records appended per tool outcome.
+- **Metrics + OTLP:** `/metrics` Prometheus endpoint (`MCP_METRICS_ENABLED`, authenticated), plus
+  optional periodic OTLP/HTTP JSON push to `MCP_OTLP_ENDPOINT`.
+- **Readiness:** `/readyz` probe checks token-store path accessibility (distinct from `/healthz`).
+- Request-size limits were already enforced via `MCP_MAX_BODY_BYTES` (HTTP 413) and `Retry-After`
+  was implemented earlier — both verified and documented.
+- **Tests:** `test/p3-reliability.test.ts` covers all primitives, engine dry-run/idempotency,
+  policy fail-closed behaviour and the `/readyz` + `/metrics` endpoints.
+
+### Docs & tests
+- Corrected stale counts/presets/module-count statements in README, setup, catalog, architecture, requirements, implementation-roadmap and security-architecture docs; documented client-scope granularity and READ_ONLY scope stripping.
+- Added `test/remediation.test.ts` (catalogue invariants, token-shape, Firestore boundary values, confirmation matrix); updated existing tests for the new risk levels and method paths. All source/test files pass `node --experimental-strip-types --check`.
+
 ## [0.8.0] — 2026-12-21
 
 The **leftovers-cleanup release** responding to the v0.7.1 re-audit: every open finding is closed — RES-001 (delete→re-register race), RES-003 (docs drift), LOW-001 (query-string API keys) and INFO-001 (all 367 `as any` casts eliminated). Tool surface unchanged (363 tools / 67 modules). The cast removal surfaced and fixed **two genuine latent bugs** that `as any` had been hiding (see Fixed — latent).
@@ -24,8 +362,8 @@ The **leftovers-cleanup release** responding to the v0.7.1 re-audit: every open 
 - **RES-003**: the v0.7.1 entry's test count for `test/v071-remediation.test.ts` corrected 14 → 16.
 
 ### Tests
-- 225 tests passing across 9 files (was 221): +1 RES-001 delete/re-register linearisation, +1 LOW-001 header-vs-URL assertion (Maps), +1 Firestore mask shape, +1 Slides title-placeholder path. OAuth AS `manageClient`/`registerClientMetadata` are now async — all direct test call sites awaited (four test files updated accordingly).
-- Gates on Node v24.23.0: `tsc --noEmit` clean, 225/225 tests, `npm run build` clean, `npm audit --omit=dev --audit-level=high` → 0 vulnerabilities.
+- 225 tests passing across 9 files (historical v0.7.1 figure; see the post-remediation section below for the current count): +1 RES-001 delete/re-register linearisation, +1 LOW-001 header-vs-URL assertion (Maps), +1 Firestore mask shape, +1 Slides title-placeholder path. OAuth AS `manageClient`/`registerClientMetadata` are now async — all direct test call sites awaited (four test files updated accordingly).
+- Gates on Node v24.23.0 (historical v0.7.1): `tsc --noEmit` clean, 225/225 tests, `npm run build` clean, `npm audit --omit=dev --audit-level=high` → 0 vulnerabilities.
 
 ### Migration notes
 - `manageClient()` and `registerClientMetadata()` on `OAuthAuthorizationServer` now return Promises (the HTTP routes already awaited everything — only direct library callers notice). `DELETE /oauth/register/{client_id}` may take up to ~5 s longer when a token-store purge is slow. `google_firestore_update_document` now performs a true masked patch (previously it replaced the whole document); `google_slides_create_slide` with `title` now actually inserts the title. No environment variables changed.

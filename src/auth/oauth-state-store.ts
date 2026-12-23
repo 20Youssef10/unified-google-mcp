@@ -93,7 +93,13 @@ export class FileOAuthStateStore implements OAuthStateStore {
   }
 }
 
-/** No-op store: keeps the historical in-memory-only behaviour. */
+/**
+ * Reference / test implementation of OAuthStateStore with in-memory-only
+ * state. NOT used by the server by default (production persists encrypted
+ * snapshots via FileOAuthStateStore when MCP_HTTP_OAUTH_STATE_PATH is set);
+ * retained as the documented minimal backend for custom integrations.
+ */
+/** @remarks Kept for API compatibility as the documented minimal OAuth state backend. */
 export class InMemoryOAuthStateStore implements OAuthStateStore {
   private snapshot: OAuthStateSnapshot | undefined;
 
