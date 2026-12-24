@@ -14,6 +14,9 @@
 - `npm run typecheck:test` — `tsc -p tsconfig.test.json --noEmit` (tests)
 - `npm run lint` — `oxlint` (zero errors)
 - `npm run test` / `npm run test:watch` — Vitest suite (364 tests across 25 files: protocol, policy, registry, transports, streaming tool results, the OAuth 2.1 authorization-server flow incl. refresh rotation and CIMD protections, the deferred-tools facade with cache/invalidation semantics, Keep empty-PATCH rejection, request-scoped account binding, per-module handler assertions via a chain-recording `googleapis` proxy, mocked-fetch direct-REST tests, and dedicated security-regression suites covering SSRF allowlists, task isolation, scope implications, OAuth hardening, and the 2026-12-24 audit remediations)
+- `npm run test:coverage` — Vitest with v8 coverage and enforced thresholds (lines/functions/statements 30%, branches 20%)
+- `npm run bench:build` — measures the per-request `buildMcpServer` cost after hoisting
+- `node scripts/check-docs.mjs` — documentation drift guard (derived tool/module counts, `.env.example` parity, CHANGELOG)
 - `npm run auth` — account login/list/revoke/presets CLI
 - `npm run discovery -- …` — Discovery CLI (list/inspect APIs, manage the approval manifest)
 - `npm start` / `npm run start:stdio` / `npm run start:http` — run the built server

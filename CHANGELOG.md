@@ -38,6 +38,9 @@ all P0, P1 and P2 findings implemented, plus the low-risk Phase 3 backlog items.
 - **P2-11** `redirect: 'error'` on all outbound fetches; capped error/RTDB reads; TOCTOU size guards on Drive/GCS downloads.
 - **L-16** `drive.readonly ⇒ drive.file` applies only to read tools; single token-store read per auth resolution; task polling forwards the abort signal; backoff cap honours `maxBackoffMs`.
 - **Packaging/CI:** `"files"` allowlist; Docker base pinned by digest; GitHub Actions pinned to commit SHAs; concurrency, timeouts, CodeQL and gitleaks workflows; Vitest stubs the GCE metadata endpoint.
+- **P2-1** Sorted tool list, wrapped schemas and annotations hoisted into a revision-keyed `ToolRegistry` blueprint; `buildMcpServer` steady-state average **2.9 ms** for 706 tools (audit baseline 24.5 ms, target < 5 ms). `npm run bench:build` records the measurement in CI.
+- **P2-12** Added `@vitest/coverage-v8` with enforced thresholds (30% lines/functions/statements, 20% branches; observed 53.4% lines / 46.9% branches / 48% functions), derived tool counts from the built registry (`scripts/derive-counts.mjs`), and a CI docs drift guard (`scripts/check-docs.mjs`) so adding a tool no longer requires editing literals across four files.
+- **Phase 3 refactors:** split `authorization-server.ts` into `as-common.ts`, `as-metadata.ts`, `as-cimd.ts`, `as-dcr.ts`, `as-manage.ts` and `as-token.ts`; split `workspace:extras` into four service slices under `src/integrations/workspace/extras/`; cache typed `googleapis` clients per `(api, version, account, access token)` with a bounded LRU (`src/integrations/google-clients.ts`).
 - **Docs:** counts and claims corrected (80 modules, 80 Discovery entries, task-handle tools, `ui://` vendor extension, secrets opt-ins, Pino redaction, spec-compliant CIMD).
 
 ## [0.9.0] — 2026-12-24
