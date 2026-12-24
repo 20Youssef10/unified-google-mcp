@@ -617,7 +617,7 @@ export function buildMcpServer(shared: SharedPlatform, options: BuildServerOptio
         completions: {},
         // P2-2 / C-21: MCP Tasks extension (io.modelcontextprotocol/tasks).
         tasks: { list: {}, get: {}, cancel: {}, result: {} },
-        extensions: ['io.modelcontextprotocol/tasks'],
+        extensions: { 'io.modelcontextprotocol/tasks': {} },
       } as never,
       instructions: SERVER_INSTRUCTIONS,
       // P0 #3 (2026-07-28): emit ttlMs/cacheScope on cacheable results. Only
