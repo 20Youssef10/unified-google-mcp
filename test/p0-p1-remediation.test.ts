@@ -575,7 +575,7 @@ describe('P2-2 — MCP Tasks extension', () => {
     expect(caps.tasks).toBeTruthy();
     const list = await client.request(
       { method: 'tasks/list' as never, params: {} } as never,
-      { parse: (v: unknown) => v } as never,
+      z.object({ tasks: z.array(z.unknown()), nextCursor: z.unknown().optional() }) as never,
     );
     expect(list).toMatchObject({ tasks: [] });
   });
