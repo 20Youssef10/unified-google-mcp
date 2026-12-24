@@ -148,7 +148,7 @@ export class McpTaskManager {
    * that tool through the standard engine pipeline and fold the observation
    * into the task's status. Tasks owned by another account are not visible.
    */
-  async poll(taskId: string, engine: ExecutionEngine, accountId?: string): Promise<McpTaskRecord | undefined> {
+  async poll(taskId: string, engine: ExecutionEngine, accountId?: string, abortSignal?: AbortSignal): Promise<McpTaskRecord | undefined> {
     const record = this.tasks.get(taskId);
     if (!record) return undefined;
     if (accountId !== undefined && record.accountId !== accountId) return undefined;
@@ -160,6 +160,7 @@ export class McpTaskManager {
         toolName: record.pollTool,
         rawArgs: { ...record.pollArgs },
         accountId: record.accountId,
+        ...(abortSignal ? { abortSignal } : {}),
       });
       const verdict = isTerminalState(observed.data);
       record.updatedAt = Date.now();
@@ -296,7 +297,7 @@ export function createTasksModule(deps: TasksModuleDeps): IntegrationModule {
         riskLevel: 'read',
         tier: 'core',
         async handler(input, ctx) {
-          const record = await tasks.poll(input.taskId, getEngine(), ctx.accountId);
+          const record = await tasks.poll(input.taskId, getEngine(), ctx.accountId, ctx.abortSignal);
           if (!record) {
             throw new McpPlatformError('NOT_FOUND', `Unknown task id: ${input.taskId}`);
           }

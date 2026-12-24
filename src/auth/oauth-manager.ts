@@ -187,25 +187,59 @@ export class OAuthManager {
   async getAuthenticatedClient(
     accountId: string,
     requiredScopes: readonly string[],
+    options: { readOnly?: boolean } = {},
   ): Promise<OAuth2Client> {
     if (!this.tokenStore) {
       throw new McpPlatformError('AUTH_REQUIRED', 'TokenStore is not configured (set GOOGLE_MCP_MASTER_KEY).');
     }
-    let bundle = await this.tokenStore.get(accountId);
+    const bundle = await this.tokenStore.get(accountId);
     if (!bundle) {
       throw new McpPlatformError(
         'AUTH_REQUIRED',
         `No stored credentials for account "${accountId}". Run the auth login CLI first.`,
       );
     }
+    return this.buildAuthenticatedClient(accountId, bundle, requiredScopes, options);
+  }
 
+  /**
+   * Single-read variant used by the platform auth resolver: returns undefined
+   * only when the account is not stored (decryption errors throw AUTH_REQUIRED).
+   */
+  async getAuthenticatedClientIfStored(
+    accountId: string,
+    requiredScopes: readonly string[],
+    options: { readOnly?: boolean } = {},
+  ): Promise<OAuth2Client | undefined> {
+    if (!this.tokenStore) return undefined;
+    let bundle: StoredTokenBundle | undefined;
+    try {
+      bundle = await this.tokenStore.get(accountId);
+    } catch (err) {
+      throw new McpPlatformError('AUTH_REQUIRED', `Stored credentials for account "${accountId}" could not be read: ${err instanceof Error ? err.message : String(err)}`, {
+        cause: err,
+      });
+    }
+    if (!bundle) return undefined;
+    return this.buildAuthenticatedClient(accountId, bundle, requiredScopes, options);
+  }
+
+  private async buildAuthenticatedClient(
+    accountId: string,
+    initialBundle: StoredTokenBundle,
+    requiredScopes: readonly string[],
+    options: { readOnly?: boolean } = {},
+  ): Promise<OAuth2Client> {
+    let bundle = initialBundle;
     // Scope check uses Google's scope-implication semantics: a broader
     // granted scope (cloud-platform, documents, firebase, ...) satisfies the
     // narrower read scope it covers — otherwise every read tool would fail
     // with a false SCOPE_DENIED for presets like workspace-rw or
-    // gcp-platform-read.
+    // gcp-platform-read. L-16: drive.readonly ⇒ drive.file only for reads.
     const grantedScopes = new Set(bundle.scopes);
-    const missingScopes = requiredScopes.filter((scope) => !scopeSatisfiedBy(scope, grantedScopes));
+    const missingScopes = requiredScopes.filter(
+      (scope) => !scopeSatisfiedBy(scope, grantedScopes, { allowDriveReadForFile: options.readOnly === true }),
+    );
     if (missingScopes.length > 0 && requiredScopes.length > 0) {
       throw new McpPlatformError(
         'SCOPE_DENIED',

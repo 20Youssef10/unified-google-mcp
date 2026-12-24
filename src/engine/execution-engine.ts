@@ -11,7 +11,7 @@ import { McpPlatformError, normaliseError } from './errors.js';
 export interface ExecutionEngineOptions {
   registry: ToolRegistry;
   logger: AppLogger;
-  getAuthClient: (accountId: string, requiredScopes: readonly string[]) => Promise<GoogleAuthClient>;
+  getAuthClient: (accountId: string, requiredScopes: readonly string[], options?: { readOnly?: boolean }) => Promise<GoogleAuthClient>;
   apiKey?: string;
   cseCx?: string;
   defaultAccountId?: string;
@@ -82,7 +82,7 @@ function raceWithAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> 
 export class ExecutionEngine {
   private readonly registry: ToolRegistry;
   private readonly logger: AppLogger;
-  private readonly getAuthClient: (accountId: string, requiredScopes: readonly string[]) => Promise<GoogleAuthClient>;
+  private readonly getAuthClient: (accountId: string, requiredScopes: readonly string[], options?: { readOnly?: boolean }) => Promise<GoogleAuthClient>;
   private readonly apiKey?: string;
   private readonly cseCx?: string;
   private readonly defaultAccountId: string;
@@ -237,7 +237,7 @@ export class ExecutionEngine {
           requestId,
           logger: childLogger,
           confirmed: explicitConfirm,
-          getAuthClient: (scopes) => this.getAuthClient(accountId, scopes),
+          getAuthClient: (scopes) => this.getAuthClient(accountId, scopes, { readOnly: tool.riskLevel === 'read' }),
           apiKey: this.apiKey,
           cseCx: this.cseCx,
           notifyProgress: req.notifyProgress,

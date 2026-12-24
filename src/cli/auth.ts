@@ -102,6 +102,7 @@ export async function runAuthCli(argv: readonly string[]): Promise<void> {
           redirect: 'error',
           headers: { 'content-type': 'application/x-www-form-urlencoded' },
           body: new URLSearchParams({ token: upstreamToken }),
+          signal: AbortSignal.timeout(15_000),
         });
         if (!res.ok) process.stderr.write(`Warning: Google token revocation returned HTTP ${res.status}.\n`);
       } catch (err) {

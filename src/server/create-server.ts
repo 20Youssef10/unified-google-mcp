@@ -256,9 +256,17 @@ export function createSharedPlatform(options: CreatePlatformOptions): SharedPlat
    *    enforcement is skipped for service accounts; the cloud-platform IAM
    *    policy governs instead.
    */
-  const resolveAuthClient = async (accountId: string, requiredScopes: readonly string[]): Promise<GoogleAuthClient> => {
-    if (await oauthManager.hasAccount(accountId)) {
-      return oauthManager.getAuthenticatedClient(accountId, requiredScopes);
+  const resolveAuthClient = async (
+    accountId: string,
+    requiredScopes: readonly string[],
+    options: { readOnly?: boolean } = {},
+  ): Promise<GoogleAuthClient> => {
+    // Single token-store read (P3 backlog): getAuthenticatedClientIfStored
+    // returns undefined only when the account is absent; decryption errors
+    // throw AUTH_REQUIRED.
+    const storedClient = await oauthManager.getAuthenticatedClientIfStored(accountId, requiredScopes, options);
+    if (storedClient) {
+      return storedClient;
     }
     // ADC fallback is only safe for the default alias (single-user local /
     // headless service deployments where ADC *is* the auth backend). An

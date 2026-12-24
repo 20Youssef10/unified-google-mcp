@@ -30,6 +30,8 @@ jobs:
         run: npm run typecheck:test
       - name: Lint
         run: npm run lint
+      - name: Docs drift check
+        run: node scripts/check-docs.mjs
       - name: Test
         run: npm test
       - name: Build

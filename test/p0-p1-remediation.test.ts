@@ -300,7 +300,7 @@ describe('M-09 — presets cover dynamic Discovery read tools', () => {
     const missing = shared.registry
       .listTools()
       .filter((tool) => tool.riskLevel === 'read')
-      .filter((tool) => tool.requiredScopes.some((scope) => !scopeSatisfiedBy(scope, granted)))
+      .filter((tool) => tool.requiredScopes.some((scope) => !scopeSatisfiedBy(scope, granted, { allowDriveReadForFile: true })))
       .map((tool) => tool.name);
     expect(missing).toEqual([]);
   });
@@ -548,6 +548,15 @@ describe('P1-10 / M-07 — path-specific protected-resource metadata', () => {
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
+  });
+});
+
+describe('L-16 — drive.readonly implies drive.file only for read tools', () => {
+  it('rejects the implication for write tools and allows it for reads', async () => {
+    const { scopeSatisfiedBy } = await import('../src/auth/types.js');
+    const granted = new Set(['https://www.googleapis.com/auth/drive.readonly']);
+    expect(scopeSatisfiedBy('https://www.googleapis.com/auth/drive.file', granted)).toBe(false);
+    expect(scopeSatisfiedBy('https://www.googleapis.com/auth/drive.file', granted, { allowDriveReadForFile: true })).toBe(true);
   });
 });
 

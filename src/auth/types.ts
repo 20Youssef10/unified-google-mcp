@@ -259,20 +259,26 @@ export const SCOPE_IMPLICATIONS: Readonly<Record<string, readonly string[]>> = {
   [TASKS_WRITE]: [TASKS_READ],
   [KEEP_WRITE]: [KEEP_READ],
   [DRIVE_FULL]: [DRIVE_READ, DRIVE_FILE],
-  // A full Drive read grant is broader than the per-file scope for read
-  // operations, so it satisfies `drive.file` (C-01). Without this entry the
-  // default workspace-read / everything-ro presets — which grant
-  // drive.readonly — could not authorise ANY Drive tool.
-  [DRIVE_READ]: [DRIVE_FILE],
+  // NOTE (L-16): `drive.readonly` implies `drive.file` only for READ tools —
+  // handled explicitly in scopeSatisfiedBy so a read-only grant cannot satisfy
+  // a write tool that requires drive.file.
 };
 
 /**
  * True when a granted scope set satisfies the required scope — either the
  * exact scope is held, or one of the held scopes implies it.
+ * L-16: `drive.readonly` ⇒ `drive.file` only when allowDriveReadForFile is set
+ * (i.e. the calling tool is classified `read`).
  */
-export function scopeSatisfiedBy(required: string, granted: ReadonlySet<string>): boolean {
+export function scopeSatisfiedBy(
+  required: string,
+  granted: ReadonlySet<string>,
+  options: { allowDriveReadForFile?: boolean } = {},
+): boolean {
   if (granted.has(required)) return true;
+  if (required === DRIVE_FILE && options.allowDriveReadForFile && granted.has(DRIVE_READ)) return true;
   for (const scope of granted) {
+    if (scope === DRIVE_READ && required === DRIVE_FILE) continue;
     if (SCOPE_IMPLICATIONS[scope]?.includes(required)) return true;
   }
   return false;

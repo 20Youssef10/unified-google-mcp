@@ -2,6 +2,43 @@
 
 All notable changes to this project are documented in this file. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.10.0] — 2026-12-24
+
+Security, protocol and reliability remediation of the 2026-12-24 audit (`docs/review/01/`, gitignored):
+all P0, P1 and P2 findings implemented, plus the low-risk Phase 3 backlog items.
+
+### Security (High)
+- **S-01** Gmail draft MIME injection: single shared `buildRawMime` (`src/integrations/workspace/mail-mime.ts`) strips CR/LF/control characters from every header; `gmail-complete` no longer has a second vulnerable builder.
+- **S-02** `google_drive_create_permission` / `update_permission` are `external_send` and confirmation-gated like `google_drive_share_file`.
+- **S-03** 24 high-blast-radius write tools (log sinks, code deployment, scheduler/tasks SSRF, IAM keys, account takeover, Firestore batch write, Apps Script source, Classroom, Chat/Groups) now carry `confirm: true` and require `_confirm`/elicitation.
+- **S-04/S-05** CIMD per spec: HTTPS URL `client_id` documents are fetched (5 s timeout, 64 kB cap, cached) and validated (`client_id` equality, required fields, redirect URIs); `POST /oauth/client-metadata` remains a documented vendor extension for opaque ids. Added `MCP_HTTP_OAUTH_ALLOWED_REDIRECT_HOSTS` and `MCP_HTTP_OAUTH_REQUIRE_SIGNED_STATEMENTS`.
+- **S-06** RFC 8707 resource indicators required on `authorize`/`token`, stored on codes/tokens, and validated on `authenticate`; 401 challenges now include `scope`.
+- **S-07/L-04** `google_meta_invoke_tool` annotations are statically conservative (`readOnlyHint:false`, `destructiveHint:true`, `idempotentHint:false`, `openWorldHint:true`); network meta tools are open-world.
+- **S-08** `untrustedContent` now follows payload origin (`tool.service !== 'meta'`) rather than risk level.
+- **S-09** Policy pre-flight runs before the response cache; hot-reloaded deny rules cannot be bypassed by cached reads.
+- **S-10** Per-account generation counter stops an in-flight refresh from resurrecting a deleted token.
+- **S-11** Token revocation and client deletion call Google's revocation endpoint (`revokeUpstream`).
+- **S-12** Discovery manifest schema rejects `riskLevel: read` with non-GET methods (except reviewed `logging.entries.list`); the CLI derives risk from the method and requires explicit `--risk` for non-GET.
+- **M-01** Error objects replaced by thrown `McpPlatformError` in meta/tasks/proxy/vision/script handlers. **M-02** Task cancel only marks cancelled when upstream succeeds. **M-03** Resource contents carry `_meta.untrustedContent`. **M-04** Prompt arguments reject CR/LF, are capped at 200 chars and rendered as quoted data. **M-10..M-14** OAuth housekeeping (decryption errors surface as `AUTH_REQUIRED`, missing scope fails closed, rotated map cleared on delete, refresh revocation deletes access tokens, unknown state snapshot versions fail closed). **M-18** HTTP rate limiting defaults to 120 rpm and `0` is rejected with the OAuth AS enabled.
+
+### Protocol, reliability and performance
+- **C-16/M-05** `ResourceSubscriptionTracker` hoisted into `SharedPlatform` so subscriptions survive per-request HTTP servers.
+- **C-04/C-05/C-08** Scope challenge, resource/audience validation, spec-compliant CIMD.
+- **M-07** `/.well-known/oauth-protected-resource/mcp` and `.json` variants served.
+- **M-06/P2-1** Wrapped input schemas and annotations are cached per tool definition across per-request server builds.
+- **M-08** `.env.example` `ENABLED_MODULES` regenerated from `DEFAULT_ENABLED_MODULES` (79 modules) with a parity test.
+- **M-09/P1-7** Presets extended (`compute/run/container/cloud-billing/contacts.other` read scopes; workspace-read/rw additions); the coverage invariant now includes dynamic Discovery tools.
+- **M-15** Policy file uses `fs.watch`, compiles `denyArgPatterns` once, maps regex errors to `POLICY_DENIED`, and documents ReDoS risk.
+- **M-16** `google_task_*` polling excluded from the response cache.
+- **M-17** Idempotency keys hash canonical arguments and replay with `replayed: true`.
+- **P2-8** Audit sink batches async writes with `0600`; OTLP push has a 10 s timeout.
+- **P2-9** Sliding-window rate limiter; no active-subject eviction.
+- **P2-10** OAuth AS rejects new registrations at capacity instead of evicting live clients.
+- **P2-11** `redirect: 'error'` on all outbound fetches; capped error/RTDB reads; TOCTOU size guards on Drive/GCS downloads.
+- **L-16** `drive.readonly ⇒ drive.file` applies only to read tools; single token-store read per auth resolution; task polling forwards the abort signal; backoff cap honours `maxBackoffMs`.
+- **Packaging/CI:** `"files"` allowlist; Docker base pinned by digest; GitHub Actions pinned to commit SHAs; concurrency, timeouts, CodeQL and gitleaks workflows; Vitest stubs the GCE metadata endpoint.
+- **Docs:** counts and claims corrected (80 modules, 80 Discovery entries, task-handle tools, `ui://` vendor extension, secrets opt-ins, Pino redaction, spec-compliant CIMD).
+
 ## [0.9.0] — 2026-12-24
 
 Major release: full remediation of the 49 post-v0.8.0 audit findings and implementation of all 18

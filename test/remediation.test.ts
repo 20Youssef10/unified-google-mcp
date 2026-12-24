@@ -43,7 +43,9 @@ describe('T-1 — catalogue invariants (C-01, H-02, H-09)', () => {
       if (tool.requiredScopes.length === 0) continue;
       const ok = Object.values(SCOPE_PRESETS).some((preset) => {
         const granted = new Set(preset.scopes);
-        return tool.requiredScopes.every((scope) => scopeSatisfiedBy(scope, granted));
+        return tool.requiredScopes.every((scope) =>
+          scopeSatisfiedBy(scope, granted, { allowDriveReadForFile: tool.riskLevel === 'read' }),
+        );
       });
       expect(ok, `${tool.name} needs ${tool.requiredScopes.join(', ')} — no preset grants it`).toBe(true);
     }
