@@ -1,4 +1,5 @@
 import { createHash, createPublicKey, createVerify, randomBytes, timingSafeEqual } from 'node:crypto';
+import type { AppLogger } from '../logging/logger.js';
 import { assertValidAccountId } from './encrypted-token-store.js';
 import type { OAuthStateStore } from './oauth-state-store.js';
 

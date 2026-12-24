@@ -27,7 +27,7 @@ export function isCimdUrl(clientId: string): boolean {
  * URL. Timeout 5 s, 64 kB cap, cached with a short TTL (or Cache-Control
  * max-age capped at 5 min).
  */
-export async function fetchCimdDocument(clientId: string): Promise<{ doc: Record<string, unknown> } | { error: string }> {
+export async function fetchCimdDocument(clientId: string, ctx: CimdFetchContext): Promise<{ doc: Record<string, unknown> } | { error: string }> {
   const cached = ctx.cache.get(clientId);
   if (cached && cached.expiresAt > ctx.clock()) {
     return { doc: cached.doc };
