@@ -1,7 +1,7 @@
-import { google } from 'googleapis';
 import { z } from 'zod';
 import { McpPlatformError } from '../../engine/errors.js';
 import type { IntegrationModule } from '../types.js';
+import { cachedGoogleClient } from '../google-clients.js';
 
 const DOCS_WRITE = 'https://www.googleapis.com/auth/documents';
 const SHEETS_WRITE = 'https://www.googleapis.com/auth/spreadsheets';
@@ -74,7 +74,7 @@ export const docsSheetsSlidesExtraModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([DOCS_WRITE]);
-        const docs = google.docs({ version: 'v1', auth: auth });
+        const docs = cachedGoogleClient('docs', 'v1', auth);
         const res = await docs.documents.batchUpdate(
           { documentId: input.documentId, requestBody: { requests: input.requests } },
           { signal: ctx.abortSignal },
@@ -98,7 +98,7 @@ export const docsSheetsSlidesExtraModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([DOCS_WRITE]);
-        const docs = google.docs({ version: 'v1', auth: auth });
+        const docs = cachedGoogleClient('docs', 'v1', auth);
         const res = await docs.documents.batchUpdate(
           {
             documentId: input.documentId,
@@ -141,7 +141,7 @@ export const docsSheetsSlidesExtraModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([DOCS_WRITE]);
-        const docs = google.docs({ version: 'v1', auth: auth });
+        const docs = cachedGoogleClient('docs', 'v1', auth);
         const fields: string[] = [];
         if (input.bold !== undefined) fields.push('bold');
         if (input.italic !== undefined) fields.push('italic');
@@ -200,7 +200,7 @@ export const docsSheetsSlidesExtraModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([DOCS_WRITE]);
-        const docs = google.docs({ version: 'v1', auth: auth });
+        const docs = cachedGoogleClient('docs', 'v1', auth);
         const res = await docs.documents.batchUpdate(
           {
             documentId: input.documentId,
@@ -232,7 +232,7 @@ export const docsSheetsSlidesExtraModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([DOCS_WRITE]);
-        const docs = google.docs({ version: 'v1', auth: auth });
+        const docs = cachedGoogleClient('docs', 'v1', auth);
         const res = await docs.documents.batchUpdate(
           {
             documentId: input.documentId,
@@ -260,7 +260,7 @@ export const docsSheetsSlidesExtraModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([SHEETS_WRITE]);
-        const sheets = google.sheets({ version: 'v4', auth: auth });
+        const sheets = cachedGoogleClient('sheets', 'v4', auth);
         const res = await sheets.spreadsheets.batchUpdate(
           { spreadsheetId: input.spreadsheetId, requestBody: { requests: input.requests } },
           { signal: ctx.abortSignal },
@@ -283,7 +283,7 @@ export const docsSheetsSlidesExtraModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([SHEETS_WRITE]);
-        const sheets = google.sheets({ version: 'v4', auth: auth });
+        const sheets = cachedGoogleClient('sheets', 'v4', auth);
         const res = await sheets.spreadsheets.batchUpdate(
           {
             spreadsheetId: input.spreadsheetId,
@@ -318,7 +318,7 @@ export const docsSheetsSlidesExtraModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([SHEETS_WRITE]);
-        const sheets = google.sheets({ version: 'v4', auth: auth });
+        const sheets = cachedGoogleClient('sheets', 'v4', auth);
         await sheets.spreadsheets.batchUpdate(
           {
             spreadsheetId: input.spreadsheetId,
@@ -340,7 +340,7 @@ export const docsSheetsSlidesExtraModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([SHEETS_WRITE]);
-        const sheets = google.sheets({ version: 'v4', auth: auth });
+        const sheets = cachedGoogleClient('sheets', 'v4', auth);
         await sheets.spreadsheets.batchUpdate(
           {
             spreadsheetId: input.spreadsheetId,
@@ -373,7 +373,7 @@ export const docsSheetsSlidesExtraModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([SHEETS_WRITE]);
-        const sheets = google.sheets({ version: 'v4', auth: auth });
+        const sheets = cachedGoogleClient('sheets', 'v4', auth);
         const { sheetTitle, a1Only } = parseA1Range(input.range);
         const meta = await sheets.spreadsheets.get(
           { spreadsheetId: input.spreadsheetId, fields: 'properties.title,sheets(properties)' },
@@ -447,7 +447,7 @@ export const docsSheetsSlidesExtraModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([SLIDES_WRITE]);
-        const slides = google.slides({ version: 'v1', auth: auth });
+        const slides = cachedGoogleClient('slides', 'v1', auth);
         const res = await slides.presentations.batchUpdate(
           { presentationId: input.presentationId, requestBody: { requests: input.requests } },
           { signal: ctx.abortSignal },
@@ -471,7 +471,7 @@ export const docsSheetsSlidesExtraModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([SLIDES_WRITE]);
-        const slides = google.slides({ version: 'v1', auth: auth });
+        const slides = cachedGoogleClient('slides', 'v1', auth);
         const requests: Record<string, unknown>[] = [
           {
             createSlide: {
@@ -525,7 +525,7 @@ export const docsSheetsSlidesExtraModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([SLIDES_WRITE]);
-        const slides = google.slides({ version: 'v1', auth: auth });
+        const slides = cachedGoogleClient('slides', 'v1', auth);
         await slides.presentations.batchUpdate(
           {
             presentationId: input.presentationId,
@@ -552,7 +552,7 @@ export const docsSheetsSlidesExtraModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([SLIDES_WRITE]);
-        const slides = google.slides({ version: 'v1', auth: auth });
+        const slides = cachedGoogleClient('slides', 'v1', auth);
         const res = await slides.presentations.batchUpdate(
           {
             presentationId: input.presentationId,
@@ -578,7 +578,7 @@ export const docsSheetsSlidesExtraModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([SLIDES_READ]);
-        const slides = google.slides({ version: 'v1', auth: auth });
+        const slides = cachedGoogleClient('slides', 'v1', auth);
         const res = await slides.presentations.get(
           { presentationId: input.presentationId, fields: 'slides(objectId,pageElements,slideProperties)' },
           { signal: ctx.abortSignal },

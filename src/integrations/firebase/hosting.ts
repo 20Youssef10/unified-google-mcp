@@ -1,6 +1,6 @@
-import { google } from 'googleapis';
 import { z } from 'zod';
 import type { IntegrationModule } from '../types.js';
+import { cachedGoogleClient } from '../google-clients.js';
 
 const FIREBASE_READ = 'https://www.googleapis.com/auth/firebase.readonly';
 
@@ -30,7 +30,7 @@ export const firebaseHostingModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([FIREBASE_READ]);
-        const hosting = google.firebasehosting({ version: 'v1beta1', auth: auth });
+        const hosting = cachedGoogleClient('firebasehosting', 'v1beta1', auth);
         const res = await hosting.projects.sites.list(
           { parent: `projects/${input.project}`, pageSize: input.pageSize, pageToken: input.pageToken },
           { signal: ctx.abortSignal },
@@ -53,7 +53,7 @@ export const firebaseHostingModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([FIREBASE_READ]);
-        const hosting = google.firebasehosting({ version: 'v1beta1', auth: auth });
+        const hosting = cachedGoogleClient('firebasehosting', 'v1beta1', auth);
         const res = await hosting.sites.releases.list(
           { parent: input.site, pageSize: input.pageSize, pageToken: input.pageToken },
           { signal: ctx.abortSignal },

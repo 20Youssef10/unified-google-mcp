@@ -1,6 +1,6 @@
-import { google } from 'googleapis';
 import { z } from 'zod';
 import type { IntegrationModule } from '../types.js';
+import { cachedGoogleClient } from '../google-clients.js';
 
 const SCRIPT_READ = 'https://www.googleapis.com/auth/script.readonly';
 
@@ -29,7 +29,7 @@ export const appsScriptModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([SCRIPT_READ]);
-        const script = google.script({ version: 'v1', auth: auth });
+        const script = cachedGoogleClient('script', 'v1', auth);
         const res = await script.processes.list(
           { pageSize: input.pageSize, pageToken: input.pageToken },
           { signal: ctx.abortSignal },
@@ -48,7 +48,7 @@ export const appsScriptModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([SCRIPT_READ]);
-        const script = google.script({ version: 'v1', auth: auth });
+        const script = cachedGoogleClient('script', 'v1', auth);
         const res = await script.projects.get({ scriptId: input.scriptId }, { signal: ctx.abortSignal });
         return res.data;
       },
@@ -64,7 +64,7 @@ export const appsScriptModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([SCRIPT_READ]);
-        const script = google.script({ version: 'v1', auth: auth });
+        const script = cachedGoogleClient('script', 'v1', auth);
         const res = await script.projects.getContent({ scriptId: input.scriptId }, { signal: ctx.abortSignal });
         return { scriptId: input.scriptId, files: res.data.files ?? [] };
       },
@@ -84,7 +84,7 @@ export const appsScriptModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([SCRIPT_READ]);
-        const script = google.script({ version: 'v1', auth: auth });
+        const script = cachedGoogleClient('script', 'v1', auth);
         const res = await script.projects.deployments.list(
           { scriptId: input.scriptId, pageSize: input.pageSize, pageToken: input.pageToken },
           { signal: ctx.abortSignal },

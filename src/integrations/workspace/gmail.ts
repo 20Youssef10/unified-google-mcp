@@ -1,8 +1,8 @@
-import { google } from 'googleapis';
 import { z } from 'zod';
 import type { IntegrationModule } from '../types.js';
 import { McpPlatformError } from '../../engine/errors.js';
 import { buildRawMime } from './mail-mime.js';
+import { cachedGoogleClient } from '../google-clients.js';
 
 const GMAIL_READ = 'https://www.googleapis.com/auth/gmail.readonly';
 const GMAIL_MODIFY = 'https://www.googleapis.com/auth/gmail.modify';
@@ -61,7 +61,7 @@ export const gmailModule: IntegrationModule = {
       tier: 'core',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([GMAIL_READ]);
-        const gmail = google.gmail({ version: 'v1', auth: auth });
+        const gmail = cachedGoogleClient('gmail', 'v1', auth);
         const res = await gmail.users.messages.list(
           {
             userId: 'me',
@@ -92,7 +92,7 @@ export const gmailModule: IntegrationModule = {
       tier: 'core',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([GMAIL_READ]);
-        const gmail = google.gmail({ version: 'v1', auth: auth });
+        const gmail = cachedGoogleClient('gmail', 'v1', auth);
         const res = await gmail.users.messages.get(
           {
             userId: 'me',
@@ -117,7 +117,7 @@ export const gmailModule: IntegrationModule = {
       tier: 'core',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([GMAIL_READ]);
-        const gmail = google.gmail({ version: 'v1', auth: auth });
+        const gmail = cachedGoogleClient('gmail', 'v1', auth);
         const res = await gmail.users.messages.get(
           { userId: 'me', id: input.messageId, format: 'full' },
           { signal: ctx.abortSignal },
@@ -156,7 +156,7 @@ export const gmailModule: IntegrationModule = {
       tier: 'core',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([GMAIL_READ]);
-        const gmail = google.gmail({ version: 'v1', auth: auth });
+        const gmail = cachedGoogleClient('gmail', 'v1', auth);
         const res = await gmail.users.threads.list(
           {
             userId: 'me',
@@ -187,7 +187,7 @@ export const gmailModule: IntegrationModule = {
       tier: 'core',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([GMAIL_READ]);
-        const gmail = google.gmail({ version: 'v1', auth: auth });
+        const gmail = cachedGoogleClient('gmail', 'v1', auth);
         const res = await gmail.users.threads.get(
           { userId: 'me', id: input.threadId },
           { signal: ctx.abortSignal },
@@ -215,7 +215,7 @@ export const gmailModule: IntegrationModule = {
       tier: 'core',
       async handler(_input, ctx) {
         const auth = await ctx.getAuthClient([GMAIL_READ]);
-        const gmail = google.gmail({ version: 'v1', auth: auth });
+        const gmail = cachedGoogleClient('gmail', 'v1', auth);
         const res = await gmail.users.labels.list({ userId: 'me' }, { signal: ctx.abortSignal });
         return { labels: res.data.labels ?? [] };
       },
@@ -235,7 +235,7 @@ export const gmailModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([GMAIL_READ]);
-        const gmail = google.gmail({ version: 'v1', auth: auth });
+        const gmail = cachedGoogleClient('gmail', 'v1', auth);
         const res = await gmail.users.messages.attachments.get(
           { userId: 'me', messageId: input.messageId, id: input.attachmentId },
           { signal: ctx.abortSignal },
@@ -264,7 +264,7 @@ export const gmailModule: IntegrationModule = {
       tier: 'core',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([GMAIL_SEND]);
-        const gmail = google.gmail({ version: 'v1', auth: auth });
+        const gmail = cachedGoogleClient('gmail', 'v1', auth);
         const encoded = Buffer.from(buildRawMime(input), 'utf8').toString('base64url');
         const res = await gmail.users.messages.send(
           { userId: 'me', requestBody: { raw: encoded } },
@@ -287,7 +287,7 @@ export const gmailModule: IntegrationModule = {
       tier: 'core',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([GMAIL_SEND]);
-        const gmail = google.gmail({ version: 'v1', auth: auth });
+        const gmail = cachedGoogleClient('gmail', 'v1', auth);
         const source = await gmail.users.messages.get(
           { userId: 'me', id: input.messageId, format: 'metadata' },
           { signal: ctx.abortSignal },
@@ -334,7 +334,7 @@ export const gmailModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([GMAIL_MODIFY]);
-        const gmail = google.gmail({ version: 'v1', auth: auth });
+        const gmail = cachedGoogleClient('gmail', 'v1', auth);
         const encoded = Buffer.from(buildRawMime(input), 'utf8').toString('base64url');
         const res = await gmail.users.drafts.create(
           { userId: 'me', requestBody: { message: { raw: encoded } } },
@@ -358,7 +358,7 @@ export const gmailModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([GMAIL_MODIFY]);
-        const gmail = google.gmail({ version: 'v1', auth: auth });
+        const gmail = cachedGoogleClient('gmail', 'v1', auth);
         const results: Array<{ id: string; labelIds?: string[] }> = [];
         for (const messageId of input.messageIds) {
           const res = await gmail.users.messages.modify(
@@ -390,7 +390,7 @@ export const gmailModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([GMAIL_MODIFY]);
-        const gmail = google.gmail({ version: 'v1', auth: auth });
+        const gmail = cachedGoogleClient('gmail', 'v1', auth);
         const res = await gmail.users.messages.trash(
           { userId: 'me', id: input.messageId },
           { signal: ctx.abortSignal },

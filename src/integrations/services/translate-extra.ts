@@ -1,6 +1,6 @@
-import { google } from 'googleapis';
 import { z } from 'zod';
 import type { IntegrationModule } from '../types.js';
+import { cachedGoogleClient } from '../google-clients.js';
 
 const CLOUD_PLATFORM = 'https://www.googleapis.com/auth/cloud-platform';
 const CLOUD_PLATFORM_RO = 'https://www.googleapis.com/auth/cloud-platform.read-only';
@@ -33,7 +33,7 @@ export const translateExtraModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
-        const translate = google.translate({ version: 'v3', auth: auth });
+        const translate = cachedGoogleClient('translate', 'v3', auth);
         const res = await translate.projects.locations.glossaries.list(
           {
             parent: `projects/${input.project}/locations/${input.location}`,
@@ -57,7 +57,7 @@ export const translateExtraModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
-        const translate = google.translate({ version: 'v3', auth: auth });
+        const translate = cachedGoogleClient('translate', 'v3', auth);
         const res = await translate.projects.locations.glossaries.get(
           { name: input.glossary },
           { signal: ctx.abortSignal },
@@ -84,7 +84,7 @@ export const translateExtraModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM]);
-        const translate = google.translate({ version: 'v3', auth: auth });
+        const translate = cachedGoogleClient('translate', 'v3', auth);
         const parent = `projects/${input.project}/locations/${input.location}`;
         const res = await translate.projects.locations.glossaries.create(
           {
@@ -115,7 +115,7 @@ export const translateExtraModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM]);
-        const translate = google.translate({ version: 'v3', auth: auth });
+        const translate = cachedGoogleClient('translate', 'v3', auth);
         const res = await translate.projects.locations.glossaries.delete(
           { name: input.glossary },
           { signal: ctx.abortSignal },

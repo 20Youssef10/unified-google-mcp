@@ -1,6 +1,6 @@
-import { google } from 'googleapis';
 import { z } from 'zod';
 import type { IntegrationModule } from '../types.js';
+import { cachedGoogleClient } from '../google-clients.js';
 
 const DRIVE_FILE = 'https://www.googleapis.com/auth/drive.file';
 const DRIVE_READ = 'https://www.googleapis.com/auth/drive.readonly';
@@ -29,7 +29,7 @@ export const driveExtraModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([DRIVE_READ]);
-        const drive = google.drive({ version: 'v3', auth: auth });
+        const drive = cachedGoogleClient('drive', 'v3', auth);
         const res = await drive.permissions.list(
           { fileId: input.fileId, fields: 'permissions(id,emailAddress,role,type,displayName,deleted)' },
           { signal: ctx.abortSignal },
@@ -51,7 +51,7 @@ export const driveExtraModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([DRIVE_WRITE]);
-        const drive = google.drive({ version: 'v3', auth: auth });
+        const drive = cachedGoogleClient('drive', 'v3', auth);
         await drive.permissions.delete(
           { fileId: input.fileId, permissionId: input.permissionId },
           { signal: ctx.abortSignal },
@@ -77,7 +77,7 @@ export const driveExtraModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([DRIVE_WRITE]);
-        const drive = google.drive({ version: 'v3', auth: auth });
+        const drive = cachedGoogleClient('drive', 'v3', auth);
         const requestBody: Record<string, unknown> = {};
         if (input.name) requestBody.name = input.name;
         if (input.starred !== undefined) requestBody.starred = input.starred;
@@ -106,7 +106,7 @@ export const driveExtraModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([DRIVE_READ]);
-        const drive = google.drive({ version: 'v3', auth: auth });
+        const drive = cachedGoogleClient('drive', 'v3', auth);
         const res = await drive.drives.list({ pageSize: input.pageSize }, { signal: ctx.abortSignal });
         return { sharedDrives: res.data.drives ?? [] };
       },
@@ -122,7 +122,7 @@ export const driveExtraModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([DRIVE_READ]);
-        const drive = google.drive({ version: 'v3', auth: auth });
+        const drive = cachedGoogleClient('drive', 'v3', auth);
         const res = await drive.comments.list(
           { fileId: input.fileId, pageSize: input.pageSize, fields: 'comments(id,author,createdTime,modifiedTime,resolved,content,replies)' },
           { signal: ctx.abortSignal },
@@ -141,7 +141,7 @@ export const driveExtraModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([DRIVE_FILE]);
-        const drive = google.drive({ version: 'v3', auth: auth });
+        const drive = cachedGoogleClient('drive', 'v3', auth);
         const res = await drive.comments.create(
           { fileId: input.fileId, requestBody: { content: input.content } },
           { signal: ctx.abortSignal },
@@ -165,7 +165,7 @@ export const driveExtraModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([DRIVE_FILE]);
-        const drive = google.drive({ version: 'v3', auth: auth });
+        const drive = cachedGoogleClient('drive', 'v3', auth);
         const res = await drive.replies.create(
           {
             fileId: input.fileId,
@@ -198,7 +198,7 @@ export const driveExtraModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([DRIVE_READ]);
-        const drive = google.drive({ version: 'v3', auth: auth });
+        const drive = cachedGoogleClient('drive', 'v3', auth);
         const res = await drive.revisions.list(
           { fileId: input.fileId, fields: 'revisions(id,modifiedTime,lastModifyingUser,originalFilename)' },
           { signal: ctx.abortSignal },

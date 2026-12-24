@@ -1,6 +1,6 @@
-import { google } from 'googleapis';
 import { z } from 'zod';
 import type { IntegrationModule } from '../types.js';
+import { cachedGoogleClient } from '../google-clients.js';
 
 const MEET_SPACE_READ = 'https://www.googleapis.com/auth/meetings.space.readonly';
 
@@ -27,7 +27,7 @@ export const meetModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([MEET_SPACE_READ]);
-        const meet = google.meet({ version: 'v2', auth: auth });
+        const meet = cachedGoogleClient('meet', 'v2', auth);
         const res = await meet.spaces.get({ name: input.name }, { signal: ctx.abortSignal });
         return res.data;
       },
@@ -46,7 +46,7 @@ export const meetModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([MEET_SPACE_READ]);
-        const meet = google.meet({ version: 'v2', auth: auth });
+        const meet = cachedGoogleClient('meet', 'v2', auth);
         const res = await meet.conferenceRecords.list(
           { pageSize: input.pageSize, pageToken: input.pageToken },
           { signal: ctx.abortSignal },
@@ -65,7 +65,7 @@ export const meetModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([MEET_SPACE_READ]);
-        const meet = google.meet({ version: 'v2', auth: auth });
+        const meet = cachedGoogleClient('meet', 'v2', auth);
         const res = await meet.conferenceRecords.get({ name: input.name }, { signal: ctx.abortSignal });
         return res.data;
       },
@@ -85,7 +85,7 @@ export const meetModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([MEET_SPACE_READ]);
-        const meet = google.meet({ version: 'v2', auth: auth });
+        const meet = cachedGoogleClient('meet', 'v2', auth);
         const res = await meet.conferenceRecords.participants.list(
           { parent: input.conferenceRecord, pageSize: input.pageSize, pageToken: input.pageToken },
           { signal: ctx.abortSignal },
@@ -108,7 +108,7 @@ export const meetModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([MEET_SPACE_READ]);
-        const meet = google.meet({ version: 'v2', auth: auth });
+        const meet = cachedGoogleClient('meet', 'v2', auth);
         const res = await meet.conferenceRecords.transcripts.list(
           { parent: input.conferenceRecord, pageSize: input.pageSize, pageToken: input.pageToken },
           { signal: ctx.abortSignal },

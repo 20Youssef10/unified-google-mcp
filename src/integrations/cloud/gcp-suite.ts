@@ -1,7 +1,7 @@
-import { google } from 'googleapis';
 import { z } from 'zod';
 import { assertSafeVertexInputs } from './cloud-ai.js';
 import type { IntegrationModule } from '../types.js';
+import { cachedGoogleClient } from '../google-clients.js';
 
 const CLOUD_PLATFORM_RO = 'https://www.googleapis.com/auth/cloud-platform.read-only';
 
@@ -33,7 +33,7 @@ export const cloudFunctionsModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
-        const functions = google.cloudfunctions({ version: 'v2', auth: auth });
+        const functions = cachedGoogleClient('cloudfunctions', 'v2', auth);
         const res = await functions.projects.locations.functions.list(
           { parent: `projects/${input.project}/locations/${input.region}`, pageSize: input.pageSize },
           { signal: ctx.abortSignal },
@@ -56,7 +56,7 @@ export const cloudFunctionsModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
-        const functions = google.cloudfunctions({ version: 'v2', auth: auth });
+        const functions = cachedGoogleClient('cloudfunctions', 'v2', auth);
         const res = await functions.projects.locations.functions.get(
           { name: `projects/${input.project}/locations/${input.region}/functions/${input.functionId}` },
           { signal: ctx.abortSignal },
@@ -89,7 +89,7 @@ export const cloudSchedulerModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
-        const scheduler = google.cloudscheduler({ version: 'v1', auth: auth });
+        const scheduler = cachedGoogleClient('cloudscheduler', 'v1', auth);
         const res = await scheduler.projects.locations.jobs.list(
           { parent: `projects/${input.project}/locations/${input.region}`, pageSize: input.pageSize },
           { signal: ctx.abortSignal },
@@ -112,7 +112,7 @@ export const cloudSchedulerModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
-        const scheduler = google.cloudscheduler({ version: 'v1', auth: auth });
+        const scheduler = cachedGoogleClient('cloudscheduler', 'v1', auth);
         const res = await scheduler.projects.locations.jobs.get(
           { name: `projects/${input.project}/locations/${input.region}/jobs/${input.jobId}` },
           { signal: ctx.abortSignal },
@@ -145,7 +145,7 @@ export const cloudTasksModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
-        const tasks = google.cloudtasks({ version: 'v2', auth: auth });
+        const tasks = cachedGoogleClient('cloudtasks', 'v2', auth);
         const res = await tasks.projects.locations.queues.list(
           { parent: `projects/${input.project}/locations/${input.region}`, pageSize: input.pageSize },
           { signal: ctx.abortSignal },
@@ -178,7 +178,7 @@ export const cloudKmsModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
-        const kms = google.cloudkms({ version: 'v1', auth: auth });
+        const kms = cachedGoogleClient('cloudkms', 'v1', auth);
         const res = await kms.projects.locations.keyRings.list(
           { parent: `projects/${input.project}/locations/${input.region}`, pageSize: input.pageSize },
           { signal: ctx.abortSignal },
@@ -203,7 +203,7 @@ export const cloudKmsModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
-        const kms = google.cloudkms({ version: 'v1', auth: auth });
+        const kms = cachedGoogleClient('cloudkms', 'v1', auth);
         const res = await kms.projects.locations.keyRings.cryptoKeys.list(
           { parent: input.keyRing, pageSize: input.pageSize },
           { signal: ctx.abortSignal },
@@ -234,7 +234,7 @@ export const gkeModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
-        const container = google.container({ version: 'v1', auth: auth });
+        const container = cachedGoogleClient('container', 'v1', auth);
         const res = await container.projects.locations.clusters.list(
           { parent: `projects/${input.project}/locations/-` },
           { signal: ctx.abortSignal },
@@ -257,7 +257,7 @@ export const gkeModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
-        const container = google.container({ version: 'v1', auth: auth });
+        const container = cachedGoogleClient('container', 'v1', auth);
         const res = await container.projects.locations.clusters.get(
           { name: `projects/${input.project}/locations/${input.location}/clusters/${input.clusterId}` },
           { signal: ctx.abortSignal },
@@ -290,7 +290,7 @@ export const artifactRegistryModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
-        const ar = google.artifactregistry({ version: 'v1', auth: auth });
+        const ar = cachedGoogleClient('artifactregistry', 'v1', auth);
         const res = await ar.projects.locations.repositories.list(
           { parent: `projects/${input.project}/locations/${input.region}`, pageSize: input.pageSize },
           { signal: ctx.abortSignal },
@@ -323,7 +323,7 @@ export const cloudBuildModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
-        const build = google.cloudbuild({ version: 'v1', auth: auth });
+        const build = cachedGoogleClient('cloudbuild', 'v1', auth);
         const res = await build.projects.builds.list(
           { projectId: input.project, pageSize: input.pageSize, filter: input.filter },
           { signal: ctx.abortSignal },
@@ -355,7 +355,7 @@ export const cloudDnsModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
-        const dns = google.dns({ version: 'v2', auth: auth });
+        const dns = cachedGoogleClient('dns', 'v2', auth);
         const res = await dns.managedZones.list(
           { project: input.project, maxResults: input.maxResults },
           { signal: ctx.abortSignal },
@@ -387,7 +387,7 @@ export const spannerModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
-        const spanner = google.spanner({ version: 'v1', auth: auth });
+        const spanner = cachedGoogleClient('spanner', 'v1', auth);
         const res = await spanner.projects.instances.list(
           { parent: `projects/${input.project}`, pageSize: input.pageSize },
           { signal: ctx.abortSignal },
@@ -418,7 +418,7 @@ export const bigtableModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
-        const bigtable = google.bigtableadmin({ version: 'v2', auth: auth });
+        const bigtable = cachedGoogleClient('bigtableadmin', 'v2', auth);
         const res = await bigtable.projects.instances.list(
           { parent: `projects/${input.project}` },
           { signal: ctx.abortSignal },
@@ -461,7 +461,7 @@ export const vertexAiModule: IntegrationModule = {
         // (assertSafeVertexInputs) before interpolating them into a path.
         assertSafeVertexInputs(input.region, input.project, input.model);
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
-        const aiplatform = google.aiplatform({ version: 'v1', auth: auth });
+        const aiplatform = cachedGoogleClient('aiplatform', 'v1', auth);
         const contents = [{ role: 'user', parts: [{ text: input.prompt }] }];
         const generationConfig: Record<string, unknown> = {
           temperature: input.temperature,
@@ -508,7 +508,7 @@ export const vertexAiModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
-        const aiplatform = google.aiplatform({ version: 'v1', auth: auth });
+        const aiplatform = cachedGoogleClient('aiplatform', 'v1', auth);
         const res = await aiplatform.projects.locations.endpoints.list(
           { parent: `projects/${input.project}/locations/${input.region}`, pageSize: input.pageSize },
           { signal: ctx.abortSignal },

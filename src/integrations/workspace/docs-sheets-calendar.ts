@@ -1,7 +1,7 @@
-import { google } from 'googleapis';
 import { z } from 'zod';
 import { McpPlatformError } from '../../engine/errors.js';
 import type { IntegrationModule } from '../types.js';
+import { cachedGoogleClient } from '../google-clients.js';
 
 const DOCS_READ = 'https://www.googleapis.com/auth/documents.readonly';
 const DOCS_WRITE = 'https://www.googleapis.com/auth/documents';
@@ -30,7 +30,7 @@ export const docsModule: IntegrationModule = {
       tier: 'core',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([DOCS_READ]);
-        const docs = google.docs({ version: 'v1', auth: auth });
+        const docs = cachedGoogleClient('docs', 'v1', auth);
         const res = await docs.documents.get(
           { documentId: input.documentId },
           { signal: ctx.abortSignal },
@@ -56,7 +56,7 @@ export const docsModule: IntegrationModule = {
       tier: 'core',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([DOCS_READ]);
-        const docs = google.docs({ version: 'v1', auth: auth });
+        const docs = cachedGoogleClient('docs', 'v1', auth);
         const res = await docs.documents.get(
           { documentId: input.documentId },
           { signal: ctx.abortSignal },
@@ -99,7 +99,7 @@ export const docsModule: IntegrationModule = {
       tier: 'core',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([DOCS_WRITE]);
-        const docs = google.docs({ version: 'v1', auth: auth });
+        const docs = cachedGoogleClient('docs', 'v1', auth);
         const res = await docs.documents.create(
           { requestBody: { title: input.title } },
           { signal: ctx.abortSignal },
@@ -126,7 +126,7 @@ export const docsModule: IntegrationModule = {
       tier: 'core',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([DOCS_WRITE]);
-        const docs = google.docs({ version: 'v1', auth: auth });
+        const docs = cachedGoogleClient('docs', 'v1', auth);
         let endIndex = input.index;
         if (endIndex === undefined) {
           const current = await docs.documents.get(
@@ -181,7 +181,7 @@ export const sheetsModule: IntegrationModule = {
       tier: 'core',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([SHEETS_READ]);
-        const sheets = google.sheets({ version: 'v4', auth: auth });
+        const sheets = cachedGoogleClient('sheets', 'v4', auth);
         const res = await sheets.spreadsheets.values.get(
           { spreadsheetId: input.spreadsheetId, range: input.range },
           { signal: ctx.abortSignal },
@@ -205,7 +205,7 @@ export const sheetsModule: IntegrationModule = {
       tier: 'core',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([SHEETS_READ]);
-        const sheets = google.sheets({ version: 'v4', auth: auth });
+        const sheets = cachedGoogleClient('sheets', 'v4', auth);
         const res = await sheets.spreadsheets.get(
           {
             spreadsheetId: input.spreadsheetId,
@@ -230,7 +230,7 @@ export const sheetsModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([SHEETS_WRITE]);
-        const sheets = google.sheets({ version: 'v4', auth: auth });
+        const sheets = cachedGoogleClient('sheets', 'v4', auth);
         const res = await sheets.spreadsheets.create(
           {
             requestBody: {
@@ -259,7 +259,7 @@ export const sheetsModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([SHEETS_WRITE]);
-        const sheets = google.sheets({ version: 'v4', auth: auth });
+        const sheets = cachedGoogleClient('sheets', 'v4', auth);
         const res = await sheets.spreadsheets.values.append(
           {
             spreadsheetId: input.spreadsheetId,
@@ -293,7 +293,7 @@ export const sheetsModule: IntegrationModule = {
       tier: 'core',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([SHEETS_WRITE]);
-        const sheets = google.sheets({ version: 'v4', auth: auth });
+        const sheets = cachedGoogleClient('sheets', 'v4', auth);
         const res = await sheets.spreadsheets.values.update(
           {
             spreadsheetId: input.spreadsheetId,
@@ -325,7 +325,7 @@ export const sheetsModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([SHEETS_WRITE]);
-        const sheets = google.sheets({ version: 'v4', auth: auth });
+        const sheets = cachedGoogleClient('sheets', 'v4', auth);
         const res = await sheets.spreadsheets.values.clear(
           { spreadsheetId: input.spreadsheetId, range: input.range },
           { signal: ctx.abortSignal },
@@ -361,7 +361,7 @@ export const calendarModule: IntegrationModule = {
       tier: 'core',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CAL_READ]);
-        const calendar = google.calendar({ version: 'v3', auth: auth });
+        const calendar = cachedGoogleClient('calendar', 'v3', auth);
         const res = await calendar.events.list(
           {
             calendarId: input.calendarId,
@@ -395,7 +395,7 @@ export const calendarModule: IntegrationModule = {
       tier: 'core',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CAL_READ]);
-        const calendar = google.calendar({ version: 'v3', auth: auth });
+        const calendar = cachedGoogleClient('calendar', 'v3', auth);
         const res = await calendar.events.get(
           { calendarId: input.calendarId, eventId: input.eventId },
           { signal: ctx.abortSignal },
@@ -414,7 +414,7 @@ export const calendarModule: IntegrationModule = {
       tier: 'core',
       async handler(_input, ctx) {
         const auth = await ctx.getAuthClient([CAL_READ]);
-        const calendar = google.calendar({ version: 'v3', auth: auth });
+        const calendar = cachedGoogleClient('calendar', 'v3', auth);
         const res = await calendar.calendarList.list({}, { signal: ctx.abortSignal });
         return { items: res.data.items ?? [] };
       },
@@ -439,7 +439,7 @@ export const calendarModule: IntegrationModule = {
       tier: 'core',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CAL_EVENTS]);
-        const calendar = google.calendar({ version: 'v3', auth: auth });
+        const calendar = cachedGoogleClient('calendar', 'v3', auth);
         const res = await calendar.events.insert(
           {
             calendarId: input.calendarId,
@@ -487,7 +487,7 @@ export const calendarModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CAL_EVENTS]);
-        const calendar = google.calendar({ version: 'v3', auth: auth });
+        const calendar = cachedGoogleClient('calendar', 'v3', auth);
         const patch: Record<string, unknown> = {};
         if (input.summary !== undefined) patch.summary = input.summary;
         if (input.description !== undefined) patch.description = input.description;
@@ -521,7 +521,7 @@ export const calendarModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CAL_EVENTS]);
-        const calendar = google.calendar({ version: 'v3', auth: auth });
+        const calendar = cachedGoogleClient('calendar', 'v3', auth);
         await calendar.events.delete(
           { calendarId: input.calendarId, eventId: input.eventId },
           { signal: ctx.abortSignal },
@@ -544,7 +544,7 @@ export const calendarModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CAL_READ]);
-        const calendar = google.calendar({ version: 'v3', auth: auth });
+        const calendar = cachedGoogleClient('calendar', 'v3', auth);
         const res = await calendar.freebusy.query(
           {
             requestBody: {

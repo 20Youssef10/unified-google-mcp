@@ -1,6 +1,6 @@
-import { google } from 'googleapis';
 import { z } from 'zod';
 import type { IntegrationModule } from '../types.js';
+import { cachedGoogleClient } from '../google-clients.js';
 
 const CLOUD_PLATFORM_RO = 'https://www.googleapis.com/auth/cloud-platform.read-only';
 
@@ -33,7 +33,7 @@ export const cloudExtrasModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
-        const er = google.clouderrorreporting({ version: 'v1beta1', auth: auth });
+        const er = cachedGoogleClient('clouderrorreporting', 'v1beta1', auth);
         const res = await er.projects.events.list(
           {
             projectName: `projects/${input.project}`,
@@ -56,7 +56,7 @@ export const cloudExtrasModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
-        const er = google.clouderrorreporting({ version: 'v1beta1', auth: auth });
+        const er = cachedGoogleClient('clouderrorreporting', 'v1beta1', auth);
         const res = await er.projects.groupStats.list(
           { projectName: `projects/${input.project}`, pageSize: input.pageSize },
           { signal: ctx.abortSignal },
@@ -80,7 +80,7 @@ export const cloudExtrasModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
-        const profiler = google.cloudprofiler({ version: 'v2', auth: auth });
+        const profiler = cachedGoogleClient('cloudprofiler', 'v2', auth);
         const res = await profiler.projects.profiles.list(
           { parent: `projects/${input.project}`, pageSize: input.pageSize },
           { signal: ctx.abortSignal },
@@ -105,7 +105,7 @@ export const cloudExtrasModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
-        const alloydb = google.alloydb({ version: 'v1', auth: auth });
+        const alloydb = cachedGoogleClient('alloydb', 'v1', auth);
         const res = await alloydb.projects.locations.clusters.list(
           { parent: `projects/${input.project}/locations/${input.region}`, pageSize: input.pageSize },
           { signal: ctx.abortSignal },
@@ -127,7 +127,7 @@ export const cloudExtrasModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
-        const alloydb = google.alloydb({ version: 'v1', auth: auth });
+        const alloydb = cachedGoogleClient('alloydb', 'v1', auth);
         const res = await alloydb.projects.locations.clusters.instances.list(
           { parent: input.cluster, pageSize: input.pageSize },
           { signal: ctx.abortSignal },
@@ -152,7 +152,7 @@ export const cloudExtrasModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
-        const redis = google.redis({ version: 'v1', auth: auth });
+        const redis = cachedGoogleClient('redis', 'v1', auth);
         const res = await redis.projects.locations.instances.list(
           { parent: `projects/${input.project}/locations/${input.region}`, pageSize: input.pageSize },
           { signal: ctx.abortSignal },
@@ -173,7 +173,7 @@ export const cloudExtrasModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
-        const compute = google.compute({ version: 'v1', auth: auth });
+        const compute = cachedGoogleClient('compute', 'v1', auth);
         const res = await compute.networks.list({ project: input.project }, { signal: ctx.abortSignal });
         return { networks: res.data.items ?? [] };
       },
@@ -189,7 +189,7 @@ export const cloudExtrasModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
-        const compute = google.compute({ version: 'v1', auth: auth });
+        const compute = cachedGoogleClient('compute', 'v1', auth);
         const res = await compute.subnetworks.aggregatedList(
           { project: input.project, filter: 'creationTimestamp != null' },
           { signal: ctx.abortSignal },
@@ -212,7 +212,7 @@ export const cloudExtrasModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
-        const compute = google.compute({ version: 'v1', auth: auth });
+        const compute = cachedGoogleClient('compute', 'v1', auth);
         const res = await compute.firewalls.list({ project: input.project }, { signal: ctx.abortSignal });
         const rules = res.data.items ?? [];
         const openIngress = rules.filter(
@@ -235,7 +235,7 @@ export const cloudExtrasModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
-        const compute = google.compute({ version: 'v1', auth: auth });
+        const compute = cachedGoogleClient('compute', 'v1', auth);
         const res = await compute.forwardingRules.aggregatedList(
           { project: input.project },
           { signal: ctx.abortSignal },
@@ -258,7 +258,7 @@ export const cloudExtrasModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
-        const compute = google.compute({ version: 'v1', auth: auth });
+        const compute = cachedGoogleClient('compute', 'v1', auth);
         const res = await compute.securityPolicies.list({ project: input.project }, { signal: ctx.abortSignal });
         return { securityPolicies: res.data.items ?? [] };
       },
@@ -276,7 +276,7 @@ export const cloudExtrasModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
-        const dataflow = google.dataflow({ version: 'v1b3', auth: auth });
+        const dataflow = cachedGoogleClient('dataflow', 'v1b3', auth);
         const res = await dataflow.projects.jobs.aggregated(
           { projectId: input.project, pageSize: input.pageSize },
           { signal: ctx.abortSignal },
@@ -299,7 +299,7 @@ export const cloudExtrasModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
-        const dataproc = google.dataproc({ version: 'v1', auth: auth });
+        const dataproc = cachedGoogleClient('dataproc', 'v1', auth);
         const res = await dataproc.projects.regions.clusters.list(
           { projectId: input.project, region: input.region, pageSize: input.pageSize },
           { signal: ctx.abortSignal },
@@ -322,7 +322,7 @@ export const cloudExtrasModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
-        const composer = google.composer({ version: 'v1', auth: auth });
+        const composer = cachedGoogleClient('composer', 'v1', auth);
         const res = await composer.projects.locations.environments.list(
           { parent: `projects/${input.project}/locations/${input.region}`, pageSize: input.pageSize },
           { signal: ctx.abortSignal },

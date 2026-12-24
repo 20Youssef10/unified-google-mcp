@@ -1,8 +1,8 @@
-import { google } from 'googleapis';
 import { z } from 'zod';
 import { McpPlatformError } from '../../engine/errors.js';
 import { headersToRecord } from '../../auth/access-token.js';
 import type { ExecutionContext, IntegrationModule } from '../types.js';
+import { cachedGoogleClient } from '../google-clients.js';
 
 /** Indirection seam (resolved at call time) so tests can substitute globalThis.fetch; production uses the Node global fetch. */
 const fetchFn: typeof fetch = (input, init) => globalThis.fetch(input, init);
@@ -32,7 +32,7 @@ export const gmailExtraModule: IntegrationModule = {
       tier: 'extended',
       async handler(_input, ctx) {
         const auth = await ctx.getAuthClient([GMAIL_SETTINGS]);
-        const gmail = google.gmail({ version: 'v1', auth: auth });
+        const gmail = cachedGoogleClient('gmail', 'v1', auth);
         const res = await gmail.users.settings.filters.list({ userId: 'me' }, { signal: ctx.abortSignal });
         return { filters: res.data.filter ?? [] };
       },
@@ -71,7 +71,7 @@ export const gmailExtraModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([GMAIL_SETTINGS]);
-        const gmail = google.gmail({ version: 'v1', auth: auth });
+        const gmail = cachedGoogleClient('gmail', 'v1', auth);
         const criteria: Record<string, unknown> = {};
         if (input.from) criteria.from = input.from;
         if (input.to) criteria.to = input.to;
@@ -108,7 +108,7 @@ export const gmailExtraModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([GMAIL_SETTINGS]);
-        const gmail = google.gmail({ version: 'v1', auth: auth });
+        const gmail = cachedGoogleClient('gmail', 'v1', auth);
         await gmail.users.settings.filters.delete(
           { userId: 'me', id: input.filterId },
           { signal: ctx.abortSignal },
@@ -127,7 +127,7 @@ export const gmailExtraModule: IntegrationModule = {
       tier: 'extended',
       async handler(_input, ctx) {
         const auth = await ctx.getAuthClient([GMAIL_SETTINGS]);
-        const gmail = google.gmail({ version: 'v1', auth: auth });
+        const gmail = cachedGoogleClient('gmail', 'v1', auth);
         const res = await gmail.users.settings.getVacation({ userId: 'me' }, { signal: ctx.abortSignal });
         return res.data;
       },
@@ -152,7 +152,7 @@ export const gmailExtraModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([GMAIL_SETTINGS]);
-        const gmail = google.gmail({ version: 'v1', auth: auth });
+        const gmail = cachedGoogleClient('gmail', 'v1', auth);
         const requestBody: Record<string, unknown> = { enableAutoReply: input.enableAutoReply };
         if (input.responseSubject) requestBody.responseSubject = input.responseSubject;
         if (input.responseBodyPlainText) requestBody.responseBodyPlainText = input.responseBodyPlainText;
@@ -178,7 +178,7 @@ export const gmailExtraModule: IntegrationModule = {
       tier: 'extended',
       async handler(_input, ctx) {
         const auth = await ctx.getAuthClient([GMAIL_SETTINGS]);
-        const gmail = google.gmail({ version: 'v1', auth: auth });
+        const gmail = cachedGoogleClient('gmail', 'v1', auth);
         const res = await gmail.users.settings.sendAs.list({ userId: 'me' }, { signal: ctx.abortSignal });
         return { sendAs: res.data.sendAs ?? [] };
       },
@@ -194,7 +194,7 @@ export const gmailExtraModule: IntegrationModule = {
       tier: 'extended',
       async handler(_input, ctx) {
         const auth = await ctx.getAuthClient([GMAIL_SETTINGS]);
-        const gmail = google.gmail({ version: 'v1', auth: auth });
+        const gmail = cachedGoogleClient('gmail', 'v1', auth);
         const res = await gmail.users.settings.forwardingAddresses.list(
           { userId: 'me' },
           { signal: ctx.abortSignal },

@@ -1,9 +1,9 @@
-import { google } from 'googleapis';
 import { z } from 'zod';
 import { McpPlatformError } from '../../engine/errors.js';
 import { mintAccessToken } from '../../auth/access-token.js';
 import { readTextCapped } from '../rest-helpers.js';
 import type { GoogleAuthClient, IntegrationModule } from '../types.js';
+import { cachedGoogleClient } from '../google-clients.js';
 
 const CLOUD_PLATFORM_RO = 'https://www.googleapis.com/auth/cloud-platform.read-only';
 const FIREBASE_DATABASE = 'https://www.googleapis.com/auth/firebase.database';
@@ -70,7 +70,7 @@ export const firebaseRealtimeDbModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
-        const firebasedatabase = google.firebasedatabase({ version: 'v1beta', auth: auth });
+        const firebasedatabase = cachedGoogleClient('firebasedatabase', 'v1beta', auth);
         const res = await firebasedatabase.projects.locations.instances.list(
           { parent: `projects/${input.project}/locations/-`, pageSize: input.pageSize },
           { signal: ctx.abortSignal },

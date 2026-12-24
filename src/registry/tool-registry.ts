@@ -14,6 +14,13 @@ export class ToolRegistry {
   private readonly policy: PolicyConfig;
   private readonly enabledModules?: ReadonlySet<string>;
   private readonly includeTiers: ReadonlySet<ExposureTier>;
+  private revision = 0;
+  private sortedTools?: readonly ToolDefinition<any>[];
+
+  /** Monotonic revision used to invalidate cached per-request server blueprints (P2-1). */
+  get version(): number {
+    return this.revision;
+  }
 
   constructor(options: RegistryOptions) {
     this.policy = options.policy;
@@ -44,6 +51,8 @@ export class ToolRegistry {
     for (const tool of staged) {
       this.tools.set(tool.name, tool);
     }
+    this.revision += 1;
+    this.sortedTools = undefined;
   }
 
   /**
@@ -66,6 +75,8 @@ export class ToolRegistry {
       throw new Error(`Duplicate tool registration detected: ${tool.name}`);
     }
     this.tools.set(tool.name, tool);
+    this.revision += 1;
+    this.sortedTools = undefined;
     return true;
   }
 
@@ -74,7 +85,12 @@ export class ToolRegistry {
   }
 
   listTools(): readonly ToolDefinition<any>[] {
-    return [...this.tools.values()].sort((a, b) => a.name.localeCompare(b.name));
+    // P2-1: cached sorted order; deterministic tools/list ordering for prompt
+    // caching without re-sorting on every HTTP request.
+    if (!this.sortedTools) {
+      this.sortedTools = [...this.tools.values()].sort((a, b) => a.name.localeCompare(b.name));
+    }
+    return this.sortedTools;
   }
 
   listModules(): readonly IntegrationModule[] {

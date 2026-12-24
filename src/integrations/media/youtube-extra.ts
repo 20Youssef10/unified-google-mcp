@@ -1,6 +1,6 @@
-import { google } from 'googleapis';
 import { z } from 'zod';
 import type { IntegrationModule } from '../types.js';
+import { cachedGoogleClient } from '../google-clients.js';
 
 const YOUTUBE_RW = 'https://www.googleapis.com/auth/youtube';
 
@@ -31,7 +31,7 @@ export const youtubeExtraModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([YOUTUBE_RW]);
-        const youtube = google.youtube({ version: 'v3', auth: auth });
+        const youtube = cachedGoogleClient('youtube', 'v3', auth);
         const res = await youtube.playlists.insert(
           {
             part: ['snippet', 'status'],
@@ -61,7 +61,7 @@ export const youtubeExtraModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([YOUTUBE_RW]);
-        const youtube = google.youtube({ version: 'v3', auth: auth });
+        const youtube = cachedGoogleClient('youtube', 'v3', auth);
         const res = await youtube.playlistItems.insert(
           {
             part: ['snippet'],
@@ -93,7 +93,7 @@ export const youtubeExtraModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/youtube.force-ssl']);
-        const youtube = google.youtube({ version: 'v3', auth: auth });
+        const youtube = cachedGoogleClient('youtube', 'v3', auth);
         const res = await youtube.commentThreads.insert(
           {
             part: ['snippet'],
@@ -121,7 +121,7 @@ export const youtubeExtraModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([YOUTUBE_RW]);
-        const youtube = google.youtube({ version: 'v3', auth: auth });
+        const youtube = cachedGoogleClient('youtube', 'v3', auth);
         await youtube.playlistItems.delete({ id: input.playlistItemId }, { signal: ctx.abortSignal });
         return { deleted: true, playlistItemId: input.playlistItemId };
       },

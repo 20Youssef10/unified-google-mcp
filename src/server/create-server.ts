@@ -602,6 +602,53 @@ function wrappedSchemaFor(tool: ToolDefinition<any>): unknown {
   return wrapped;
 }
 
+interface ToolBlueprint {
+  tool: ToolDefinition<any>;
+  wrappedSchema: unknown;
+  description: string;
+  annotations: ReturnType<typeof toolAnnotations>;
+}
+
+interface RegistryBlueprint {
+  version: number;
+  full: readonly ToolBlueprint[];
+  deferred: readonly ToolBlueprint[];
+}
+
+/**
+ * P2-1: precompute the sorted tool list, wrapped input schemas, descriptions
+ * and annotations ONCE per registry revision. Per-request HTTP builds reuse
+ * this blueprint instead of sorting 706 tools and extending Zod schemas on
+ * every request.
+ */
+const blueprintCache = new WeakMap<ToolRegistry, RegistryBlueprint>();
+
+function blueprintFor(registry: ToolRegistry): RegistryBlueprint {
+  const cached = blueprintCache.get(registry);
+  if (cached && cached.version === registry.version) return cached;
+  const entries: ToolBlueprint[] = [];
+  for (const tool of registry.listTools()) {
+    let annotations = annotationsCache.get(tool);
+    if (annotations === undefined) {
+      annotations = toolAnnotations(tool);
+      annotationsCache.set(tool, annotations);
+    }
+    entries.push({
+      tool,
+      wrappedSchema: wrappedSchemaFor(tool),
+      description: `[${tool.riskLevel}] ${tool.description}`,
+      annotations,
+    });
+  }
+  const blueprint: RegistryBlueprint = {
+    version: registry.version,
+    full: entries,
+    deferred: entries.filter((e) => e.tool.service === 'meta'),
+  };
+  blueprintCache.set(registry, blueprint);
+  return blueprint;
+}
+
 export function buildMcpServer(shared: SharedPlatform, options: BuildServerOptions = {}): McpServer {
   const server = new McpServer(
     {
@@ -644,31 +691,15 @@ export function buildMcpServer(shared: SharedPlatform, options: BuildServerOptio
   registerUiResources(server);
   registerMcpTasksExtension(server, shared.tasks, () => shared.engine);
 
-  // P0 #3: deterministic tools/list order for prompt-cache stability.
-  const toolsToRegister = (options.deferredTools
-    ? shared.registry.listTools().filter((t) => t.service === 'meta')
-    : shared.registry.listTools()).slice().sort((a, b) => a.name.localeCompare(b.name));
+  // P0 #3: deterministic tools/list order for prompt-cache stability (P2-1: precomputed).
+  const toolsToRegister = (options.deferredTools ? blueprintFor(shared.registry).deferred : blueprintFor(shared.registry).full);
 
-  for (const tool of toolsToRegister) {
-    /**
-     * Meta-parameters are scoped to where they matter instead of being bolted
-     * onto every tool: `_account` applies everywhere (kept, one short line);
-     * `_confirm` only exists on mutating tools (reads never need it);
-     * `_stream` only exists on the two streaming tools. Read-only tools carry
-     * none of the extra confirmation/streaming description tokens.
-     */
-    const wrappedSchema = wrappedSchemaFor(tool);
-    let annotations = annotationsCache.get(tool);
-    if (annotations === undefined) {
-      annotations = toolAnnotations(tool);
-      annotationsCache.set(tool, annotations);
-    }
-
+  for (const { tool, wrappedSchema, description, annotations } of toolsToRegister) {
     server.registerTool(
       tool.name,
       {
         title: tool.title,
-        description: `[${tool.riskLevel}] ${tool.description}`,
+        description,
         inputSchema: wrappedSchema as z.ZodTypeAny,
         outputSchema: TOOL_OUTPUT_SCHEMA,
         annotations,

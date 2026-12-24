@@ -1,6 +1,6 @@
-import { google } from 'googleapis';
 import { z } from 'zod';
 import type { IntegrationModule } from '../types.js';
+import { cachedGoogleClient } from '../google-clients.js';
 
 const KEEP_READ = 'https://www.googleapis.com/auth/keep.readonly';
 const KEEP_WRITE = 'https://www.googleapis.com/auth/keep';
@@ -26,7 +26,7 @@ export const keepModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([KEEP_READ]);
-        const keep = google.keep({ version: 'v1', auth: auth });
+        const keep = cachedGoogleClient('keep', 'v1', auth);
         const res = await keep.notes.list(
           { pageSize: input.pageSize, pageToken: input.pageToken },
           { signal: ctx.abortSignal },
@@ -45,7 +45,7 @@ export const keepModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([KEEP_READ]);
-        const keep = google.keep({ version: 'v1', auth: auth });
+        const keep = cachedGoogleClient('keep', 'v1', auth);
         const res = await keep.notes.get({ name: input.name }, { signal: ctx.abortSignal });
         return res.data;
       },
@@ -64,7 +64,7 @@ export const keepModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([KEEP_WRITE]);
-        const keep = google.keep({ version: 'v1', auth: auth });
+        const keep = cachedGoogleClient('keep', 'v1', auth);
         const res = await keep.notes.create(
           { requestBody: { title: input.title, body: { text: { text: input.text } } } },
           { signal: ctx.abortSignal },
@@ -83,7 +83,7 @@ export const keepModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([KEEP_WRITE]);
-        const keep = google.keep({ version: 'v1', auth: auth });
+        const keep = cachedGoogleClient('keep', 'v1', auth);
         await keep.notes.delete({ name: input.name }, { signal: ctx.abortSignal });
         return { deleted: true, name: input.name };
       },

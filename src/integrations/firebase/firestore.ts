@@ -1,7 +1,7 @@
-import { google } from 'googleapis';
 import { z } from 'zod';
 import { toFirestoreFields, wrapFirestoreValue } from './firestore-values.js';
 import type { IntegrationModule } from '../types.js';
+import { cachedGoogleClient } from '../google-clients.js';
 
 const CLOUD_PLATFORM_RO = 'https://www.googleapis.com/auth/cloud-platform.read-only';
 const FIREBASE_WRITE = 'https://www.googleapis.com/auth/firebase';
@@ -43,7 +43,7 @@ export const firebaseFirestoreModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
-        const firestore = google.firestore({ version: 'v1', auth: auth });
+        const firestore = cachedGoogleClient('firestore', 'v1', auth);
         const res = await firestore.projects.databases.documents.listCollectionIds(
           {
             parent: documentsRoot(input.project, input.documentPath, input.databaseId),
@@ -71,7 +71,7 @@ export const firebaseFirestoreModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
-        const firestore = google.firestore({ version: 'v1', auth: auth });
+        const firestore = cachedGoogleClient('firestore', 'v1', auth);
         const res = await firestore.projects.databases.documents.list(
           {
             parent: documentsRoot(input.project, input.documentPath, input.databaseId),
@@ -98,7 +98,7 @@ export const firebaseFirestoreModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
-        const firestore = google.firestore({ version: 'v1', auth: auth });
+        const firestore = cachedGoogleClient('firestore', 'v1', auth);
         const res = await firestore.projects.databases.documents.get(
           { name: firestoreDocPath(input.project, input.documentPath, input.databaseId) },
           { signal: ctx.abortSignal },
@@ -127,7 +127,7 @@ export const firebaseFirestoreModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
-        const firestore = google.firestore({ version: 'v1', auth: auth });
+        const firestore = cachedGoogleClient('firestore', 'v1', auth);
         const structuredQuery: Record<string, unknown> = {
           from: [{ collectionId: input.collectionId }],
           where: {
@@ -164,7 +164,7 @@ export const firebaseFirestoreModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([FIREBASE_WRITE]);
-        const firestore = google.firestore({ version: 'v1', auth: auth });
+        const firestore = cachedGoogleClient('firestore', 'v1', auth);
         const res = await firestore.projects.databases.documents.createDocument(
           {
             parent: documentsRoot(input.project, input.documentPath, input.databaseId),
@@ -192,7 +192,7 @@ export const firebaseFirestoreModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([FIREBASE_WRITE]);
-        const firestore = google.firestore({ version: 'v1', auth: auth });
+        const firestore = cachedGoogleClient('firestore', 'v1', auth);
         await firestore.projects.databases.documents.delete(
           { name: firestoreDocPath(input.project, input.documentPath, input.databaseId) },
           { signal: ctx.abortSignal },

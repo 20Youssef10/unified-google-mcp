@@ -1,8 +1,8 @@
-import { google } from 'googleapis';
 import { z } from 'zod';
 import { McpPlatformError } from '../../engine/errors.js';
 import { headersToRecord, mintAccessToken } from '../../auth/access-token.js';
 import type { GoogleAuthClient, IntegrationModule } from '../types.js';
+import { cachedGoogleClient } from '../google-clients.js';
 
 /**
  * P0 #1 — eventing foundation.
@@ -218,7 +218,7 @@ export const workspaceEventsModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([GMAIL_READ]);
-        const gmail = google.gmail({ version: 'v1', auth });
+        const gmail = cachedGoogleClient('gmail', 'v1', auth);
         const res = await gmail.users.watch(
           {
             userId: 'me',
@@ -250,7 +250,7 @@ export const workspaceEventsModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([GMAIL_READ]);
-        const gmail = google.gmail({ version: 'v1', auth });
+        const gmail = cachedGoogleClient('gmail', 'v1', auth);
         const res = await gmail.users.history.list(
           {
             userId: 'me',
@@ -276,7 +276,7 @@ export const workspaceEventsModule: IntegrationModule = {
       tier: 'core',
       async handler(_input, ctx) {
         const auth = await ctx.getAuthClient([GMAIL_READ]);
-        const gmail = google.gmail({ version: 'v1', auth });
+        const gmail = cachedGoogleClient('gmail', 'v1', auth);
         const res = await gmail.users.getProfile({ userId: 'me' }, { signal: ctx.abortSignal });
         return res.data;
       },
@@ -298,7 +298,7 @@ export const workspaceEventsModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([DRIVE_READ]);
-        const drive = google.drive({ version: 'v3', auth });
+        const drive = cachedGoogleClient('drive', 'v3', auth);
         const res = await drive.changes.list(
           {
             pageToken: input.pageToken,
@@ -328,7 +328,7 @@ export const workspaceEventsModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([DRIVE_READ]);
-        const drive = google.drive({ version: 'v3', auth });
+        const drive = cachedGoogleClient('drive', 'v3', auth);
         const res = await drive.changes.getStartPageToken(
           { supportsAllDrives: input.supportsAllDrives },
           { signal: ctx.abortSignal },
@@ -352,7 +352,7 @@ export const workspaceEventsModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CALENDAR_READ]);
-        const calendar = google.calendar({ version: 'v3', auth });
+        const calendar = cachedGoogleClient('calendar', 'v3', auth);
         const res = await calendar.events.watch(
           {
             calendarId: input.calendarId,
@@ -384,7 +384,7 @@ export const workspaceEventsModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CHAT_READ]);
-        const chat = google.chat({ version: 'v1', auth });
+        const chat = cachedGoogleClient('chat', 'v1', auth);
         const res = await chat.spaces.spaceEvents.list(
           {
             parent: input.parent,

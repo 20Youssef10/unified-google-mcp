@@ -1,5 +1,6 @@
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
+import { deriveCounts } from './derive-counts.mjs';
 
 async function count(readOnly) {
   const transport = new StdioClientTransport({
@@ -22,15 +23,28 @@ async function count(readOnly) {
   return tools.length;
 }
 
-// Info I-04: assert the documented counts instead of only printing them.
+// P2-12: derive expected counts from the built registry instead of literals.
+const optInEnv = {
+  READ_ONLY: 'false',
+  LOG_LEVEL: 'error',
+  MCP_CLOUD_SECRET_WRITE: 'true',
+  MCP_CLOUD_IAM_KEY_WRITE: 'true',
+  MCP_FIREBASE_CRASHLYTICS_ALPHA: 'true',
+};
+const expectedReadOnly = await deriveCounts({ ...optInEnv, READ_ONLY: 'true' });
+const expectedWrite = await deriveCounts(optInEnv);
+
 const readCount = await count('true');
 const writeCount = await count('false');
-console.log('READ_ONLY=true :', readCount, 'tools');
-console.log('READ_ONLY=false:', writeCount, 'tools');
-// I-04: assert the documented counts (332 read-only, 715 write-enabled).
-const EXPECTED_READ = 332;
-const EXPECTED_WRITE = 715;
-if (readCount !== EXPECTED_READ || writeCount !== EXPECTED_WRITE) {
-  console.error(`FAIL: expected ${EXPECTED_READ} read-only / ${EXPECTED_WRITE} write-enabled tools, got ${readCount}/${writeCount}`);
+console.log('READ_ONLY=true :', readCount, 'tools (derived', expectedReadOnly.total + ')');
+console.log('READ_ONLY=false:', writeCount, 'tools (derived', expectedWrite.total + ')');
+if (readCount !== expectedReadOnly.total || writeCount !== expectedWrite.total) {
+  console.error(
+    `FAIL: expected ${expectedReadOnly.total} read-only / ${expectedWrite.total} write-enabled tools, got ${readCount}/${writeCount}`,
+  );
+  process.exitCode = 1;
+}
+if (readCount < 200 || writeCount <= readCount) {
+  console.error('FAIL: derived counts failed basic sanity bounds.');
   process.exitCode = 1;
 }

@@ -30,12 +30,12 @@ jobs:
         run: npm run typecheck:test
       - name: Lint
         run: npm run lint
-      - name: Docs drift check
-        run: node scripts/check-docs.mjs
-      - name: Test
-        run: npm test
+      - name: Test (with coverage)
+        run: npm run test:coverage
       - name: Build
         run: npm run build
+      - name: Docs drift check
+        run: node scripts/check-docs.mjs
       - name: Security audit (production deps)
         run: npm audit --omit=dev --audit-level=high
   smoke:
@@ -51,6 +51,8 @@ jobs:
         run: npm ci
       - name: Build
         run: npm run build
+      - name: Server build benchmark (informational)
+        run: npm run bench:build
       - name: STDIO smoke (asserting)
         run: node scripts/smoke-stdio.mjs
       - name: HTTP smoke (asserting)

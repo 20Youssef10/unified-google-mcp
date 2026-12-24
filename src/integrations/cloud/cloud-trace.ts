@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
-import { google } from 'googleapis';
 import { z } from 'zod';
 import type { IntegrationModule } from '../types.js';
+import { cachedGoogleClient } from '../google-clients.js';
 
 const CLOUD_PLATFORM = 'https://www.googleapis.com/auth/cloud-platform';
 const CLOUD_PLATFORM_RO = 'https://www.googleapis.com/auth/cloud-platform.read-only';
@@ -47,7 +47,7 @@ export const cloudTraceModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
-        const cloudtrace = google.cloudtrace({ version: 'v1', auth: auth });
+        const cloudtrace = cachedGoogleClient('cloudtrace', 'v1', auth);
         const res = await cloudtrace.projects.traces.list(
           {
             projectId: input.project,
@@ -82,7 +82,7 @@ export const cloudTraceModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
-        const cloudtrace = google.cloudtrace({ version: 'v1', auth: auth });
+        const cloudtrace = cachedGoogleClient('cloudtrace', 'v1', auth);
         const res = await cloudtrace.projects.traces.get(
           { projectId: input.project, traceId: input.traceId },
           { signal: ctx.abortSignal },
@@ -119,7 +119,7 @@ export const cloudTraceModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM]);
-        const cloudtrace = google.cloudtrace({ version: 'v2', auth: auth });
+        const cloudtrace = cachedGoogleClient('cloudtrace', 'v2', auth);
         // M-12: crypto-grade identifiers (the codebase uses node:crypto elsewhere).
         const randomHex = (length: number): string => randomBytes(length / 2).toString('hex');
         // M-12: one generated trace id per batch, so spans without an explicit

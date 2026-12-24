@@ -1,6 +1,6 @@
-import { google } from 'googleapis';
 import { z } from 'zod';
 import type { IntegrationModule } from '../types.js';
+import { cachedGoogleClient } from '../google-clients.js';
 
 const FIREBASE_MESSAGING = 'https://www.googleapis.com/auth/firebase.messaging';
 
@@ -40,7 +40,7 @@ export const firebaseMessagingModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([FIREBASE_MESSAGING]);
-        const fcm = google.fcm({ version: 'v1', auth: auth });
+        const fcm = cachedGoogleClient('fcm', 'v1', auth);
         const message: Record<string, unknown> = {
           notification: { title: input.title, body: input.body },
         };

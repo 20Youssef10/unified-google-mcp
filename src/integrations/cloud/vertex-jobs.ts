@@ -1,6 +1,6 @@
-import { google } from 'googleapis';
 import { z } from 'zod';
 import type { IntegrationModule } from '../types.js';
+import { cachedGoogleClient } from '../google-clients.js';
 
 const CLOUD_PLATFORM = 'https://www.googleapis.com/auth/cloud-platform';
 const CLOUD_PLATFORM_RO = 'https://www.googleapis.com/auth/cloud-platform.read-only';
@@ -52,7 +52,7 @@ export const vertexJobsModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM]);
-        const aiplatform = google.aiplatform({ version: 'v1', auth: auth });
+        const aiplatform = cachedGoogleClient('aiplatform', 'v1', auth);
         const res = await aiplatform.projects.locations.batchPredictionJobs.create(
           {
             parent: `projects/${input.project}/locations/${input.region}`,
@@ -98,7 +98,7 @@ export const vertexJobsModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
-        const aiplatform = google.aiplatform({ version: 'v1', auth: auth });
+        const aiplatform = cachedGoogleClient('aiplatform', 'v1', auth);
         const res = await aiplatform.projects.locations.batchPredictionJobs.list(
           {
             parent: `projects/${input.project}/locations/${input.region}`,
@@ -131,7 +131,7 @@ export const vertexJobsModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
-        const aiplatform = google.aiplatform({ version: 'v1', auth: auth });
+        const aiplatform = cachedGoogleClient('aiplatform', 'v1', auth);
         const res = await aiplatform.projects.locations.batchPredictionJobs.get({ name: input.name }, { signal: ctx.abortSignal });
         return res.data;
       },
@@ -149,7 +149,7 @@ export const vertexJobsModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM]);
-        const aiplatform = google.aiplatform({ version: 'v1', auth: auth });
+        const aiplatform = cachedGoogleClient('aiplatform', 'v1', auth);
         await aiplatform.projects.locations.batchPredictionJobs.cancel({ name: input.name }, { signal: ctx.abortSignal });
         return { cancelled: true, name: input.name };
       },
@@ -178,7 +178,7 @@ export const vertexJobsModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM]);
-        const aiplatform = google.aiplatform({ version: 'v1', auth: auth });
+        const aiplatform = cachedGoogleClient('aiplatform', 'v1', auth);
         const res = await aiplatform.projects.locations.tuningJobs.create(
           {
             parent: `projects/${input.project}/locations/${input.region}`,
@@ -224,7 +224,7 @@ export const vertexJobsModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
-        const aiplatform = google.aiplatform({ version: 'v1', auth: auth });
+        const aiplatform = cachedGoogleClient('aiplatform', 'v1', auth);
         const res = await aiplatform.projects.locations.tuningJobs.list(
           {
             parent: `projects/${input.project}/locations/${input.region}`,
@@ -260,7 +260,7 @@ export const vertexJobsModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
-        const aiplatform = google.aiplatform({ version: 'v1', auth: auth });
+        const aiplatform = cachedGoogleClient('aiplatform', 'v1', auth);
         const res = await aiplatform.projects.locations.tuningJobs.get({ name: input.name }, { signal: ctx.abortSignal });
         return res.data;
       },
@@ -278,7 +278,7 @@ export const vertexJobsModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM]);
-        const aiplatform = google.aiplatform({ version: 'v1', auth: auth });
+        const aiplatform = cachedGoogleClient('aiplatform', 'v1', auth);
         await aiplatform.projects.locations.tuningJobs.cancel({ name: input.name }, { signal: ctx.abortSignal });
         return { cancelled: true, name: input.name };
       },

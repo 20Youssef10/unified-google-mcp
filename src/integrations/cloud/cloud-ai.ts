@@ -1,9 +1,9 @@
-import { google } from 'googleapis';
 import { z } from 'zod';
 import { McpPlatformError } from '../../engine/errors.js';
 import { mintAccessToken } from '../../auth/access-token.js';
 import { consumeSseChunks, type SseChunk } from '../ai/sse.js';
 import type { GoogleAuthClient, IntegrationModule } from '../types.js';
+import { cachedGoogleClient } from '../google-clients.js';
 
 const CLOUD_PLATFORM_RO = 'https://www.googleapis.com/auth/cloud-platform.read-only';
 const CLOUD_PLATFORM = 'https://www.googleapis.com/auth/cloud-platform';
@@ -148,7 +148,7 @@ export function createCloudAiModule(fetchFn: typeof fetch = fetch): IntegrationM
       async handler(input, ctx) {
         assertSafeVertexInputs(input.region, input.project, input.model);
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
-        const aiplatform = google.aiplatform({ version: 'v1', auth: auth });
+        const aiplatform = cachedGoogleClient('aiplatform', 'v1', auth);
         const modelPath = `projects/${input.project}/locations/${input.region}/publishers/google/models/${input.model}`;
         // M-15: build the config object once (the previous double spread was
         // dead whenever outputDimensionality was supplied).
@@ -217,7 +217,7 @@ export function createCloudAiModule(fetchFn: typeof fetch = fetch): IntegrationM
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/cloud-vision']);
-        const vision = google.vision({ version: 'v1', auth: auth });
+        const vision = cachedGoogleClient('vision', 'v1', auth);
         const res = await vision.images.annotate(
           {
             requestBody: {
@@ -254,7 +254,7 @@ export function createCloudAiModule(fetchFn: typeof fetch = fetch): IntegrationM
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/cloud-language']);
-        const language = google.language({ version: 'v1', auth: auth });
+        const language = cachedGoogleClient('language', 'v1', auth);
         const res = await language.documents.analyzeSentiment(
           {
             requestBody: {
@@ -282,7 +282,7 @@ export function createCloudAiModule(fetchFn: typeof fetch = fetch): IntegrationM
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/cloud-language']);
-        const language = google.language({ version: 'v1', auth: auth });
+        const language = cachedGoogleClient('language', 'v1', auth);
         const res = await language.documents.analyzeEntities(
           {
             requestBody: {
@@ -314,7 +314,7 @@ export function createCloudAiModule(fetchFn: typeof fetch = fetch): IntegrationM
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/cloud-platform']);
-        const speech = google.speech({ version: 'v1', auth: auth });
+        const speech = cachedGoogleClient('speech', 'v1', auth);
         const res = await speech.speech.recognize(
           {
             requestBody: {
@@ -353,7 +353,7 @@ export function createCloudAiModule(fetchFn: typeof fetch = fetch): IntegrationM
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM]);
-        const tts = google.texttospeech({ version: 'v1', auth: auth });
+        const tts = cachedGoogleClient('texttospeech', 'v1', auth);
         const res = await tts.text.synthesize(
           {
             requestBody: {

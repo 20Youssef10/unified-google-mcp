@@ -1,6 +1,6 @@
-import { google } from 'googleapis';
 import { z } from 'zod';
 import type { IntegrationModule } from '../types.js';
+import { cachedGoogleClient } from '../google-clients.js';
 
 /**
  * v0.4.0 Analytics & Web/Search measurement suite:
@@ -46,7 +46,7 @@ export const analyticsModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/analytics.readonly']);
-        const dataApi = google.analyticsdata({ version: 'v1beta', auth: auth });
+        const dataApi = cachedGoogleClient('analyticsdata', 'v1beta', auth);
         const requestBody: Record<string, unknown> = {
           dateRanges: input.dateRanges,
           dimensions: input.dimensions.map((name: string) => ({ name })),
@@ -92,7 +92,7 @@ export const analyticsModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/analytics.readonly']);
-        const adminApi = google.analyticsadmin({ version: 'v1beta', auth: auth });
+        const adminApi = cachedGoogleClient('analyticsadmin', 'v1beta', auth);
         const res = await adminApi.accounts.list(
           { pageSize: input.pageSize, showDeleted: false },
           { signal: ctx.abortSignal },
@@ -111,7 +111,7 @@ export const analyticsModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/analytics.readonly']);
-        const adminApi = google.analyticsadmin({ version: 'v1beta', auth: auth });
+        const adminApi = cachedGoogleClient('analyticsadmin', 'v1beta', auth);
         const parent = input.account.includes('/') ? input.account : `accounts/${input.account}`;
         const res = await adminApi.properties.list(
           { filter: `parent:${parent}`, pageSize: 200, showDeleted: false },
@@ -133,7 +133,7 @@ export const analyticsModule: IntegrationModule = {
       tier: 'extended',
       async handler(_input, ctx) {
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/webmasters.readonly']);
-        const sc = google.searchconsole({ version: 'v1', auth: auth });
+        const sc = cachedGoogleClient('searchconsole', 'v1', auth);
         const res = await sc.sites.list({}, { signal: ctx.abortSignal });
         return { siteEntry: res.data.siteEntry ?? [] };
       },
@@ -155,7 +155,7 @@ export const analyticsModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/webmasters.readonly']);
-        const sc = google.searchconsole({ version: 'v1', auth: auth });
+        const sc = cachedGoogleClient('searchconsole', 'v1', auth);
         const res = await sc.searchanalytics.query(
           {
             siteUrl: input.siteUrl,

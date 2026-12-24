@@ -1,7 +1,7 @@
-import { google } from 'googleapis';
 import { z } from 'zod';
 import { McpPlatformError } from '../../engine/errors.js';
 import type { IntegrationModule } from '../types.js';
+import { cachedGoogleClient } from '../google-clients.js';
 
 
 /**
@@ -39,7 +39,7 @@ export const workspaceAdminModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/admin.directory.user.readonly']);
-        const directory = google.admin({ version: 'directory_v1', auth: auth });
+        const directory = cachedGoogleClient('admin', 'directory_v1', auth);
         const res = await directory.users.list(
           {
             ...(input.domain ? { domain: input.domain } : { customer: 'my_customer' }),
@@ -70,7 +70,7 @@ export const workspaceAdminModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/admin.directory.user.readonly']);
-        const directory = google.admin({ version: 'directory_v1', auth: auth });
+        const directory = cachedGoogleClient('admin', 'directory_v1', auth);
         const res = await directory.users.get(
           { userKey: input.userKey, projection: input.projection },
           { signal: ctx.abortSignal },
@@ -89,7 +89,7 @@ export const workspaceAdminModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/admin.directory.orgunit.readonly']);
-        const directory = google.admin({ version: 'directory_v1', auth: auth });
+        const directory = cachedGoogleClient('admin', 'directory_v1', auth);
         const res = await directory.orgunits.list(
           { customerId: 'my_customer', orgUnitPath: input.orgUnitPath },
           { signal: ctx.abortSignal },
@@ -112,7 +112,7 @@ export const workspaceAdminModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/admin.directory.group.readonly']);
-        const directory = google.admin({ version: 'directory_v1', auth: auth });
+        const directory = cachedGoogleClient('admin', 'directory_v1', auth);
         const res = await directory.groups.list(
           {
             ...(input.domain ? { domain: input.domain } : { customer: 'my_customer' }),
@@ -145,7 +145,7 @@ export const workspaceAdminModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/admin.reports.audit.readonly']);
-        const reports = google.admin({ version: 'reports_v1', auth: auth });
+        const reports = cachedGoogleClient('admin', 'reports_v1', auth);
         const res = await reports.activities.list(
           {
             userKey: input.userKey,
@@ -173,7 +173,7 @@ export const workspaceAdminModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/admin.reports.usage.readonly']);
-        const reports = google.admin({ version: 'reports_v1', auth: auth });
+        const reports = cachedGoogleClient('admin', 'reports_v1', auth);
         const res = await reports.customerUsageReports.get(
           { date: input.date, parameters: input.parameters },
           { signal: ctx.abortSignal },
@@ -194,7 +194,7 @@ export const workspaceAdminModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/ediscovery.readonly']);
-        const vault = google.vault({ version: 'v1', auth: auth });
+        const vault = cachedGoogleClient('vault', 'v1', auth);
         const res = await vault.matters.list(
           { pageSize: input.pageSize, view: 'BASIC' },
           { signal: ctx.abortSignal },
@@ -213,7 +213,7 @@ export const workspaceAdminModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/ediscovery.readonly']);
-        const vault = google.vault({ version: 'v1', auth: auth });
+        const vault = cachedGoogleClient('vault', 'v1', auth);
         const res = await vault.matters.get(
           { matterId: input.matterId, view: 'BASIC' },
           { signal: ctx.abortSignal },
@@ -232,7 +232,7 @@ export const workspaceAdminModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/ediscovery.readonly']);
-        const vault = google.vault({ version: 'v1', auth: auth });
+        const vault = cachedGoogleClient('vault', 'v1', auth);
         const res = await vault.matters.exports.list(
           { matterId: input.matterId, pageSize: input.pageSize },
           { signal: ctx.abortSignal },
@@ -274,7 +274,7 @@ export const classroomModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/classroom.courses.readonly']);
-        const classroom = google.classroom({ version: 'v1', auth: auth });
+        const classroom = cachedGoogleClient('classroom', 'v1', auth);
         const res = await classroom.courses.list(
           {
             pageSize: input.pageSize,
@@ -297,7 +297,7 @@ export const classroomModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/classroom.courses.readonly']);
-        const classroom = google.classroom({ version: 'v1', auth: auth });
+        const classroom = cachedGoogleClient('classroom', 'v1', auth);
         const res = await classroom.courses.get({ id: input.courseId }, { signal: ctx.abortSignal });
         return res.data;
       },
@@ -313,7 +313,7 @@ export const classroomModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/classroom.coursework.students.readonly']);
-        const classroom = google.classroom({ version: 'v1', auth: auth });
+        const classroom = cachedGoogleClient('classroom', 'v1', auth);
         const res = await classroom.courses.courseWork.list(
           { courseId: input.courseId, pageSize: input.pageSize },
           { signal: ctx.abortSignal },
@@ -332,7 +332,7 @@ export const classroomModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/classroom.announcements.readonly']);
-        const classroom = google.classroom({ version: 'v1', auth: auth });
+        const classroom = cachedGoogleClient('classroom', 'v1', auth);
         const res = await classroom.courses.announcements.list(
           { courseId: input.courseId, pageSize: input.pageSize },
           { signal: ctx.abortSignal },
@@ -363,7 +363,7 @@ export const classroomModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/classroom.coursework.students']);
-        const classroom = google.classroom({ version: 'v1', auth: auth });
+        const classroom = cachedGoogleClient('classroom', 'v1', auth);
         const [dueYear, dueMonth, dueDay] = input.dueDate ? input.dueDate.split('-').map(Number) : undefined;
         const res = await classroom.courses.courseWork.create(
           {
@@ -412,7 +412,7 @@ export const classroomModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/classroom.coursework.students']);
-        const classroom = google.classroom({ version: 'v1', auth: auth });
+        const classroom = cachedGoogleClient('classroom', 'v1', auth);
         const res = await classroom.courses.courseWork.patch(
           {
             courseId: input.courseId,
@@ -447,7 +447,7 @@ export const classroomModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/classroom.coursework.students.readonly']);
-        const classroom = google.classroom({ version: 'v1', auth: auth });
+        const classroom = cachedGoogleClient('classroom', 'v1', auth);
         const res = await classroom.courses.courseWork.studentSubmissions.list(
           {
             courseId: input.courseId,
@@ -476,7 +476,7 @@ export const classroomModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/classroom.coursework.students.readonly']);
-        const classroom = google.classroom({ version: 'v1', auth: auth });
+        const classroom = cachedGoogleClient('classroom', 'v1', auth);
         const res = await classroom.courses.courseWork.studentSubmissions.get(
           { courseId: input.courseId, courseWorkId: input.courseWorkId, id: input.submissionId },
           { signal: ctx.abortSignal },
@@ -504,7 +504,7 @@ export const classroomModule: IntegrationModule = {
           throw new McpPlatformError('INVALID_ARGUMENT', 'Provide assignedGrade and/or draftGrade.');
         }
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/classroom.coursework.students']);
-        const classroom = google.classroom({ version: 'v1', auth: auth });
+        const classroom = cachedGoogleClient('classroom', 'v1', auth);
         const updateMask = [input.draftGrade !== undefined ? 'draftGrade' : null, input.assignedGrade !== undefined ? 'assignedGrade' : null]
           .filter(Boolean)
           .join(',');
@@ -540,7 +540,7 @@ export const classroomModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/classroom.coursework.students']);
-        const classroom = google.classroom({ version: 'v1', auth: auth });
+        const classroom = cachedGoogleClient('classroom', 'v1', auth);
         await classroom.courses.courseWork.studentSubmissions.return(
           { courseId: input.courseId, courseWorkId: input.courseWorkId, id: input.submissionId },
           { signal: ctx.abortSignal },

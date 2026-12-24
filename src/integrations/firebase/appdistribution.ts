@@ -1,6 +1,6 @@
-import { google } from 'googleapis';
 import { z } from 'zod';
 import type { IntegrationModule } from '../types.js';
+import { cachedGoogleClient } from '../google-clients.js';
 
 const FIREBASE_READ = 'https://www.googleapis.com/auth/firebase.readonly';
 
@@ -33,7 +33,7 @@ export const firebaseAppDistributionModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([FIREBASE_READ]);
-        const appdist = google.firebaseappdistribution({ version: 'v1', auth: auth });
+        const appdist = cachedGoogleClient('firebaseappdistribution', 'v1', auth);
         const res = await appdist.projects.apps.releases.list(
           { parent: input.parent, pageSize: input.pageSize, pageToken: input.pageToken },
           { signal: ctx.abortSignal },

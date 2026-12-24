@@ -284,6 +284,7 @@ describe('T-D (H-08..H-10) — fixed tools declare Discovery-accepted scopes', (
     const files = [
       'src/integrations/cloud/gcp-ops.ts',
       'src/integrations/workspace/extended-extra.ts',
+      'src/integrations/workspace/extras/chat-people.ts',
       'src/integrations/media/youtube.ts',
     ].map((f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8'));
     const all = files.join('\n');

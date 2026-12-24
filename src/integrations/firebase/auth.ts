@@ -1,6 +1,6 @@
-import { google } from 'googleapis';
 import { z } from 'zod';
 import type { IntegrationModule } from '../types.js';
+import { cachedGoogleClient } from '../google-clients.js';
 
 const CLOUD_PLATFORM_RO = 'https://www.googleapis.com/auth/cloud-platform.read-only';
 
@@ -29,7 +29,7 @@ export const firebaseAuthAdminModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
-        const identitytoolkit = google.identitytoolkit({ version: 'v2', auth: auth });
+        const identitytoolkit = cachedGoogleClient('identitytoolkit', 'v2', auth);
         const res = await identitytoolkit.projects.getConfig(
           { name: `projects/${input.project}/config` },
           { signal: ctx.abortSignal },
@@ -53,7 +53,7 @@ export const firebaseAuthAdminModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
-        const identitytoolkit = google.identitytoolkit({ version: 'v2', auth: auth });
+        const identitytoolkit = cachedGoogleClient('identitytoolkit', 'v2', auth);
         const res = await identitytoolkit.projects.tenants.list(
           { parent: `projects/${input.project}`, pageSize: input.pageSize, pageToken: input.pageToken },
           { signal: ctx.abortSignal },

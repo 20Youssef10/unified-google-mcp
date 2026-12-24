@@ -1,6 +1,6 @@
-import { google } from 'googleapis';
 import { z } from 'zod';
 import type { IntegrationModule } from '../types.js';
+import { cachedGoogleClient } from '../google-clients.js';
 
 const FIREBASE_READ = 'https://www.googleapis.com/auth/firebase.readonly';
 
@@ -31,7 +31,7 @@ export const firebaseRulesModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([FIREBASE_READ]);
-        const rules = google.firebaserules({ version: 'v1', auth: auth });
+        const rules = cachedGoogleClient('firebaserules', 'v1', auth);
         const res = await rules.projects.rulesets.list(
           { name: `projects/${input.project}`, pageSize: input.pageSize, pageToken: input.pageToken },
           { signal: ctx.abortSignal },
@@ -54,7 +54,7 @@ export const firebaseRulesModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([FIREBASE_READ]);
-        const rules = google.firebaserules({ version: 'v1', auth: auth });
+        const rules = cachedGoogleClient('firebaserules', 'v1', auth);
         const res = await rules.projects.releases.list(
           { name: `projects/${input.project}`, pageSize: input.pageSize, pageToken: input.pageToken },
           { signal: ctx.abortSignal },

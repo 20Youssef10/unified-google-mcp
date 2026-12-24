@@ -12,9 +12,15 @@ export interface RawMimeInput {
   inReplyToHeader?: string;
 }
 
-/** Remove CR/LF (and any other control characters) from a header value. */
+/** Remove CR/LF and control characters from a header value. */
 function headerValue(value: string): string {
-  return value.replace(/[\r\n]+/g, ' ').replace(/[\u0000-\u001f\u007f]/g, '');
+  const withoutNewlines = value.replace(/[\r\n]+/g, ' ');
+  let clean = '';
+  for (const ch of withoutNewlines) {
+    const code = ch.charCodeAt(0);
+    if (code >= 32 && code !== 127) clean += ch;
+  }
+  return clean;
 }
 
 export function buildRawMime(input: RawMimeInput): string {

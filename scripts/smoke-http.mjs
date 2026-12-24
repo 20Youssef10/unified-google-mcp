@@ -1,6 +1,6 @@
 /** HTTP smoke: boots the Streamable HTTP server and drives initialize/tools/list/call over HTTP. */
-import { Client } from '@modelcontextprotocol/client';
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
+import { deriveCounts } from './derive-counts.mjs';
 import { spawn } from 'node:child_process';
 
 /**
@@ -121,6 +121,8 @@ if (typeof dcrBody.client_id === 'string') {
   check('CLIENT_DELETE_WITHOUT_TOKEN', clientDelete.status === 401);
 }
 
+const expected = await deriveCounts({ READ_ONLY: 'false', LOG_LEVEL: 'error' });
+
 // Multi-user bearer-authenticated MCP client (alias "alice")
 const transport = new StreamableHTTPClientTransport(new URL(`${base}/mcp`), {
   requestInit: { headers: { authorization: 'Bearer smoke-token-alice-123456' } },
@@ -128,7 +130,7 @@ const transport = new StreamableHTTPClientTransport(new URL(`${base}/mcp`), {
 const client = new Client({ name: 'http-smoke', version: '0.0.0' });
 await client.connect(transport);
 const { tools } = await client.listTools();
-check('HTTP_TOOL_COUNT', tools.length === 706);
+check('HTTP_TOOL_COUNT', tools.length === expected.total, `(actual ${tools.length}, derived ${expected.total})`);
 const health = await client.callTool({ name: 'google_meta_health', arguments: {} });
 check('HTTP_HEALTH_OK', health.structuredContent?.data?.status === "ok");
 const gmail = await client.callTool({ name: 'google_gmail_search_messages', arguments: { query: 'x' } });
