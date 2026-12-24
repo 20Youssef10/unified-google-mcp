@@ -49,8 +49,8 @@ export function isRiskAllowed(riskLevel: RiskLevel, policy: PolicyConfig): boole
   return true;
 }
 
-export function requiresConfirmation(riskLevel: RiskLevel, policy: PolicyConfig): boolean {
-  return policy.requireConfirmation && CONFIRMATION_RISKS.has(riskLevel);
+export function requiresConfirmation(riskLevel: RiskLevel, policy: PolicyConfig, confirm = false): boolean {
+  return policy.requireConfirmation && (CONFIRMATION_RISKS.has(riskLevel) || confirm);
 }
 
 export function enforceToolPolicy(
@@ -70,7 +70,7 @@ export function enforceToolPolicy(
     );
   }
 
-  if (requiresConfirmation(tool.riskLevel, policy) && !confirmed) {
+  if (requiresConfirmation(tool.riskLevel, policy, tool.confirm === true) && !confirmed) {
     throw new McpPlatformError(
       'CONFIRMATION_REQUIRED',
       `Tool "${tool.name}" is classified as "${tool.riskLevel}". Re-invoke with explicit user confirmation (_confirm: true) after reviewing the action details.`,

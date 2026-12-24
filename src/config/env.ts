@@ -114,6 +114,9 @@ const TokenMapSchema = z.string().min(1).transform((raw) => {
     if (alias.length === 0 || token.length < 16) {
       throw new Error(`Bearer token for alias "${alias}" must be at least 16 characters.`);
     }
+    if (map.has(alias)) {
+      throw new Error(`Duplicate alias "${alias}" in MCP_HTTP_BEARER_TOKENS.`);
+    }
     map.set(alias, token);
   }
   return map;
@@ -157,6 +160,10 @@ export const EnvConfigSchema = z.object({
    * rejected and clients onboard with unsigned metadata documents.
    */
   MCP_HTTP_OAUTH_SOFTWARE_STATEMENT_JWKS: z.string().min(8).optional(),
+  /** S-05: require a signed software statement for CIMD onboarding and reject unsigned DCR. */
+  MCP_HTTP_OAUTH_REQUIRE_SIGNED_STATEMENTS: BooleanStringSchema.default(false),
+  /** S-05: optional comma-separated redirect host allowlist for client registration. */
+  MCP_HTTP_OAUTH_ALLOWED_REDIRECT_HOSTS: CommaListSchema.optional(),
   ALLOW_UNAUTHENTICATED_LOOPBACK: BooleanStringSchema.default(false),
   MCP_ALLOWED_ORIGINS: CommaListSchema.default([]),
   MCP_MAX_BODY_BYTES: z.coerce.number().int().min(1024).max(10 * 1024 * 1024).default(1_048_576),
@@ -242,6 +249,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     if (value !== undefined && value !== '') {
       cleaned[key] = value;
     }
+  }
+  // P0-8: HTTP deployments default to a conservative rate limit instead of 0
+  // (disabled). An explicit MCP_RATE_LIMIT_RPM still wins.
+  if (cleaned.MCP_TRANSPORT === 'http' && cleaned.MCP_RATE_LIMIT_RPM === undefined) {
+    cleaned.MCP_RATE_LIMIT_RPM = '120';
   }
   return EnvConfigSchema.parse(cleaned);
 }

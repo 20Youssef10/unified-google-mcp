@@ -76,6 +76,7 @@ export const adminIdentityModule: IntegrationModule = {
       }),
       requiredScopes: [ADMIN_USER],
       riskLevel: 'write',
+      confirm: true,
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([ADMIN_USER]);

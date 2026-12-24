@@ -62,10 +62,12 @@ describe('P3 #18 — Reliability primitives', () => {
     expect(text).toContain('mcp_tool_calls_total{tool="tool_a",status="error"} 1');
   });
 
-  it('audit sink appends JSONL records without throwing', () => {
+  it('audit sink appends JSONL records without throwing', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'audit-sink-'));
     const file = join(dir, 'nested', 'audit.jsonl');
-    new AuditSink(file).write({ event: 'tool_audit', status: 'ok' });
+    const sink = new AuditSink(file);
+    sink.write({ event: 'tool_audit', status: 'ok' });
+    await sink.flush();
     expect(existsSync(file)).toBe(true);
     expect(readFileSync(file, 'utf8').trim()).toContain('"status":"ok"');
   });
@@ -96,6 +98,11 @@ describe('P3 #18 — Reliability primitives', () => {
     const badFile = join(dir, 'invalid.json');
     writeFileSync(badFile, '{not json');
     await expect(engineWith(tool, { policyFile: new ToolPolicyFile(badFile) }).execute({ toolName: 'w1', rawArgs: {} })).rejects.toMatchObject({ code: 'POLICY_DENIED' });
+
+    // M-15: invalid regex fails closed as POLICY_DENIED (not UPSTREAM_ERROR)
+    const badRegexFile = join(dir, 'bad-regex.json');
+    writeFileSync(badRegexFile, JSON.stringify({ tools: { w1: { denyArgPatterns: ['('] } } }));
+    await expect(engineWith(tool, { policyFile: new ToolPolicyFile(badRegexFile) }).execute({ toolName: 'w1', rawArgs: {} })).rejects.toMatchObject({ code: 'POLICY_DENIED' });
   });
 });
 
@@ -108,13 +115,18 @@ describe('P3 #18 — Engine integration (dry-run, idempotency)', () => {
     expect(calls.count).toBe(0);
   });
 
-  it('_idempotencyKey replays the earlier result without re-executing', async () => {
+  it('_idempotencyKey replays the earlier result for identical arguments only', async () => {
     const { tool, calls } = writeTool('mutate', 'write');
     const engine = engineWith(tool);
     const first = await engine.execute({ toolName: 'mutate', rawArgs: { value: 'a', _idempotencyKey: 'k1' } });
-    const second = await engine.execute({ toolName: 'mutate', rawArgs: { value: 'b', _idempotencyKey: 'k1' } });
+    const second = await engine.execute({ toolName: 'mutate', rawArgs: { value: 'a', _idempotencyKey: 'k1' } });
     expect(calls.count).toBe(1);
     expect(first.data).toEqual(second.data);
+    expect(second.replayed).toBe(true);
+    // M-17: different arguments under the same key must not replay stale data.
+    const third = await engine.execute({ toolName: 'mutate', rawArgs: { value: 'b', _idempotencyKey: 'k1' } });
+    expect(calls.count).toBe(2);
+    expect(third.data).not.toEqual(first.data);
   });
 });
 

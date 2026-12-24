@@ -57,6 +57,7 @@ export const aiBreadthModule: IntegrationModule = {
       requiredScopes: [],
       riskLevel: 'write',
       billable: true,
+      readOnlyHint: true,
       tier: 'extended',
       async handler(input, ctx) {
         const key = geminiKey(ctx);

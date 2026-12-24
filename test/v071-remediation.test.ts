@@ -120,7 +120,7 @@ describe('T-001 (CRIT-001) — scope implications compile and fire', () => {
 // ---------------------------------------------------------------------------
 describe('T-002 (HIGH-001) — stateless subscriptions are account-isolated', () => {
   it('stateless deployments never share one subscription bucket across accounts', () => {
-    const tracker = new ResourceSubscriptionTracker({ server: {} } as never);
+    const tracker = new ResourceSubscriptionTracker();
     tracker.subscribe('stateless', 'gmail://threads/alice-1', 'alice');
     tracker.subscribe('stateless', 'gmail://threads/bob-1', 'bob');
 

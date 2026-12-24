@@ -103,6 +103,12 @@ const ADMIN_REPORTS_USAGE_READ = 'https://www.googleapis.com/auth/admin.reports.
 const EDISCOVERY_READ = 'https://www.googleapis.com/auth/ediscovery.readonly';
 const ANALYTICS_READ = 'https://www.googleapis.com/auth/analytics.readonly';
 const WEBMASTERS_READ = 'https://www.googleapis.com/auth/webmasters.readonly';
+// P1-7 (M-09): read scopes used by approved Discovery entries / curated tools.
+const COMPUTE_READ = 'https://www.googleapis.com/auth/compute.readonly';
+const RUN_READ = 'https://www.googleapis.com/auth/run.readonly';
+const CONTAINER_READ = 'https://www.googleapis.com/auth/container.read-only';
+const CLOUD_BILLING_READ = 'https://www.googleapis.com/auth/cloud-billing.readonly';
+const CONTACTS_OTHER_READ = 'https://www.googleapis.com/auth/contacts.other.readonly';
 
 /**
  * Scopes that grant write authority. A tool classified `read` must never
@@ -226,6 +232,10 @@ export const SCOPE_IMPLICATIONS: Readonly<Record<string, readonly string[]>> = {
     LOGGING_READ,
     MONITORING_READ,
     PUBSUB_READ,
+    COMPUTE_READ,
+    RUN_READ,
+    CONTAINER_READ,
+    CLOUD_BILLING_READ,
   ],
   [CLOUD_PLATFORM_READ]: [
     BQ_READ,
@@ -233,7 +243,12 @@ export const SCOPE_IMPLICATIONS: Readonly<Record<string, readonly string[]>> = {
     LOGGING_READ,
     MONITORING_READ,
     PUBSUB_READ,
+    COMPUTE_READ,
+    RUN_READ,
+    CONTAINER_READ,
+    CLOUD_BILLING_READ,
   ],
+  [CONTACTS_READ]: [CONTACTS_OTHER_READ],
   [FIREBASE]: [FIREBASE_READ, FIREBASE_DATABASE, FIREBASE_DATABASE_READ],
   [FIREBASE_DATABASE]: [FIREBASE_DATABASE_READ],
   [GMAIL_MODIFY]: [GMAIL_READ],
@@ -291,7 +306,12 @@ export const SCOPE_PRESETS: Record<string, ScopePreset> = {
       TASKS_READ,
       CHAT_SPACES_READ,
       CHAT_MESSAGES_READ,
+      CHAT_MEMBERSHIPS_READ,
+      GMAIL_SETTINGS_BASIC,
       CONTACTS_READ,
+      CONTACTS_OTHER_READ,
+      CONTACTS_GROUPS_READ,
+      USERINFO_PROFILE,
       FORMS_READ,
       FORMS_RESP_READ,
       KEEP_READ,
@@ -307,21 +327,34 @@ export const SCOPE_PRESETS: Record<string, ScopePreset> = {
       'Read/write Gmail, Drive, Docs, Sheets, Slides, Calendar, Tasks, Chat, People, Keep, Meet, Apps Script and Classroom coursework access (includes restricted scopes).',
     scopes: [
       GMAIL_READ,
+      GMAIL_SETTINGS_BASIC,
       GMAIL_COMPOSE,
       GMAIL_MODIFY,
       DRIVE_FILE,
       DRIVE_READ, // drive-extra read tools need drive.readonly; C-01 contradiction #3
+      DRIVE_ACTIVITY_READ,
       DOCS_WRITE,
       SHEETS_WRITE,
       SLIDES_WRITE,
       CAL_EVENTS,
       TASKS_WRITE,
+      CHAT_SPACES_READ,
+      CHAT_MESSAGES_READ,
+      CHAT_MEMBERSHIPS_READ,
       CHAT_MESSAGES_CREATE,
       CONTACTS_READ,
+      CONTACTS_OTHER_READ,
+      CONTACTS_GROUPS_READ,
+      USERINFO_PROFILE,
       KEEP_READ,
       KEEP_WRITE,
       MEET_SPACE_READ,
       SCRIPT_READ,
+      CLASSROOM_COURSES_READ,
+      CLASSROOM_COURSEWORK_READ,
+      CLASSROOM_ANNOUNCEMENTS_READ,
+      CLASSROOM_ROSTERS_READ,
+      CLASSROOM_GUARDIAN_READ,
       CLASSROOM_COURSEWORK_ME,
       CLASSROOM_COURSEWORK,
     ],
@@ -402,6 +435,11 @@ export const SCOPE_PRESETS: Record<string, ScopePreset> = {
       MONITORING_READ,
       PUBSUB_READ,
       CLOUD_PLATFORM_READ,
+      COMPUTE_READ,
+      RUN_READ,
+      CONTAINER_READ,
+      CLOUD_BILLING_READ,
+      CONTACTS_OTHER_READ,
       CLOUD_VISION,
       CLOUD_LANGUAGE,
       FIREBASE_READ,

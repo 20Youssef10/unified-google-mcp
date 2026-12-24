@@ -44,17 +44,38 @@ function cachedDocumentPath(cacheDir: string, apiName: string, version: string):
   return file;
 }
 
-export const ApprovedDiscoveryEntrySchema = z.object({
-  toolName: z.string().regex(/^google_[a-z0-9_]+$/),
-  apiName: z.string().regex(DISCOVERY_API_NAME_PATTERN, 'apiName must be [a-z0-9-] (the Discovery API slug)'),
-  version: z.string().regex(DISCOVERY_VERSION_PATTERN, 'version must be [a-z0-9._-]'),
-  methodId: z.string().min(1),
-  httpMethod: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']),
-  rootUrl: z.string().url().refine((u) => { const p = new URL(u); return p.protocol === 'https:' && p.hostname.endsWith('.googleapis.com'); }, 'Must use https://*.googleapis.com'),
-  pathTemplate: z.string().min(1).refine((p) => !p.includes('..') && !p.startsWith('http'), 'Invalid path template'),
-  requiredScopes: z.array(z.string()).default([]),
-  riskLevel: z.enum(['read', 'write', 'destructive', 'external_send']),
-});
+/**
+ * Read-only methods that Google exposes over POST/PUT (S-12). A `riskLevel:
+ * 'read'` entry is only allowed for these explicitly reviewed exceptions —
+ * everything else must use GET, so a DELETE cannot be labelled read.
+ */
+export const READ_ONLY_NON_GET_METHODS: ReadonlySet<string> = new Set(['logging.entries.list']);
+
+export const ApprovedDiscoveryEntrySchema = z
+  .object({
+    toolName: z.string().regex(/^google_[a-z0-9_]+$/),
+    apiName: z.string().regex(DISCOVERY_API_NAME_PATTERN, 'apiName must be [a-z0-9-] (the Discovery API slug)'),
+    version: z.string().regex(DISCOVERY_VERSION_PATTERN, 'version must be [a-z0-9._-]'),
+    methodId: z.string().min(1),
+    httpMethod: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']),
+    rootUrl: z.string().url().refine((u) => { const p = new URL(u); return p.protocol === 'https:' && p.hostname.endsWith('.googleapis.com'); }, 'Must use https://*.googleapis.com'),
+    pathTemplate: z.string().min(1).refine((p) => !p.includes('..') && !p.startsWith('http'), 'Invalid path template'),
+    requiredScopes: z.array(z.string()).default([]),
+    riskLevel: z.enum(['read', 'write', 'destructive', 'external_send']),
+  })
+  .superRefine((entry, ctx) => {
+    if (
+      entry.riskLevel === 'read' &&
+      entry.httpMethod !== 'GET' &&
+      !READ_ONLY_NON_GET_METHODS.has(entry.methodId)
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['riskLevel'],
+        message: `riskLevel "read" requires httpMethod GET unless methodId is a reviewed read-only exception (${[...READ_ONLY_NON_GET_METHODS].join(', ')}).`,
+      });
+    }
+  });
 
 export const ApprovedManifestSchema = z.object({
   version: z.literal(1),
@@ -201,7 +222,8 @@ export function createDiscoveryMetaModule(options: DiscoveryMetaOptions = {}): I
           // T-011: propagate the engine-supplied abort signal (timeout /
           // caller cancellation) so a cancelled request stops the socket
           // instead of idling until Node's default timeout.
-          const res = await fetchFn(url, { signal: ctx.abortSignal });
+          const res = await fetchFn(url, {
+            redirect: 'error', signal: ctx.abortSignal });
           if (!res.ok) {
             throw new McpPlatformError('UPSTREAM_ERROR', `Discovery API returned HTTP ${res.status}`, {
               retryable: res.status === 429 || (res.status >= 500 && res.status !== 501),
@@ -254,7 +276,8 @@ export function createDiscoveryMetaModule(options: DiscoveryMetaOptions = {}): I
           const doc = cached ?? (await (async () => {
             const url = buildDiscoveryDocUrl(input.apiName, input.version); // validates before fetch
             // T-011: forward the abort signal on the document fetch too.
-            const res = await fetchFn(url, { signal: ctx.abortSignal });
+            const res = await fetchFn(url, {
+              redirect: 'error', signal: ctx.abortSignal });
             if (!res.ok) {
               throw new McpPlatformError('UPSTREAM_ERROR', `Discovery document HTTP ${res.status} for ${input.apiName}/${input.version}`, {
                 retryable: res.status === 429 || (res.status >= 500 && res.status !== 501),

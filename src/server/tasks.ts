@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { IntegrationModule, TaskHandleSummary, ToolDefinition } from '../integrations/types.js';
 import type { ExecutionEngine } from '../engine/execution-engine.js';
 import type { AppLogger } from '../logging/logger.js';
+import { McpPlatformError } from '../engine/errors.js';
 
 /**
  * MCP Tasks extension (2026-07-28): durable handles for long-running Google
@@ -177,7 +178,7 @@ export class McpTaskManager {
     }
   }
 
-  /** Cancel a task via the service's cancel tool when wired; always marks the local handle. Tasks owned by another account are not cancellable. */
+  /** Cancel a task via the service's cancel tool when wired; marks the local handle cancelled only when the upstream cancel succeeds (or no cancel tool exists). Tasks owned by another account are not cancellable. */
   async cancel(taskId: string, engine: ExecutionEngine, accountId?: string): Promise<McpTaskRecord | undefined> {
     const record = this.tasks.get(taskId);
     if (!record) return undefined;
@@ -195,9 +196,15 @@ export class McpTaskManager {
         error = err instanceof Error ? err.message : String(err);
       }
     }
-    record.status = 'cancelled';
     record.updatedAt = Date.now();
-    record.error = error;
+    if (error) {
+      // M-02: upstream cancel failed — do not claim the task was cancelled.
+      record.error = error;
+      this.logger?.warn({ event: 'mcp_task', taskId, cancelled: false, error }, 'LRO task cancel failed upstream');
+      return { ...record };
+    }
+    record.status = 'cancelled';
+    record.error = undefined;
     this.logger?.info({ event: 'mcp_task', taskId, cancelled: true }, 'LRO task cancelled');
     return { ...record, result: upstream ? (upstream as { data?: unknown }).data ?? upstream : undefined };
   }
@@ -291,7 +298,7 @@ export function createTasksModule(deps: TasksModuleDeps): IntegrationModule {
         async handler(input, ctx) {
           const record = await tasks.poll(input.taskId, getEngine(), ctx.accountId);
           if (!record) {
-            return { error: 'NOT_FOUND', message: `Unknown task id: ${input.taskId}` };
+            throw new McpPlatformError('NOT_FOUND', `Unknown task id: ${input.taskId}`);
           }
           return { ...taskRecordView(record), ...(record.result !== undefined ? { lastObservation: record.result } : {}) };
         },
@@ -310,13 +317,18 @@ export function createTasksModule(deps: TasksModuleDeps): IntegrationModule {
         async handler(input, ctx) {
           const existing = tasks.get(input.taskId);
           if (!existing || existing.accountId !== ctx.accountId) {
-            return { error: 'NOT_FOUND', message: `Unknown task id: ${input.taskId}` };
+            throw new McpPlatformError('NOT_FOUND', `Unknown task id: ${input.taskId}`);
           }
           if (existing.status !== 'running') {
             return { cancelled: false, reason: `Task already ${existing.status}` };
           }
           const record = await tasks.cancel(input.taskId, getEngine(), ctx.accountId);
-          return { cancelled: true, ...(record ? taskRecordView(record) : {}) };
+          const cancelled = record?.status === 'cancelled';
+          return {
+            cancelled,
+            ...(record ? taskRecordView(record) : {}),
+            ...(cancelled ? {} : { error: record?.error ?? 'Upstream cancel did not succeed.' }),
+          };
         },
       },
     ],

@@ -19,7 +19,8 @@ docker run --rm -p 127.0.0.1:8080:8080 \
 ### Hardening Checklist
 - Terminate TLS at a reverse proxy (Caddy, Nginx, Cloudflare Tunnel, or Cloud Run) in front of port `8080`.
 - Set a strong `MCP_HTTP_BEARER_TOKEN` — or, for multi-user deployments, `MCP_HTTP_BEARER_TOKENS="alias:token,..."` so each user's requests bind to their own stored Google account (set `MCP_HTTP_PUBLIC_URL` so `/.well-known/oauth-protected-resource` advertises the real URL; unauthorized clients receive `401` + `WWW-Authenticate` per RFC 9728).
-- Enable `MCP_RATE_LIMIT_RPM` (per-client request budget) for any internet-facing deployment; consider `MCP_READ_CACHE_TTL_MS` (e.g. `30000`) to cut read-amplification costs.
+- Enable `MCP_RATE_LIMIT_RPM` (per-client request budget) for any internet-facing deployment; consider `MCP_READ_CACHE_TTL_MS` (e.g. `30000`) to cut read-amplification costs. HTTP deployments default to 120 requests/minute; `MCP_RATE_LIMIT_RPM=0` is rejected when the OAuth authorization server is enabled.
+- **OAuth authorization server exposure:** `MCP_HTTP_OAUTH_SERVER_ENABLED=true` accepts open, unauthenticated client registration with arbitrary HTTPS redirect URIs. Keep it behind a trusted network or allowlisting proxy, and enable `MCP_HTTP_OAUTH_REQUIRE_SIGNED_STATEMENTS=true` and/or `MCP_HTTP_OAUTH_ALLOWED_REDIRECT_HOSTS` before exposing it to untrusted networks.
 - Pin the exposed tool set with `ENABLED_TOOLS` for tenant-scoped deployments (e.g. only Drive + Docs for a content team).
 - Set explicit `MCP_ALLOWED_ORIGINS`.
 - Mount `.data/` on an encrypted persistent volume or swap `TokenStore` for Secret Manager / PostgreSQL in production.

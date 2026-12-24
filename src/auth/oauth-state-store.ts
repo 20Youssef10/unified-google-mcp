@@ -72,7 +72,11 @@ export class FileOAuthStateStore implements OAuthStateStore {
     // instead of silently starting from empty state (a wrong master key or a
     // corrupted file must be a loud, visible failure at startup).
     const snapshot = await decryptEnvelopeToJson<OAuthStateSnapshot>(this.masterKey, AAD, JSON.parse(raw) as EncryptedEnvelope);
-    if (snapshot.v !== 1) return undefined;
+    // M-14: fail closed on an unknown snapshot version instead of silently
+    // dropping every registered client and token.
+    if (snapshot.v !== 1) {
+      throw new Error(`Unsupported OAuth AS state snapshot version "${String((snapshot as { v?: unknown }).v)}"; refusing to start with an unknown format.`);
+    }
     // INFO-002: the injected logger is actually used — state loads/saves are
     // observable in debug-level transport logs.
     this.logger?.debug({ event: 'oauth_state', path: this.filePath }, 'OAuth AS state snapshot loaded');

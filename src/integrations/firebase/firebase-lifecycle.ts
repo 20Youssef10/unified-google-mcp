@@ -75,6 +75,7 @@ export function createFirebaseLifecycleModule(options: FirebaseLifecycleOptions 
       }),
       requiredScopes: [CLOUD_PLATFORM],
       riskLevel: 'write',
+      confirm: true,
       tier: 'extended',
       async handler(input, ctx) {
         const body: Record<string, unknown> = { localId: input.uid };
@@ -216,6 +217,7 @@ export function createFirebaseLifecycleModule(options: FirebaseLifecycleOptions 
       inputSchema: z.object({ project: z.string().min(1), service: z.string().min(1), updateMask: z.string().min(1), enforcementMode: z.enum(['UNSPECIFIED', 'OFF', 'OBSERVATION', 'ENFORCED']).optional() }),
       requiredScopes: [FIREBASE],
       riskLevel: 'write',
+      confirm: true,
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([FIREBASE]);
@@ -232,6 +234,7 @@ export function createFirebaseLifecycleModule(options: FirebaseLifecycleOptions 
       inputSchema: z.object({ parent: z.string().min(1).describe('projects/{p}/apps/{app}.') }),
       requiredScopes: [FIREBASE],
       riskLevel: 'write',
+      confirm: true,
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([FIREBASE]);

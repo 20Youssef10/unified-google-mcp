@@ -47,6 +47,7 @@ export const classicAiExtrasModule: IntegrationModule = {
       requiredScopes: [CLOUD_PLATFORM],
       riskLevel: 'write',
       billable: true,
+      readOnlyHint: true,
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM]);
@@ -72,6 +73,7 @@ export const classicAiExtrasModule: IntegrationModule = {
       requiredScopes: [CLOUD_PLATFORM],
       riskLevel: 'write',
       billable: true,
+      readOnlyHint: true,
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM]);
@@ -93,6 +95,7 @@ export const classicAiExtrasModule: IntegrationModule = {
       requiredScopes: [CLOUD_PLATFORM],
       riskLevel: 'write',
       billable: true,
+      readOnlyHint: true,
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM]);
@@ -140,6 +143,7 @@ export const classicAiExtrasModule: IntegrationModule = {
       requiredScopes: [CLOUD_PLATFORM],
       riskLevel: 'write',
       billable: true,
+      readOnlyHint: true,
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM]);
@@ -213,6 +217,7 @@ export const classicAiExtrasModule: IntegrationModule = {
       requiredScopes: [CLOUD_PLATFORM],
       riskLevel: 'write',
       billable: true,
+      readOnlyHint: true,
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM]);
@@ -235,6 +240,7 @@ export const classicAiExtrasModule: IntegrationModule = {
       requiredScopes: [CLOUD_PLATFORM],
       riskLevel: 'write',
       billable: true,
+      readOnlyHint: true,
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM]);
@@ -251,6 +257,7 @@ export const classicAiExtrasModule: IntegrationModule = {
       requiredScopes: [CLOUD_PLATFORM],
       riskLevel: 'write',
       billable: true,
+      readOnlyHint: true,
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM]);
@@ -267,6 +274,7 @@ export const classicAiExtrasModule: IntegrationModule = {
       requiredScopes: [CLOUD_PLATFORM],
       riskLevel: 'write',
       billable: true,
+      readOnlyHint: true,
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM]);

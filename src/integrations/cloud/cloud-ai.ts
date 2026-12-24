@@ -63,6 +63,7 @@ export function createCloudAiModule(fetchFn: typeof fetch = fetch): IntegrationM
       requiredScopes: [CLOUD_PLATFORM_RO],
       riskLevel: 'write',
       billable: true,
+      readOnlyHint: true,
       tier: 'extended',
       async handler(input, ctx) {
         assertSafeVertexInputs(input.region, input.project, input.model); // SSRF guard before any auth
@@ -142,6 +143,7 @@ export function createCloudAiModule(fetchFn: typeof fetch = fetch): IntegrationM
       requiredScopes: [CLOUD_PLATFORM_RO],
       riskLevel: 'write',
       billable: true,
+      readOnlyHint: true,
       tier: 'extended',
       async handler(input, ctx) {
         assertSafeVertexInputs(input.region, input.project, input.model);
@@ -231,7 +233,7 @@ export function createCloudAiModule(fetchFn: typeof fetch = fetch): IntegrationM
         );
         const response = (res.data.responses ?? [])[0] ?? {};
         if (response.error) {
-          return { error: response.error };
+          throw new McpPlatformError('UPSTREAM_ERROR', `Vision API error: ${JSON.stringify(response.error).slice(0, 300)}`);
         }
         return response;
       },
@@ -248,6 +250,7 @@ export function createCloudAiModule(fetchFn: typeof fetch = fetch): IntegrationM
       requiredScopes: ['https://www.googleapis.com/auth/cloud-language'],
       riskLevel: 'write',
       billable: true,
+      readOnlyHint: true,
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/cloud-language']);
@@ -275,6 +278,7 @@ export function createCloudAiModule(fetchFn: typeof fetch = fetch): IntegrationM
       requiredScopes: ['https://www.googleapis.com/auth/cloud-language'],
       riskLevel: 'write',
       billable: true,
+      readOnlyHint: true,
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/cloud-language']);
@@ -306,6 +310,7 @@ export function createCloudAiModule(fetchFn: typeof fetch = fetch): IntegrationM
       requiredScopes: ['https://www.googleapis.com/auth/cloud-platform'],
       riskLevel: 'write',
       billable: true,
+      readOnlyHint: true,
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/cloud-platform']);
@@ -344,6 +349,7 @@ export function createCloudAiModule(fetchFn: typeof fetch = fetch): IntegrationM
       requiredScopes: [CLOUD_PLATFORM],
       riskLevel: 'write',
       billable: true,
+      readOnlyHint: true,
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM]);

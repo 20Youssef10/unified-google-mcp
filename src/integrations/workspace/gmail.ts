@@ -2,37 +2,11 @@ import { google } from 'googleapis';
 import { z } from 'zod';
 import type { IntegrationModule } from '../types.js';
 import { McpPlatformError } from '../../engine/errors.js';
+import { buildRawMime } from './mail-mime.js';
 
 const GMAIL_READ = 'https://www.googleapis.com/auth/gmail.readonly';
 const GMAIL_MODIFY = 'https://www.googleapis.com/auth/gmail.modify';
 const GMAIL_SEND = 'https://www.googleapis.com/auth/gmail.send';
-
-function buildRawMime(input: {
-  to: string;
-  subject: string;
-  body: string;
-  cc?: string;
-  bcc?: string;
-  inReplyToHeader?: string;
-}): string {
-  const headers: string[] = [
-    `To: ${input.to.replace(/[\r\n]/g, '')}`,
-    `Subject: ${input.subject.replace(/[\r\n]/g, ' ')}`,
-    'MIME-Version: 1.0',
-    'Content-Type: text/plain; charset=utf-8',
-  ];
-  if (input.cc) {
-    headers.push(`Cc: ${input.cc.replace(/[\r\n]/g, '')}`);
-  }
-  if (input.bcc) {
-    headers.push(`Bcc: ${input.bcc.replace(/[\r\n]/g, '')}`);
-  }
-  if (input.inReplyToHeader) {
-    headers.push(`In-Reply-To: ${input.inReplyToHeader.replace(/[\r\n]/g, '')}`);
-    headers.push('References: ' + input.inReplyToHeader.replace(/[\r\n]/g, ''));
-  }
-  return [...headers, '', input.body].join('\r\n');
-}
 
 /** Minimal Gmail MessagePart shape used by extractBodies. */
 interface MessagePartLike {

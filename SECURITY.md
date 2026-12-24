@@ -32,6 +32,13 @@ high-authorisation tool calls. Key controls documented in
 - **Encrypted token store:** AES-256-GCM with AAD, scrypt key derivation, atomic
   `0600` writes, bounded derived-key cache.
 - **OAuth 2.1 authorization server:** PKCE S256, CIMD, single-use codes, refresh
+
+> **Warning:** with `MCP_HTTP_OAUTH_SERVER_ENABLED=true`, client registration is
+> open and accepts arbitrary HTTPS redirect URIs unless you configure
+> `MCP_HTTP_OAUTH_REQUIRE_SIGNED_STATEMENTS=true` and/or
+> `MCP_HTTP_OAUTH_ALLOWED_REDIRECT_HOSTS`. Do not expose the authorization
+> server to untrusted networks without one of those controls or an allowlisting
+> reverse proxy.
   token rotation with family revocation, state persistence.
 - **Least privilege:** `READ_ONLY=true` strips write scopes from OAuth consent at
   login/authorization time; `everything-ro` covers all `[read]` tools. High-blast-radius

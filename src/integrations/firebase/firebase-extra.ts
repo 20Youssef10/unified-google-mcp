@@ -92,6 +92,7 @@ export const firebaseExtraModule: IntegrationModule = {
       }),
       requiredScopes: [FIREBASE_WRITE],
       riskLevel: 'write',
+      confirm: true,
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([FIREBASE_WRITE]);

@@ -323,6 +323,7 @@ export const cloudOpsModule: IntegrationModule = {
       }),
       requiredScopes: [LOGGING_ADMIN],
       riskLevel: 'write',
+      confirm: true,
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([LOGGING_ADMIN]);
@@ -673,6 +674,7 @@ export const cloudOpsModule: IntegrationModule = {
       }),
       requiredScopes: ['https://www.googleapis.com/auth/cloud-platform'],
       riskLevel: 'write',
+      confirm: true,
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/cloud-platform']);
@@ -699,6 +701,7 @@ export const cloudOpsModule: IntegrationModule = {
       }),
       requiredScopes: [CLOUD_PLATFORM],
       riskLevel: 'write',
+      confirm: true,
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM]);
@@ -749,6 +752,7 @@ export const cloudOpsModule: IntegrationModule = {
       }),
       requiredScopes: [CLOUD_PLATFORM],
       riskLevel: 'write',
+      confirm: true,
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM]);

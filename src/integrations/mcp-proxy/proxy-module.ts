@@ -177,10 +177,20 @@ export function createProxyModule(): IntegrationModule {
               name: input.tool,
               arguments: input.arguments as Record<string, unknown>,
             });
+            if (result.isError === true) {
+              const text = Array.isArray(result.content)
+                ? result.content
+                    .map((part) => (part && typeof part === 'object' && 'text' in part ? String((part as { text?: unknown }).text ?? '') : ''))
+                    .join(' ')
+                    .slice(0, 500)
+                : '';
+              throw new McpPlatformError('UPSTREAM_ERROR', `Upstream tool "${input.tool}" returned an error${text ? `: ${text}` : '.'}`, {
+                details: { server: key, tool: input.tool, content: result.content ?? [], structuredContent: result.structuredContent },
+              });
+            }
             return {
               server: key,
               tool: input.tool,
-              isError: result.isError === true,
               content: result.content ?? [],
               structuredContent: result.structuredContent,
             };

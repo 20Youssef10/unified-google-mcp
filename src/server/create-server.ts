@@ -14,10 +14,10 @@ import { ToolPolicyFile } from '../security/tool-policy-file.js';
 import { McpPlatformError } from '../engine/errors.js';
 import { ResponseCache } from '../security/response-cache.js';
 import { getRequestAccount, getRequestTraceContext } from './request-context.js';
-import { registerMcpResources } from './resources.js';
+import { registerMcpResources, ResourceSubscriptionTracker } from './resources.js';
 import { registerMcpPrompts } from './prompts.js';
 import { registerUiResources, uiResultExtras } from './ui-resources.js';
-import type { StreamChunkEvent, GoogleAuthClient } from '../integrations/types.js';
+import type { StreamChunkEvent, GoogleAuthClient, ToolDefinition } from '../integrations/types.js';
 import { gmailModule } from '../integrations/workspace/gmail.js';
 import { driveModule } from '../integrations/workspace/drive.js';
 import { calendarModule, docsModule, sheetsModule } from '../integrations/workspace/docs-sheets-calendar.js';
@@ -114,6 +114,8 @@ export interface SharedPlatform {
   adcManager: AdcAuthManager;
   readonly responseCache: ResponseCache;
   readonly tasks: McpTaskManager;
+  /** P1-9 / C-16: hoisted out of the per-request McpServer so subscriptions survive HTTP requests. */
+  readonly subscriptionTracker: ResourceSubscriptionTracker;
   setChangeNotifier(notifier: PlatformChangeNotifier | undefined): void;
   getChangeNotifier(): PlatformChangeNotifier | undefined;
   notifyToolsChanged(): void;
@@ -161,6 +163,38 @@ function isIdempotentTool(tool: { name: string; riskLevel: string }): boolean {
   if (tool.riskLevel === 'read') return true;
   const tokens = tool.name.split('_').slice(1); // skip the leading "google"
   return tokens.some((token) => IDEMPOTENT_WRITE_VERBS.has(token));
+}
+
+/** Meta tools that make outbound network calls to Google. */
+const META_OPEN_WORLD: ReadonlySet<string> = new Set([
+  'google_meta_discover_apis',
+  'google_meta_inspect_api',
+  'google_meta_invoke_tool',
+]);
+
+/**
+ * S-07 / C-13: the invoke facade can reach every write/destructive tool, so
+ * its annotations are statically conservative; meta tools that call Google
+ * are open-world.
+ */
+function toolAnnotations(tool: { name: string; title: string; riskLevel: string; service: string; readOnlyHint?: boolean }) {
+  if (tool.name === 'google_meta_invoke_tool') {
+    return {
+      title: tool.title,
+      readOnlyHint: false,
+      destructiveHint: true,
+      idempotentHint: false,
+      openWorldHint: true,
+    };
+  }
+  const readOnly = tool.readOnlyHint ?? tool.riskLevel === 'read';
+  return {
+    title: tool.title,
+    readOnlyHint: readOnly,
+    destructiveHint: !readOnly && (tool.riskLevel === 'destructive' || tool.riskLevel === 'external_send'),
+    idempotentHint: readOnly || isIdempotentTool(tool),
+    openWorldHint: tool.service !== 'meta' || META_OPEN_WORLD.has(tool.name),
+  };
 }
 
 /**
@@ -264,6 +298,7 @@ export function createSharedPlatform(options: CreatePlatformOptions): SharedPlat
   });
 
   const taskManager = new McpTaskManager(logger);
+  const subscriptionTracker = new ResourceSubscriptionTracker();
 
   registry.registerModule(createMetaModule(registry, { getEngine: () => engineRef }));
   registry.registerModule(
@@ -391,6 +426,7 @@ export function createSharedPlatform(options: CreatePlatformOptions): SharedPlat
       maxEntries: config.MCP_READ_CACHE_MAX_ENTRIES,
     }),
     tasks: taskManager,
+    subscriptionTracker,
     setChangeNotifier(notifier) {
       changeNotifier = notifier;
     },
@@ -521,6 +557,43 @@ function toolResultEnvelope(toolName: string, structured: unknown) {
   };
 }
 
+/**
+ * P2-1: wrapped input schemas and annotations are deterministic per tool
+ * definition, so they are computed once and reused across the per-request
+ * McpServer builds of the HTTP transport.
+ */
+const wrappedSchemaCache = new WeakMap<ToolDefinition<any>, unknown>();
+const annotationsCache = new WeakMap<ToolDefinition<any>, ReturnType<typeof toolAnnotations>>();
+
+function wrappedSchemaFor(tool: ToolDefinition<any>): unknown {
+  const cached = wrappedSchemaCache.get(tool);
+  if (cached !== undefined) return cached;
+  const wrapped =
+    tool.inputSchema instanceof z.ZodObject
+      ? tool.inputSchema.extend({
+          _account: z.string().optional().describe('Google account alias (defaults to "default" or the HTTP bearer account).'),
+          ...(tool.riskLevel !== 'read'
+            ? {
+                _confirm: z
+                  .boolean()
+                  .optional()
+                  .describe('Explicit confirmation for destructive/external_send/confirm-gated tools (alternative to elicitation).'),
+              }
+            : {}),
+          ...(STREAMING_TOOLS.has(tool.name)
+            ? {
+                _stream: z
+                  .boolean()
+                  .optional()
+                  .describe('Stream each generation chunk live (legacy notifications/message + google/tool_chunk notifications).'),
+              }
+            : {}),
+        })
+      : tool.inputSchema;
+  wrappedSchemaCache.set(tool, wrapped);
+  return wrapped;
+}
+
 export function buildMcpServer(shared: SharedPlatform, options: BuildServerOptions = {}): McpServer {
   const server = new McpServer(
     {
@@ -546,12 +619,16 @@ export function buildMcpServer(shared: SharedPlatform, options: BuildServerOptio
     },
   );
 
-  const resourceTracker = registerMcpResources(server, {
-    engine: shared.engine,
-    oauthManager: shared.oauthManager,
-    registry: shared.registry,
-    resolveAccount: () => getRequestAccount() ?? 'default',
-  });
+  const resourceTracker = registerMcpResources(
+    server,
+    {
+      engine: shared.engine,
+      oauthManager: shared.oauthManager,
+      registry: shared.registry,
+      resolveAccount: () => getRequestAccount() ?? 'default',
+    },
+    shared.subscriptionTracker,
+  );
   registerMcpPrompts(server, { oauthManager: shared.oauthManager });
   registerUiResources(server);
 
@@ -568,43 +645,21 @@ export function buildMcpServer(shared: SharedPlatform, options: BuildServerOptio
      * `_stream` only exists on the two streaming tools. Read-only tools carry
      * none of the extra confirmation/streaming description tokens.
      */
-    const wrappedSchema =
-      tool.inputSchema instanceof z.ZodObject
-        ? tool.inputSchema.extend({
-            _account: z.string().optional().describe('Google account alias (defaults to "default" or the HTTP bearer account).'),
-            ...(tool.riskLevel !== 'read'
-              ? {
-                  _confirm: z
-                    .boolean()
-                    .optional()
-                    .describe('Explicit confirmation for destructive/external_send tools (alternative to elicitation).'),
-                }
-              : {}),
-            ...(STREAMING_TOOLS.has(tool.name)
-              ? {
-                  _stream: z
-                    .boolean()
-                    .optional()
-                    .describe('Stream each generation chunk live (legacy notifications/message + google/tool_chunk notifications).'),
-                }
-              : {}),
-          })
-        : tool.inputSchema;
+    const wrappedSchema = wrappedSchemaFor(tool);
+    let annotations = annotationsCache.get(tool);
+    if (annotations === undefined) {
+      annotations = toolAnnotations(tool);
+      annotationsCache.set(tool, annotations);
+    }
 
     server.registerTool(
       tool.name,
       {
         title: tool.title,
         description: `[${tool.riskLevel}] ${tool.description}`,
-        inputSchema: wrappedSchema,
+        inputSchema: wrappedSchema as z.ZodTypeAny,
         outputSchema: TOOL_OUTPUT_SCHEMA,
-        annotations: {
-          title: tool.title,
-          readOnlyHint: tool.riskLevel === 'read',
-          destructiveHint: tool.riskLevel === 'destructive' || tool.riskLevel === 'external_send',
-          idempotentHint: isIdempotentTool(tool),
-          openWorldHint: tool.service !== 'meta',
-        },
+        annotations,
       },
       async (rawArgs: unknown, ctx: ServerContext) => {
         const args = (rawArgs ?? {}) as Record<string, unknown>;
@@ -657,7 +712,13 @@ export function buildMcpServer(shared: SharedPlatform, options: BuildServerOptio
         const callerSignal = (ctx.mcpReq as { signal?: AbortSignal } | undefined)?.signal;
 
         try {
-          const cacheable = effectiveTool.riskLevel === 'read' && shared.responseCache.enabled;
+          // S-09: policy pre-flight BEFORE the response cache so a hot-reloaded
+          // deny rule cannot be bypassed by a cached read.
+          shared.engine.preflightPolicy(effectiveTool.name, effectiveArgs, args._confirm === true);
+          const cacheable =
+            effectiveTool.riskLevel === 'read' &&
+            effectiveTool.service !== 'meta' &&
+            shared.responseCache.enabled;
           if (cacheable) {
             const cached = shared.responseCache.get(effectiveTool.name, accountId, effectiveArgs);
             if (cached !== undefined) {

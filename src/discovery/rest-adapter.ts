@@ -51,6 +51,9 @@ export function buildApprovedDiscoveryTool(
     }),
     requiredScopes: entry.requiredScopes,
     riskLevel: entry.riskLevel,
+    // C-13: a GET Discovery entry is read-only even when its only accepted
+    // OAuth scope is write-capable (scope breadth ≠ mutation).
+    readOnlyHint: entry.httpMethod === 'GET' || entry.riskLevel === 'read',
     tier: 'generated',
     async handler(input, ctx) {
       const targetUrl = new URL(buildSafeDiscoveryUrl(entry, input.pathParams));
@@ -81,6 +84,7 @@ export function buildApprovedDiscoveryTool(
       }
 
       const res = await fetchFn(targetUrl, {
+        redirect: 'error',
         method: entry.httpMethod,
         headers,
         body: sendBody ? JSON.stringify(input.body) : undefined,

@@ -71,8 +71,6 @@ const MAX_SESSIONS = 5_000;
 export class ResourceSubscriptionTracker {
   private readonly subscriptions = new Map<string, SessionSubscription>();
 
-  constructor(private readonly server: McpServer) {}
-
   subscribe(sessionKey: string, uri: string, accountId: string): void {
     const key = subscriptionKey(sessionKey, accountId);
     let entry = this.subscriptions.get(key);
@@ -125,8 +123,8 @@ export class ResourceSubscriptionTracker {
     return uris;
   }
 
-  registerRequestHandlers(): void {
-    const inner = this.server.server;
+  registerRequestHandlers(server: McpServer): void {
+    const inner = server.server;
     const params = z.object({ uri: z.string().min(1) });
     inner.setRequestHandler(
       'resources/subscribe',
@@ -150,7 +148,11 @@ export class ResourceSubscriptionTracker {
   }
 }
 
-export function registerMcpResources(server: McpServer, deps: ResourceDeps): ResourceSubscriptionTracker {
+export function registerMcpResources(
+  server: McpServer,
+  deps: ResourceDeps,
+  tracker: ResourceSubscriptionTracker = new ResourceSubscriptionTracker(),
+): ResourceSubscriptionTracker {
   const { engine, registry } = deps;
 
   const executeRead = async (toolName: string, rawArgs: Record<string, unknown>): Promise<unknown> => {
@@ -174,7 +176,9 @@ export function registerMcpResources(server: McpServer, deps: ResourceDeps): Res
       }
       const data = await executeRead(binding.toolName, binding.toArgs(params));
       const text = typeof data === 'string' ? data : JSON.stringify(data, null, 2);
-      return { contents: [{ uri: uri.href, mimeType, text }] };
+      // M-03: resource reads carry the same untrusted-content marker as tool
+      // results so prompt injection cannot bypass the tool-layer defence.
+      return { contents: [{ uri: uri.href, mimeType, text, _meta: { untrustedContent: true } }] };
     };
 
   // --- Static meta resources -------------------------------------------------
@@ -359,8 +363,7 @@ export function registerMcpResources(server: McpServer, deps: ResourceDeps): Res
     readThrough({ toolName: 'google_youtube_get_videos', toArgs: (v) => ({ videoIds: [v.videoId ?? ''] }) }),
   );
 
-  const tracker = new ResourceSubscriptionTracker(server);
-  tracker.registerRequestHandlers();
+  tracker.registerRequestHandlers(server);
 
   return tracker;
 }

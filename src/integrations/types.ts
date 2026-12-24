@@ -46,9 +46,9 @@ export interface StreamChunkEvent {
 }
 
 /**
- * Durable MCP Task handle returned by tools that kick off long-running Google
- * operations (Vertex batch prediction / tuning jobs, Document AI batches...).
- * Poll with `google_task_get`, list with `google_task_list`, cancel with
+ * Durable MCP Task handle returned by tools that kick off tracked long-running
+ * Google operations (Vertex batch prediction / tuning jobs). Poll with
+ * `google_task_get`, list with `google_task_list`, cancel with
  * `google_task_cancel`.
  */
 export interface TaskHandleSummary {
@@ -80,6 +80,19 @@ export interface ToolDefinition<TInput extends z.ZodTypeAny = z.ZodTypeAny> {
    * than a state-mutation one.
    */
   billable?: boolean;
+  /**
+   * S-03: require explicit confirmation even when the risk level is `write`.
+   * Used for high-blast-radius actions (code deployment, log sinks, IAM keys,
+   * account takeover primitives) that do not delete anything but can exfiltrate
+   * data or execute arbitrary code.
+   */
+  confirm?: boolean;
+  /**
+   * Optional explicit read-only annotation override (C-13/P2-4). When set,
+   * the MCP `readOnlyHint` reflects actual behaviour rather than the overloaded
+   * riskLevel (which also encodes billing/scope decisions).
+   */
+  readOnlyHint?: boolean;
   handler: (input: z.infer<TInput>, ctx: ExecutionContext) => Promise<unknown>;
 }
 
@@ -105,6 +118,8 @@ export interface NormalisedToolResult {
   };
   /** Present when the tool started a tracked long-running operation. */
   task?: TaskHandleSummary;
+  /** Present when a mutating call was answered from the idempotency store (M-17). */
+  replayed?: boolean;
 }
 
 export interface NormalisedToolError {

@@ -99,6 +99,7 @@ export async function runAuthCli(argv: readonly string[]): Promise<void> {
       try {
         const res = await fetch('https://oauth2.googleapis.com/revoke', {
           method: 'POST',
+          redirect: 'error',
           headers: { 'content-type': 'application/x-www-form-urlencoded' },
           body: new URLSearchParams({ token: upstreamToken }),
         });

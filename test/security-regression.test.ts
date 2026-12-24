@@ -185,11 +185,9 @@ describe('SEC-004 — MCP task account isolation', () => {
     const bobList = await listTool.handler({} as never, { ...baseCtx, accountId: 'bob' } as ExecutionContext);
     expect(bobList).toMatchObject({ count: 0 });
 
-    const bobGet = await getTool.handler({ taskId: handle!.taskId } as never, { ...baseCtx, accountId: 'bob' } as ExecutionContext);
-    expect(bobGet).toMatchObject({ error: 'NOT_FOUND' });
+    await expect(getTool.handler({ taskId: handle!.taskId } as never, { ...baseCtx, accountId: 'bob' } as ExecutionContext)).rejects.toMatchObject({ code: 'NOT_FOUND' });
 
-    const bobCancel = await cancelTool.handler({ taskId: handle!.taskId } as never, { ...baseCtx, accountId: 'bob' } as ExecutionContext);
-    expect(bobCancel).toMatchObject({ error: 'NOT_FOUND' });
+    await expect(cancelTool.handler({ taskId: handle!.taskId } as never, { ...baseCtx, accountId: 'bob' } as ExecutionContext)).rejects.toMatchObject({ code: 'NOT_FOUND' });
     expect(pollCalls).toHaveLength(0); // bob never triggered a poll of alice's job
     void engine;
   });
@@ -430,7 +428,7 @@ describe('SEC-003 — OAuth AS client/token isolation', () => {
 // ---------------------------------------------------------------------------
 describe('BUG-003 — ResourceSubscriptionTracker account scoping', () => {
   it('urisForService never crosses accounts', () => {
-    const tracker = new ResourceSubscriptionTracker({ server: {} } as never);
+    const tracker = new ResourceSubscriptionTracker();
     tracker.subscribe('alice-session', 'gmail://threads/t1', 'alice');
     tracker.subscribe('bob-session', 'gmail://threads/t2', 'bob');
     tracker.subscribe('bob-session', 'gs://bucket/obj', 'bob');

@@ -221,7 +221,7 @@ export function createMetaModule(registry: ToolRegistry, options: MetaModuleOpti
         async handler(input) {
           const tool = registry.getTool(input.tool);
           if (!tool) {
-            return { error: 'NOT_FOUND', message: `Unknown or disabled tool: ${input.tool}` };
+            throw new McpPlatformError('NOT_FOUND', `Unknown or disabled tool: ${input.tool}`);
           }
           return {
             name: tool.name,
@@ -266,12 +266,12 @@ export function createMetaModule(registry: ToolRegistry, options: MetaModuleOpti
         async handler(input, ctx) {
           const engine = options.getEngine?.();
           if (!engine) {
-            return { error: 'POLICY_DENIED', message: 'The invoke facade is not wired to an execution engine in this deployment.' };
+            throw new McpPlatformError('POLICY_DENIED', 'The invoke facade is not wired to an execution engine in this deployment.');
           }
           // Self-recursion guard: the facade invoking itself would recurse
           // indefinitely through the engine pipeline.
           if (input.tool === 'google_meta_invoke_tool') {
-            return { error: 'INVALID_ARGUMENT', message: 'google_meta_invoke_tool cannot invoke itself; pass the target tool name directly.' };
+            throw new McpPlatformError('INVALID_ARGUMENT', 'google_meta_invoke_tool cannot invoke itself; pass the target tool name directly.');
           }
           // Confirmation flows through: when the caller re-invokes with
           // _confirm: true (or answers the elicitation form), ctx.confirmed

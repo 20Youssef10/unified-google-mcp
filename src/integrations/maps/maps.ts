@@ -48,6 +48,7 @@ async function mapsLegacyJson<T extends MapsApiStatusBody>(
   // LOW-001: the API key travels in the X-Goog-Api-Key header instead of the
   // query string, so URLs (and anything logging them) never contain the secret.
   const res = await fetchFn(url, {
+    redirect: 'error',
     signal,
     headers: { 'X-Goog-Api-Key': apiKey },
   });
@@ -125,6 +126,7 @@ export function createMapsModule(fetchFn: typeof fetch = fetch): IntegrationModu
         async handler(input, ctx) {
           const apiKey = requireApiKey(ctx);
           const res = await fetchFn('https://routes.googleapis.com/directions/v2:computeRoutes', {
+            redirect: 'error',
             method: 'POST',
             headers: {
               'content-type': 'application/json',
@@ -168,6 +170,7 @@ export function createMapsModule(fetchFn: typeof fetch = fetch): IntegrationModu
         async handler(input, ctx) {
           const apiKey = requireApiKey(ctx);
           const res = await fetchFn('https://routes.googleapis.com/distanceMatrix/v2:computeRouteMatrix', {
+            redirect: 'error',
             method: 'POST',
             headers: {
               'content-type': 'application/json',
@@ -206,6 +209,7 @@ export function createMapsModule(fetchFn: typeof fetch = fetch): IntegrationModu
         async handler(input, ctx) {
           const apiKey = requireApiKey(ctx);
           const res = await fetchFn('https://places.googleapis.com/v1/places:searchText', {
+            redirect: 'error',
             method: 'POST',
             headers: {
               'content-type': 'application/json',
@@ -252,6 +256,7 @@ export function createMapsModule(fetchFn: typeof fetch = fetch): IntegrationModu
         async handler(input, ctx) {
           const apiKey = requireApiKey(ctx);
           const res = await fetchFn('https://places.googleapis.com/v1/places:searchNearby', {
+            redirect: 'error',
             method: 'POST',
             headers: {
               'content-type': 'application/json',
@@ -297,7 +302,9 @@ export function createMapsModule(fetchFn: typeof fetch = fetch): IntegrationModu
           // H-04: the places.get path is v1/{+name}; encode only the id segment
           // so the slash stays a path separator.
           const placeId = input.placeId.replace(/^places\//, '');
-          const res = await fetchFn(`https://places.googleapis.com/v1/places/${encodeURIComponent(placeId)}`, {
+          const res = await fetchFn(`https://places.googleapis.com/v1/places/${
+            encodeURIComponent(placeId)}`, {
+              redirect: 'error',
             headers: {
               'X-Goog-Api-Key': apiKey,
               'X-Goog-FieldMask': PLACES_DETAILS_FIELDS,
@@ -376,6 +383,7 @@ export function createMapsModule(fetchFn: typeof fetch = fetch): IntegrationModu
         async handler(input, ctx) {
           const apiKey = requireApiKey(ctx);
           const res = await fetchFn('https://addressvalidation.googleapis.com/v1:validateAddress', {
+            redirect: 'error',
             method: 'POST',
             headers: {
               'content-type': 'application/json',

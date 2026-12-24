@@ -1,4 +1,4 @@
-import { readFileSync, statSync } from 'node:fs';
+import { readFileSync, watch, type FSWatcher } from 'node:fs';
 import { z } from 'zod';
 import { McpPlatformError } from '../engine/errors.js';
 
@@ -14,9 +14,18 @@ import { McpPlatformError } from '../engine/errors.js';
  *   }
  * }
  *
- * The file is re-read when its mtime changes (hot reload). An unreadable or
- * invalid file fails closed (every tool call is denied) rather than running
- * without the operator's rules.
+ * The file is watched with `fs.watch` and reloaded on change (no per-call
+ * statSync on the hot path — M-15). `denyArgPatterns` are compiled once at
+ * load time; an invalid regex fails closed as POLICY_DENIED.
+ *
+ * SECURITY NOTE (ReDoS): `denyArgPatterns` are operator-supplied regular
+ * expressions evaluated against the serialised tool arguments. Keep them
+ * simple and anchored; a catastrophic-backtracking pattern can block the
+ * event loop on large inputs. Prefer `maxArgumentBytes` as a first line of
+ * defence.
+ *
+ * An unreadable or invalid file fails closed (every tool call is denied)
+ * rather than running without the operator's rules.
  */
 const RuleSchema = z.object({
   effect: z.enum(['allow', 'deny', 'confirm']).optional(),
@@ -28,33 +37,61 @@ const PolicyFileSchema = z.object({
   tools: z.record(z.string(), RuleSchema).default({}),
 });
 
-export type ToolPolicyRule = z.infer<typeof RuleSchema>;
+export type ToolPolicyRule = z.infer<typeof RuleSchema> & {
+  /** Compiled once at load time (M-15). */
+  denyArgRegexes?: RegExp[];
+};
 export type ToolPolicyRules = Record<string, ToolPolicyRule>;
 
 export class ToolPolicyFile {
   private rules: ToolPolicyRules = {};
-  private lastMtimeMs = -1;
+  private loadError: string | undefined;
+  private watcher?: FSWatcher;
 
-  constructor(private readonly filePath: string) {}
-
-  /** Load (and hot-reload on mtime change). Throws POLICY_DENIED on invalid content. */
-  current(): ToolPolicyRules {
+  constructor(private readonly filePath: string) {
+    this.reload();
     try {
-      const stat = statSync(this.filePath);
-      if (stat.mtimeMs !== this.lastMtimeMs) {
-        const raw = readFileSync(this.filePath, 'utf8');
-        const parsed = PolicyFileSchema.safeParse(JSON.parse(raw));
-        if (!parsed.success) {
-          throw new Error(parsed.error.message);
-        }
-        this.rules = parsed.data.tools;
-        this.lastMtimeMs = stat.mtimeMs;
-      }
-      return this.rules;
-    } catch (err) {
-      if (err instanceof McpPlatformError) throw err;
-      throw new McpPlatformError('POLICY_DENIED', `Per-tool policy file could not be loaded and failed closed: ${(err as Error).message}`);
+      this.watcher = watch(this.filePath, { persistent: false }, () => this.reload());
+      this.watcher.on('error', () => undefined);
+      this.watcher.unref?.();
+    } catch {
+      // Watching is best-effort (the file may not exist yet); reload errors
+      // still fail closed on the next call.
     }
+  }
+
+  private reload(): void {
+    try {
+      const raw = readFileSync(this.filePath, 'utf8');
+      const parsed = PolicyFileSchema.safeParse(JSON.parse(raw));
+      if (!parsed.success) {
+        throw new Error(parsed.error.message);
+      }
+      const compiled: ToolPolicyRules = {};
+      for (const [toolName, rule] of Object.entries(parsed.data.tools)) {
+        const denyArgRegexes = rule.denyArgPatterns?.map((pattern) => new RegExp(pattern));
+        compiled[toolName] = { ...rule, ...(denyArgRegexes ? { denyArgRegexes } : {}) };
+      }
+      this.rules = compiled;
+      this.loadError = undefined;
+    } catch (err) {
+      this.loadError = `Per-tool policy file could not be loaded and failed closed: ${(err as Error).message}`;
+      this.rules = {};
+    }
+  }
+
+  /** Close the watcher (tests / shutdown). */
+  close(): void {
+    this.watcher?.close();
+    this.watcher = undefined;
+  }
+
+  /** Return the current compiled rules. Throws POLICY_DENIED on invalid content. */
+  current(): ToolPolicyRules {
+    if (this.loadError) {
+      throw new McpPlatformError('POLICY_DENIED', this.loadError);
+    }
+    return this.rules;
   }
 }
 
@@ -78,10 +115,19 @@ export function enforceToolPolicyRule(
       );
     }
   }
-  if (rule.denyArgPatterns?.length) {
+  if (rule.denyArgRegexes?.length || rule.denyArgPatterns?.length) {
     const serialised = JSON.stringify(args);
-    for (const pattern of rule.denyArgPatterns) {
-      if (new RegExp(pattern).test(serialised)) {
+    let regexes: RegExp[];
+    try {
+      regexes = rule.denyArgRegexes ?? (rule.denyArgPatterns ?? []).map((pattern) => new RegExp(pattern));
+    } catch (err) {
+      throw new McpPlatformError(
+        'POLICY_DENIED',
+        `Invalid denyArgPatterns regex for "${toolName}": ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+    for (const regex of regexes) {
+      if (regex.test(serialised)) {
         throw new McpPlatformError('POLICY_DENIED', `Arguments for "${toolName}" match a denied pattern in the per-tool policy file.`);
       }
     }

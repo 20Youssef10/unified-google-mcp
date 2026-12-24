@@ -41,7 +41,8 @@ export function createMapsExtraModule(fetchFn: typeof fetch = fetch): Integratio
           url.searchParams.set('location', `${input.latitude},${input.longitude}`);
           url.searchParams.set('radius', String(input.radius));
           url.searchParams.set('source', 'default');
-          const res = await fetchFn(url, { signal: ctx.abortSignal, headers: { 'X-Goog-Api-Key': apiKey } });
+          const res = await fetchFn(url, {
+            redirect: 'error', signal: ctx.abortSignal, headers: { 'X-Goog-Api-Key': apiKey } });
           if (!res.ok) {
             throw new McpPlatformError('UPSTREAM_ERROR', `Street View metadata HTTP ${res.status}`);
           }
@@ -78,7 +79,8 @@ export function createMapsExtraModule(fetchFn: typeof fetch = fetch): Integratio
           const url = new URL('https://weather.googleapis.com/v1/currentConditions:lookup');
           url.searchParams.set('location.latitude', String(input.latitude));
           url.searchParams.set('location.longitude', String(input.longitude));
-          const res = await fetchFn(url, { signal: ctx.abortSignal, headers: { 'X-Goog-Api-Key': apiKey } });
+          const res = await fetchFn(url, {
+            redirect: 'error', signal: ctx.abortSignal, headers: { 'X-Goog-Api-Key': apiKey } });
           if (!res.ok) {
             const detail = await res.text().catch(() => '');
             throw new McpPlatformError(
@@ -106,6 +108,7 @@ export function createMapsExtraModule(fetchFn: typeof fetch = fetch): Integratio
           const apiKey = requireApiKey(ctx);
           const url = new URL('https://airquality.googleapis.com/v1/currentConditions:lookup');
           const res = await fetchFn(url, {
+            redirect: 'error',
             method: 'POST',
             headers: { 'content-type': 'application/json', 'X-Goog-Api-Key': apiKey },
             body: JSON.stringify({
@@ -146,7 +149,8 @@ export function createMapsExtraModule(fetchFn: typeof fetch = fetch): Integratio
           url.searchParams.set('location.longitude', String(input.longitude));
           url.searchParams.set('days', String(input.days));
           url.searchParams.set('languageCode', 'en');
-          const res = await fetchFn(url, { signal: ctx.abortSignal, headers: { 'X-Goog-Api-Key': apiKey } });
+          const res = await fetchFn(url, {
+            redirect: 'error', signal: ctx.abortSignal, headers: { 'X-Goog-Api-Key': apiKey } });
           if (!res.ok) {
             const detail = await res.text().catch(() => '');
             throw new McpPlatformError('UPSTREAM_ERROR', `Pollen API HTTP ${res.status}: ${detail.slice(0, 200)}`);

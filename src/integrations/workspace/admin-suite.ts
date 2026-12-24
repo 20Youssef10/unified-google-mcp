@@ -359,6 +359,7 @@ export const classroomModule: IntegrationModule = {
       }),
       requiredScopes: ['https://www.googleapis.com/auth/classroom.coursework.students'],
       riskLevel: 'write',
+      confirm: true,
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/classroom.coursework.students']);
@@ -535,6 +536,7 @@ export const classroomModule: IntegrationModule = {
       }),
       requiredScopes: ['https://www.googleapis.com/auth/classroom.coursework.students'],
       riskLevel: 'write',
+      confirm: true,
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/classroom.coursework.students']);

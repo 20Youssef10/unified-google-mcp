@@ -145,7 +145,7 @@ export const workspaceCompletenessModule: IntegrationModule = {
         sendNotificationEmail: z.boolean().default(true),
       }),
       requiredScopes: [DRIVE_RW],
-      riskLevel: 'write',
+      riskLevel: 'external_send',
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([DRIVE_RW]);
@@ -167,7 +167,7 @@ export const workspaceCompletenessModule: IntegrationModule = {
         transferOwnership: z.boolean().optional(),
       }),
       requiredScopes: [DRIVE_RW],
-      riskLevel: 'write',
+      riskLevel: 'external_send',
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([DRIVE_RW]);

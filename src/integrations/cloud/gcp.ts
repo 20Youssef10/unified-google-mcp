@@ -114,6 +114,10 @@ export const cloudStorageModule: IntegrationModule = {
           { signal: ctx.abortSignal, responseType: 'arraybuffer' },
         );
         const buf = Buffer.isBuffer(res.data) ? res.data : Buffer.from(String(res.data), 'utf8');
+        // L-13: TOCTOU guard — the object may have grown after the metadata check.
+        if (buf.length > MAX_INLINE_BYTES) {
+          throw new McpPlatformError('INVALID_ARGUMENT', `Object too large to inline (${buf.length} bytes > 4 MB).`);
+        }
         const contentType = String(meta.data.contentType ?? '');
         const isText = contentType.startsWith('text/') ||
           contentType === 'application/json' ||
@@ -289,6 +293,7 @@ export const bigqueryModule: IntegrationModule = {
       requiredScopes: [BQ_READ],
       riskLevel: 'write',
       billable: true,
+      readOnlyHint: true,
       tier: 'core',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([BQ_READ]);

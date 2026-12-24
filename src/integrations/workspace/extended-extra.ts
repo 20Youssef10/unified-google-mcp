@@ -328,6 +328,7 @@ export const workspaceExtrasModule: IntegrationModule = {
       }),
       requiredScopes: [CHAT_SPACES],
       riskLevel: 'write',
+      confirm: true,
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CHAT_SPACES]);
@@ -695,7 +696,9 @@ export const workspaceExtrasModule: IntegrationModule = {
         // H-08: the Keep v1 Note schema has `title` at the note level and its
         // Section (`body`) has only `list` and `text` — there is no body.title.
         const mask = [input.title ? 'title' : null, input.text ? 'body.text' : null].filter(Boolean).join(',');
-        const updateRes = await fetchFn(`https://keep.googleapis.com/v1/${input.name}?updateMask=${encodeURIComponent(mask)}`, {
+        const updateRes = await fetchFn(`https://keep.googleapis.com/v1/${
+          input.name}?updateMask=${encodeURIComponent(mask)}`, {
+            redirect: 'error',
           method: 'PATCH',
           headers: { ...headersToRecord(headers), 'content-type': 'application/json' },
           body: JSON.stringify({
@@ -735,7 +738,9 @@ export const workspaceExtrasModule: IntegrationModule = {
         }
         // H-08: updateMask=state with { state: 'ARCHIVED' | 'PINNED_AND_LISTED' }
         // was rejected — Keep's Note schema has `trashed`/`trashTime`, not `state`.
-        const trashRes = await fetchFn(`https://keep.googleapis.com/v1/${input.name}?updateMask=trashed`, {
+        const trashRes = await fetchFn(`https://keep.googleapis.com/v1/${
+          input.name}?updateMask=trashed`, {
+            redirect: 'error',
           method: 'PATCH',
           headers: { ...headersToRecord(headers), 'content-type': 'application/json' },
           body: JSON.stringify({ trashed: input.trashed }),
@@ -828,7 +833,7 @@ export const workspaceExtrasModule: IntegrationModule = {
         );
         const error = (res.data as { error?: unknown }).error;
         if (error) {
-          return { error, done: true };
+          throw new McpPlatformError('UPSTREAM_ERROR', `Apps Script error: ${JSON.stringify(error).slice(0, 300)}`);
         }
         return res.data;
       },
@@ -845,6 +850,7 @@ export const workspaceExtrasModule: IntegrationModule = {
       }),
       requiredScopes: [SCRIPT_PROJECTS],
       riskLevel: 'write',
+      confirm: true,
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([SCRIPT_PROJECTS]);
@@ -907,6 +913,7 @@ export const workspaceExtrasModule: IntegrationModule = {
       }),
       requiredScopes: [SCRIPT_PROJECTS],
       riskLevel: 'write',
+      confirm: true,
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([SCRIPT_PROJECTS]);
@@ -1023,6 +1030,7 @@ export const workspaceExtrasModule: IntegrationModule = {
       }),
       requiredScopes: [CLOUD_IDENTITY],
       riskLevel: 'write',
+      confirm: true,
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_IDENTITY]);

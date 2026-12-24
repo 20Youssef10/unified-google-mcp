@@ -454,6 +454,7 @@ export const vertexAiModule: IntegrationModule = {
       requiredScopes: [CLOUD_PLATFORM_RO],
       riskLevel: 'write',
       billable: true,
+      readOnlyHint: true,
       tier: 'extended',
       async handler(input, ctx) {
         // M-02: validate region/project/model exactly like the streaming sibling

@@ -121,6 +121,11 @@ export const driveModule: IntegrationModule = {
         const buf = Buffer.isBuffer(res.data)
           ? res.data
           : Buffer.from(String(res.data), 'utf8');
+        // L-13: TOCTOU guard — the media payload may have grown after the
+        // metadata size check; refuse to inline an oversized buffer.
+        if (buf.length > MAX_EXPORT_BYTES) {
+          throw new McpPlatformError('INVALID_ARGUMENT', `File too large to inline (${buf.length} bytes > 8 MB).`);
+        }
         const printable = EXPORTABLE_TEXT_MIME_PREFIXES.some((p) => mime.startsWith(p)) || Boolean(exportMime);
         if (!printable && !mime.startsWith('text/')) {
           return {

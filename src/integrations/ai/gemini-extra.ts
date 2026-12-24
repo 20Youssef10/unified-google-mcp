@@ -42,6 +42,7 @@ export function createGeminiExtraModule(fetchFn: typeof fetch = fetch, apiKeyOve
         requiredScopes: [],
         riskLevel: 'write',
       billable: true,
+      readOnlyHint: true,
         tier: 'extended',
         async handler(input, ctx) {
           const apiKey = resolveKey(ctx);
@@ -51,6 +52,7 @@ export function createGeminiExtraModule(fetchFn: typeof fetch = fetch, apiKeyOve
           const url = new URL(`${GEMINI_BASE}/models/${encodeURIComponent(input.model)}:streamGenerateContent`);
           url.searchParams.set('alt', 'sse');
           const res = await fetchFn(url, {
+            redirect: 'error',
             method: 'POST',
             headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
             body: JSON.stringify({
@@ -110,7 +112,9 @@ export function createGeminiExtraModule(fetchFn: typeof fetch = fetch, apiKeyOve
         tier: 'extended',
         async handler(input, ctx) {
           const apiKey = resolveKey(ctx);
-          const res = await fetchFn(`${GEMINI_BASE}/models/${encodeURIComponent(input.model)}:countTokens`, {
+          const res = await fetchFn(`${
+            GEMINI_BASE}/models/${encodeURIComponent(input.model)}:countTokens`, {
+              redirect: 'error',
             method: 'POST',
             headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
             body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: input.prompt }] }] }),
@@ -137,7 +141,8 @@ export function createGeminiExtraModule(fetchFn: typeof fetch = fetch, apiKeyOve
           const apiKey = resolveKey(ctx);
           const url = new URL(`${GEMINI_BASE}/files`);
           url.searchParams.set('pageSize', String(input.pageSize));
-          const res = await fetchFn(url, { headers: { 'x-goog-api-key': apiKey }, signal: ctx.abortSignal });
+          const res = await fetchFn(url, {
+            redirect: 'error', headers: { 'x-goog-api-key': apiKey }, signal: ctx.abortSignal });
           if (!res.ok) {
             throw new McpPlatformError('UPSTREAM_ERROR', `Gemini files API HTTP ${res.status}`);
           }
@@ -159,7 +164,9 @@ export function createGeminiExtraModule(fetchFn: typeof fetch = fetch, apiKeyOve
         tier: 'extended',
         async handler(input, ctx) {
           const apiKey = resolveKey(ctx);
-          const res = await fetchFn(`${GEMINI_BASE}/${input.fileUri}`, {
+          const res = await fetchFn(`${
+            GEMINI_BASE}/${input.fileUri}`, {
+              redirect: 'error',
             headers: { 'x-goog-api-key': apiKey },
             signal: ctx.abortSignal,
           });
@@ -182,10 +189,13 @@ export function createGeminiExtraModule(fetchFn: typeof fetch = fetch, apiKeyOve
         requiredScopes: [],
         riskLevel: 'write',
       billable: true,
+      readOnlyHint: true,
         tier: 'extended',
         async handler(input, ctx) {
           const apiKey = resolveKey(ctx);
-          const res = await fetchFn(`${GEMINI_BASE}/models/${encodeURIComponent(input.model)}:generateContent`, {
+          const res = await fetchFn(`${
+            GEMINI_BASE}/models/${encodeURIComponent(input.model)}:generateContent`, {
+              redirect: 'error',
             method: 'POST',
             headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
             body: JSON.stringify({

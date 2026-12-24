@@ -1,4 +1,4 @@
-import { appendFileSync, mkdirSync } from 'node:fs';
+import { appendFile, mkdir } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
 /**
@@ -134,23 +134,56 @@ export class MetricsCollector {
 }
 
 /**
- * Best-effort JSONL audit sink. Appends one JSON line per record and creates
- * the parent directory on demand. Never throws — audit retention failure must
- * not break tool execution (the Pino audit log still carries the record).
+ * Best-effort JSONL audit sink (P2-8 / L-10). Records are buffered and
+ * appended asynchronously in batches (no event-loop blocking on the tool hot
+ * path), with `0600` file permissions. Never throws — audit retention failure
+ * must not break tool execution (the Pino audit log still carries the record).
+ *
+ * Rotation is the operator's responsibility: point MCP_AUDIT_SINK_PATH at a
+ * log-rotated location (e.g. logrotate copytruncate) or an external agent.
  */
 export class AuditSink {
   private readonly filePath: string;
+  private buffer: string[] = [];
+  private flushTimer?: ReturnType<typeof setTimeout>;
+  private flushing: Promise<void> = Promise.resolve();
+
   constructor(filePath: string) {
     this.filePath = filePath;
   }
 
   write(record: Record<string, unknown>): void {
     try {
-      mkdirSync(dirname(this.filePath), { recursive: true });
-      appendFileSync(this.filePath, JSON.stringify(record) + '\n', 'utf8');
+      this.buffer.push(JSON.stringify(record) + '\n');
+      if (this.flushTimer === undefined) {
+        this.flushTimer = setTimeout(() => {
+          this.flushTimer = undefined;
+          void this.flush();
+        }, 100);
+        this.flushTimer.unref?.();
+      }
     } catch {
       // best-effort only
     }
+  }
+
+  /** Flush buffered records to disk (awaited by tests / shutdown). */
+  flush(): Promise<void> {
+    if (this.flushTimer !== undefined) {
+      clearTimeout(this.flushTimer);
+      this.flushTimer = undefined;
+    }
+    const lines = this.buffer.splice(0);
+    if (lines.length === 0) return this.flushing;
+    this.flushing = this.flushing.then(async () => {
+      try {
+        await mkdir(dirname(this.filePath), { recursive: true });
+        await appendFile(this.filePath, lines.join(''), { encoding: 'utf8', mode: 0o600 });
+      } catch {
+        // best-effort only
+      }
+    });
+    return this.flushing;
   }
 }
 
@@ -193,8 +226,10 @@ export async function exportMetricsOtlp(endpoint: string, metrics: MetricsCollec
     };
     const res = await fetch(endpoint, {
       method: 'POST',
+      redirect: 'error',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(10_000),
     });
     return res.ok;
   } catch {

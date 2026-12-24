@@ -78,6 +78,7 @@ interface PendingAuthorization {
   originalState: string;
   codeChallenge: string;
   scope: string;
+  resource: string;
   accountAlias: string;
   googleCodeVerifier: string;
   createdAt: number;
@@ -88,6 +89,7 @@ interface AuthorizationCodeRecord {
   redirectUri: string;
   codeChallenge: string;
   scope: string;
+  resource: string;
   accountAlias: string;
   expiresAt: number;
   used: boolean;
@@ -97,6 +99,8 @@ export interface LocalAccessToken {
   accountAlias: string;
   clientId: string;
   scopes: string[];
+  /** RFC 8707 resource audience (P1-2). */
+  resource?: string;
   expiresAt: number;
 }
 
@@ -104,6 +108,7 @@ interface RefreshTokenRecord {
   accountAlias: string;
   clientId: string;
   scopes: string[];
+  resource?: string;
   expiresAt: number;
   revoked: boolean;
 }
@@ -144,6 +149,12 @@ export interface GoogleRelay {
    * deleted client's stored Google refresh tokens (T-003).
    */
   deleteAccount?(accountId: string): Promise<void>;
+  /**
+   * S-11: revoke the upstream Google grant for an account alias (POST to
+   * https://oauth2.googleapis.com/revoke). Called on token revocation and on
+   * OAuth client deletion.
+   */
+  revokeUpstream?(accountId: string): Promise<boolean | void>;
 }
 
 export interface AuthorizationServerOptions {
@@ -174,6 +185,25 @@ export interface AuthorizationServerOptions {
   softwareStatementJwks?: unknown;
   /** Optional human-readable documentation URL advertised in RFC 8414 metadata (service_documentation). */
   serviceDocumentationUrl?: string;
+  /**
+   * P1-2 / C-05: canonical MCP resource URI (RFC 8707). When set, authorize
+   * and token requests must carry a matching `resource` parameter and issued
+   * tokens are audience-bound to it.
+   */
+  mcpResourceUrl?: string;
+  /**
+   * P1-1 / S-05: operator-configured redirect host allowlist. When non-empty,
+   * every registered redirect URI must use one of these hosts.
+   */
+  allowedRedirectHosts?: readonly string[];
+  /**
+   * S-05: require a signed software statement (verified against the trusted
+   * publisher JWKS) for CIMD onboarding and reject unsigned dynamic
+   * registration.
+   */
+  requireSignedStatements?: boolean;
+  /** P1-1: fetch implementation for CIMD metadata documents (test seam). */
+  cimdFetch?: typeof fetch;
   /** Fired after a successful token revocation / client deletion — wired by the HTTP transport to purge cached account data. */
   onTokensRevoked?: (accountAlias: string) => void;
 }
@@ -343,6 +373,11 @@ export class OAuthAuthorizationServer {
   private readonly stateStore?: OAuthStateStore;
   private readonly softwareStatementJwks?: unknown;
   private readonly serviceDocumentationUrl?: string;
+  private readonly mcpResourceUrl?: string;
+  private readonly allowedRedirectHosts: readonly string[];
+  private readonly requireSignedStatements: boolean;
+  private readonly cimdFetch: typeof fetch;
+  private readonly cimdCache = new Map<string, { doc: Record<string, unknown>; expiresAt: number }>();
   private readonly onTokensRevoked?: (accountAlias: string) => void;
   private persistTimer?: ReturnType<typeof setTimeout>;
   private sweepTimer?: ReturnType<typeof setInterval> | undefined;
@@ -370,6 +405,10 @@ export class OAuthAuthorizationServer {
     this.stateStore = options.stateStore;
     this.softwareStatementJwks = options.softwareStatementJwks;
     this.serviceDocumentationUrl = options.serviceDocumentationUrl;
+    this.mcpResourceUrl = options.mcpResourceUrl;
+    this.allowedRedirectHosts = options.allowedRedirectHosts ?? [];
+    this.requireSignedStatements = options.requireSignedStatements ?? false;
+    this.cimdFetch = options.cimdFetch ?? ((input, init) => globalThis.fetch(input, init));
     this.onTokensRevoked = options.onTokensRevoked;
     this.startSweep();
   }
@@ -573,6 +612,7 @@ export class OAuthAuthorizationServer {
       token_endpoint: `${this.baseUrl}/oauth/token`,
       // 2026-07-28 CIMD: metadata-document client onboarding (the preferred path).
       client_metadata_endpoint: `${this.baseUrl}/oauth/client-metadata`,
+      client_id_metadata_document_supported: true,
       // RFC 7591 dynamic registration (deprecated in 2026-07-28; kept for legacy clients).
       registration_endpoint: `${this.baseUrl}/oauth/register`,
       revocation_endpoint: `${this.baseUrl}/oauth/revoke`,
@@ -589,6 +629,137 @@ export class OAuthAuthorizationServer {
 
   // ---------------------------------------------------- CIMD (2026-07-28)
 
+  private isAllowedRedirect(raw: string): boolean {
+    if (!isValidRedirectUri(raw)) return false;
+    if (this.allowedRedirectHosts.length === 0) return true;
+    try {
+      const uri = new URL(raw);
+      return this.allowedRedirectHosts.includes(uri.hostname);
+    } catch {
+      return false;
+    }
+  }
+
+  /** True when a client_id is an HTTPS URL with a path (CIMD draft). */
+  private isCimdUrl(clientId: string): boolean {
+    if (clientId.length > 2048) return false;
+    try {
+      const uri = new URL(clientId);
+      return (
+        uri.protocol === 'https:' &&
+        !uri.username &&
+        !uri.password &&
+        !uri.hash &&
+        uri.pathname.length > 1
+      );
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * P1-1: fetch and validate a Client ID Metadata Document at the client_id
+   * URL. Timeout 5 s, 64 kB cap, cached with a short TTL (or Cache-Control
+   * max-age capped at 5 min).
+   */
+  private async fetchCimdDocument(clientId: string): Promise<{ doc: Record<string, unknown> } | { error: string }> {
+    const cached = this.cimdCache.get(clientId);
+    if (cached && cached.expiresAt > this.clock()) {
+      return { doc: cached.doc };
+    }
+    let text: string;
+    let maxAgeSeconds = 300;
+    try {
+      const res = await this.cimdFetch(clientId, {
+        method: 'GET',
+        headers: { accept: 'application/json' },
+        redirect: 'error',
+        signal: AbortSignal.timeout(5_000),
+      });
+      if (!res.ok) return { error: `The client metadata document at ${clientId} returned HTTP ${res.status}.` };
+      const declaredLength = Number(res.headers?.get?.('content-length') ?? '0');
+      if (Number.isFinite(declaredLength) && declaredLength > 64 * 1024) {
+        return { error: 'The client metadata document exceeds the 64 kB size cap.' };
+      }
+      text = await res.text();
+      if (Buffer.byteLength(text, 'utf8') > 64 * 1024) {
+        return { error: 'The client metadata document exceeds the 64 kB size cap.' };
+      }
+      const cacheControl = res.headers?.get?.('cache-control') ?? '';
+      const maxAge = /max-age=(\d+)/i.exec(cacheControl);
+      if (maxAge) maxAgeSeconds = Math.min(300, Math.max(0, Number(maxAge[1])));
+    } catch (err) {
+      return { error: `The client metadata document at ${clientId} could not be fetched: ${err instanceof Error ? err.message : String(err)}` };
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      return { error: 'The client metadata document is not valid JSON.' };
+    }
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return { error: 'The client metadata document must be a JSON object.' };
+    }
+    const doc = parsed as Record<string, unknown>;
+    if (doc.client_id !== clientId) {
+      return { error: 'The client metadata document client_id does not match the client_id URL exactly.' };
+    }
+    if (typeof doc.client_name !== 'string' || doc.client_name.length === 0) {
+      return { error: 'The client metadata document must contain client_name.' };
+    }
+    if (!Array.isArray(doc.redirect_uris) || doc.redirect_uris.length === 0) {
+      return { error: 'The client metadata document must contain redirect_uris.' };
+    }
+    this.cimdCache.set(clientId, { doc, expiresAt: this.clock() + maxAgeSeconds * 1000 });
+    return { doc };
+  }
+
+  /** Resolve a client for /oauth/authorize, fetching a CIMD document for a URL-shaped client_id (P1-1). */
+  private async resolveClientForAuthorize(clientId: string): Promise<RegisteredClient | undefined> {
+    const existing = this.clients.get(clientId);
+    if (existing) return existing;
+    if (!this.isCimdUrl(clientId)) return undefined;
+    const fetched = await this.fetchCimdDocument(clientId);
+    if ('error' in fetched) {
+      this.logger.warn({ event: 'oauth_as', clientId, error: fetched.error }, 'CIMD document fetch failed at authorize');
+      return undefined;
+    }
+    const doc = fetched.doc;
+    const softwareStatement = typeof doc.software_statement === 'string' ? doc.software_statement : undefined;
+    if (this.requireSignedStatements) {
+      if (!softwareStatement || !this.softwareStatementJwks) return undefined;
+      const verified = verifySoftwareStatement(softwareStatement, this.softwareStatementJwks, () => this.clock());
+      if (!verified.ok) return undefined;
+    }
+    const redirectUrisRaw = doc.redirect_uris;
+    if (!Array.isArray(redirectUrisRaw) || redirectUrisRaw.length === 0 || redirectUrisRaw.length > 8) return undefined;
+    const redirectUris: string[] = [];
+    for (const raw of redirectUrisRaw) {
+      if (typeof raw !== 'string' || !this.isAllowedRedirect(raw)) return undefined;
+      redirectUris.push(raw);
+    }
+    if (this.clients.size >= MAX_CLIENTS) {
+      this.logger.warn({ event: 'oauth_as', clientId }, 'CIMD onboarding rejected: client capacity reached');
+      return undefined;
+    }
+    const client: RegisteredClient = {
+      clientId,
+      clientName: typeof doc.client_name === 'string' ? doc.client_name.slice(0, CLIENT_NAME_MAX) : undefined,
+      redirectUris,
+      grantTypes: ['authorization_code', 'refresh_token'],
+      tokenEndpointAuthMethod: 'none',
+      registrationAccessToken: '',
+      registrationAccessTokenHash: sha256Hex(base64url(randomBytes(32))),
+      createdAt: this.clock(),
+      origin: 'cimd',
+      softwareStatementBound: Boolean(softwareStatement),
+    };
+    this.clients.set(clientId, client);
+    this.logger.info({ event: 'oauth_as', clientId, cimd: true, signed: Boolean(softwareStatement) }, 'OAuth client onboarded from CIMD document at authorize');
+    this.schedulePersist();
+    return client;
+  }
+
   /**
    * Client ID Metadata Document onboarding: the client self-asserts its
    * identity via a metadata document (optionally a JWS-signed software
@@ -598,12 +769,28 @@ export class OAuthAuthorizationServer {
    * token is issued, and clients authenticate at runtime with PKCE only.
    * Re-posting the document updates the client when it was created via CIMD;
    * DCR-created clients are rejected here to prevent cross-protocol hijacks.
+   *
+   * P1-1: when client_id is an HTTPS URL with a path, the authorization
+   * server fetches and validates the metadata document at that URL per the
+   * CIMD draft. Opaque client_ids remain supported as a documented vendor
+   * extension via this POST endpoint.
    */
   async registerClientMetadata(body: unknown): Promise<OAuthRouteResponse> {
     if (body === null || typeof body !== 'object' || Array.isArray(body)) {
       return errorJson(400, 'invalid_client_metadata', 'The client metadata document must be a JSON object.');
     }
-    const doc = { ...(body as Record<string, unknown>) };
+    let doc = { ...(body as Record<string, unknown>) };
+
+    // P1-1: URL-shaped client_id → fetch the document at that URL and treat it
+    // as authoritative (the POST body is only kept for a software_statement).
+    const rawUrlClientId = doc.client_id;
+    if (typeof rawUrlClientId === 'string' && this.isCimdUrl(rawUrlClientId)) {
+      const fetched = await this.fetchCimdDocument(rawUrlClientId);
+      if ('error' in fetched) {
+        return errorJson(400, 'invalid_client_metadata', fetched.error);
+      }
+      doc = { ...fetched.doc, ...(typeof doc.software_statement === 'string' ? { software_statement: doc.software_statement } : {}) };
+    }
 
     // Optional signed software statement — verified against the SERVER's
     // trusted publisher JWKS (never the client-supplied jwks document, which
@@ -627,6 +814,13 @@ export class OAuthAuthorizationServer {
       if (statementPayload.redirect_uris) doc.redirect_uris = statementPayload.redirect_uris;
       if (statementPayload.client_name) doc.client_name = statementPayload.client_name;
       if (statementPayload.grant_types) doc.grant_types = statementPayload.grant_types;
+    }
+    if (this.requireSignedStatements && !softwareStatement) {
+      return errorJson(
+        400,
+        'invalid_software_statement',
+        'This authorization server requires a signed software_statement for client onboarding (MCP_HTTP_OAUTH_REQUIRE_SIGNED_STATEMENTS=true).',
+      );
     }
 
     const clientIdRaw = doc.client_id;
@@ -657,8 +851,8 @@ export class OAuthAuthorizationServer {
     }
     const redirectUris: string[] = [];
     for (const raw of redirectUrisRaw) {
-      if (typeof raw !== 'string' || !isValidRedirectUri(raw)) {
-        return errorJson(400, 'invalid_redirect_uri', 'redirect_uris must be https or loopback http URLs.');
+      if (typeof raw !== 'string' || !this.isAllowedRedirect(raw)) {
+        return errorJson(400, 'invalid_redirect_uri', 'redirect_uris must be https or loopback http URLs (and match any configured host allowlist).');
       }
       redirectUris.push(raw);
     }
@@ -704,6 +898,9 @@ export class OAuthAuthorizationServer {
 
     const registrationAccessToken =
       existing && existing.registrationAccessToken.length > 0 ? existing.registrationAccessToken : base64url(randomBytes(32));
+    if (!existing && this.clients.size >= MAX_CLIENTS) {
+      return errorJson(429, 'temporarily_unavailable', 'Client registration capacity reached; try again later.');
+    }
     const client: RegisteredClient = {
       clientId: clientIdRaw,
       clientName,
@@ -755,6 +952,13 @@ export class OAuthAuthorizationServer {
   // ------------------------------------------------------- RFC 7591 / 7592
 
   registerClient(body: unknown): OAuthRouteResponse {
+    if (this.requireSignedStatements) {
+      return errorJson(
+        400,
+        'registration_not_allowed',
+        'Dynamic client registration is disabled while signed software statements are required; onboard with a CIMD metadata document carrying a signed software_statement.',
+      );
+    }
     if (body === null || typeof body !== 'object' || Array.isArray(body)) {
       return errorJson(400, 'invalid_client_metadata', 'The registration request body must be a JSON object.');
     }
@@ -766,8 +970,8 @@ export class OAuthAuthorizationServer {
     }
     const redirectUris: string[] = [];
     for (const raw of redirectUrisRaw) {
-      if (typeof raw !== 'string' || !isValidRedirectUri(raw)) {
-        return errorJson(400, 'invalid_redirect_uri', 'redirect_uris must be https or loopback http URLs (no fragments, no credentials).');
+      if (typeof raw !== 'string' || !this.isAllowedRedirect(raw)) {
+        return errorJson(400, 'invalid_redirect_uri', 'redirect_uris must be https or loopback http URLs (and match any configured host allowlist).');
       }
       redirectUris.push(raw);
     }
@@ -801,6 +1005,9 @@ export class OAuthAuthorizationServer {
     }
 
     const registrationAccessToken = base64url(randomBytes(32));
+    if (this.clients.size >= MAX_CLIENTS) {
+      return errorJson(429, 'temporarily_unavailable', 'Client registration capacity reached; try again later.');
+    }
     const client: RegisteredClient = {
       clientId: `mcp-${randomUUID()}`,
       clientName,
@@ -930,6 +1137,11 @@ export class OAuthAuthorizationServer {
       for (const [hash, record] of this.codes) {
         if (record.clientId === clientId) this.codes.delete(hash);
       }
+      // M-12: clear rotation-replay entries for this client so a replayed old
+      // refresh token cannot revoke a re-registered client's tokens.
+      for (const [hash, entry] of this.rotated) {
+        if (entry.clientId === clientId) this.rotated.delete(hash);
+      }
       // The deterministic per-client Google token-store alias must be purged
       // as well: the stored Google refresh tokens must not outlive the client
       // that consented to them. RES-001: the purge is tracked as a deletion
@@ -939,6 +1151,12 @@ export class OAuthAuthorizationServer {
       // client_id can no longer race the async token-store file deletion.
       const alias = aliasForClient(clientId);
       revokedAliases.add(alias);
+      // S-11: revoke the upstream Google grant before purging the local copy.
+      try {
+        await this.googleRelay.revokeUpstream?.(alias);
+      } catch (err) {
+        this.logger.warn({ err, event: 'oauth_as', clientId }, 'Upstream Google revocation failed on client deletion');
+      }
       const purged = this.trackAliasPurge(alias, clientId);
       this.logger.info({ event: 'oauth_as', clientId }, 'OAuth client deleted');
       this.schedulePersist();
@@ -961,8 +1179,8 @@ export class OAuthAuthorizationServer {
     }
     const redirectUris: string[] = [];
     for (const raw of redirectUrisRaw) {
-      if (typeof raw !== 'string' || !isValidRedirectUri(raw)) {
-        return errorJson(400, 'invalid_redirect_uri', 'redirect_uris must be https or loopback http URLs.');
+      if (typeof raw !== 'string' || !this.isAllowedRedirect(raw)) {
+        return errorJson(400, 'invalid_redirect_uri', 'redirect_uris must be https or loopback http URLs (and match any configured host allowlist).');
       }
       redirectUris.push(raw);
     }
@@ -993,14 +1211,30 @@ export class OAuthAuthorizationServer {
 
   async authorize(params: URLSearchParams): Promise<OAuthRouteResponse> {
     const clientId = params.get('client_id');
-    const client = clientId ? this.clients.get(clientId) : undefined;
+    const client = clientId ? await this.resolveClientForAuthorize(clientId) : undefined;
     if (!client) {
-      return this.authorizeErrorPage('Unknown client', 'The client_id is not registered on this server. Register a client first (RFC 7591).');
+      return this.authorizeErrorPage('Unknown client', 'The client_id is not registered on this server. Register a client first (RFC 7591), or use an HTTPS CIMD metadata-document client_id.');
     }
     const redirectUri = params.get('redirect_uri') ?? client.redirectUris[0];
     if (!redirectUri || !client.redirectUris.includes(redirectUri)) {
       // RFC 6749 4.1.2.1 — never redirect to an unregistered redirect_uri.
       return this.authorizeErrorPage('Invalid redirect URI', 'The redirect_uri does not exactly match a registered redirect URI.');
+    }
+    // P1-2 / C-05: RFC 8707 resource indicator is required when configured.
+    let resource = params.get('resource') ?? '';
+    if (this.mcpResourceUrl) {
+      if (!resource) {
+        return this.redirectToClient(redirectUri, params.get('state'), {
+          error: 'invalid_target',
+          error_description: 'The resource parameter is required (RFC 8707) and must equal the canonical MCP resource URI.',
+        });
+      }
+      if (resource !== this.mcpResourceUrl) {
+        return this.redirectToClient(redirectUri, params.get('state'), {
+          error: 'invalid_target',
+          error_description: 'The resource parameter does not match the canonical MCP resource URI.',
+        });
+      }
     }
     const responseType = params.get('response_type');
     if (responseType !== 'code') {
@@ -1032,6 +1266,7 @@ export class OAuthAuthorizationServer {
         originalState: state,
         codeChallenge,
         scope,
+        resource,
         // Per-client alias derived from the unique client_id — two clients
         // sharing a client_name can never overwrite each other's tokens.
         accountAlias: aliasForClient(client.clientId),
@@ -1082,6 +1317,7 @@ export class OAuthAuthorizationServer {
       redirectUri: record.redirectUri,
       codeChallenge: record.codeChallenge,
       scope: record.scope,
+      resource: record.resource,
       accountAlias: record.accountAlias,
       expiresAt: this.clock() + AUTH_CODE_TTL_SECONDS * 1000,
       used: false,
@@ -1149,6 +1385,16 @@ export class OAuthAuthorizationServer {
     if (record.clientId !== credentials.clientId) {
       return errorJson(400, 'invalid_grant', 'The authorization code was issued to a different client.');
     }
+    // P1-2: validate the RFC 8707 resource indicator on the token request.
+    const resource = form.resource;
+    if (this.mcpResourceUrl) {
+      if (!resource) {
+        return errorJson(400, 'invalid_target', 'The resource parameter is required (RFC 8707).');
+      }
+      if (resource !== this.mcpResourceUrl || (record.resource && resource !== record.resource)) {
+        return errorJson(400, 'invalid_target', 'The resource parameter does not match the authorization request.');
+      }
+    }
     const redirectUri = form.redirect_uri;
     if (!redirectUri || redirectUri !== record.redirectUri) {
       return errorJson(400, 'invalid_grant', 'redirect_uri does not match the authorization request.');
@@ -1170,12 +1416,14 @@ export class OAuthAuthorizationServer {
       accountAlias: record.accountAlias,
       clientId: record.clientId,
       scopes: [record.scope],
+      resource: record.resource || resource,
       expiresAt: now + this.accessTokenTtlSeconds * 1000,
     });
     this.refreshTokens.set(sha256Hex(refreshToken), {
       accountAlias: record.accountAlias,
       clientId: record.clientId,
       scopes: [record.scope],
+      resource: record.resource || resource,
       expiresAt: now + REFRESH_TOKEN_TTL_SECONDS * 1000,
       revoked: false,
     });
@@ -1220,6 +1468,16 @@ export class OAuthAuthorizationServer {
     if (record.revoked || this.clock() > record.expiresAt || record.clientId !== credentials.clientId) {
       return errorJson(400, 'invalid_grant', 'The refresh token is revoked, expired or bound to another client.');
     }
+    // P1-2: the refresh request must carry the same resource indicator.
+    const resource = form.resource;
+    if (this.mcpResourceUrl) {
+      if (!resource) {
+        return errorJson(400, 'invalid_target', 'The resource parameter is required (RFC 8707).');
+      }
+      if (resource !== this.mcpResourceUrl || (record.resource && resource !== record.resource)) {
+        return errorJson(400, 'invalid_target', 'The resource parameter does not match the original token.');
+      }
+    }
 
     // Rotate: a fresh refresh token is issued and the presented one dies.
     const now = this.clock();
@@ -1229,6 +1487,7 @@ export class OAuthAuthorizationServer {
       accountAlias: record.accountAlias,
       clientId: record.clientId,
       scopes: record.scopes,
+      resource: record.resource,
       expiresAt: now + this.accessTokenTtlSeconds * 1000,
     });
     this.refreshTokens.delete(presentedHash!);
@@ -1236,6 +1495,7 @@ export class OAuthAuthorizationServer {
       accountAlias: record.accountAlias,
       clientId: record.clientId,
       scopes: record.scopes,
+      resource: record.resource,
       expiresAt: now + REFRESH_TOKEN_TTL_SECONDS * 1000,
       revoked: false,
     });
@@ -1281,6 +1541,17 @@ export class OAuthAuthorizationServer {
       if (refresh && refresh.clientId === credentials.clientId) {
         refresh.revoked = true;
         revokedAliases.add(refresh.accountAlias);
+        // M-13: revoking a refresh token also revokes the access tokens minted
+        // alongside it (RFC 7009 §2.1 SHOULD).
+        for (const [hash, record] of this.accessTokens) {
+          if (record.clientId === refresh.clientId && record.accountAlias === refresh.accountAlias) {
+            this.accessTokens.delete(hash);
+          }
+        }
+        // S-11: revoke the upstream Google grant too.
+        void this.googleRelay.revokeUpstream?.(refresh.accountAlias).catch((err) => {
+          this.logger.warn({ err, event: 'oauth_as' }, 'Upstream Google revocation failed');
+        });
       }
       if (revokedAliases.size > 0) {
         this.schedulePersist();
@@ -1294,7 +1565,7 @@ export class OAuthAuthorizationServer {
   // ------------------------------------------------- resource-server bridge
 
   /** Validate a bearer token issued by this authorization server. */
-  authenticate(bearerToken: string | undefined): { accountAlias: string; scopes: string[]; clientId: string } | undefined {
+  authenticate(bearerToken: string | undefined): { accountAlias: string; scopes: string[]; clientId: string; resource?: string } | undefined {
     if (!bearerToken) return undefined;
     const found = this.accessTokens.get(sha256Hex(bearerToken));
     if (!found) return undefined;
@@ -1302,7 +1573,12 @@ export class OAuthAuthorizationServer {
       this.accessTokens.delete(sha256Hex(bearerToken));
       return undefined;
     }
-    return { accountAlias: found.accountAlias, scopes: found.scopes, clientId: found.clientId };
+    // P1-2 / C-05: audience validation — a token issued for another resource
+    // is not accepted here.
+    if (this.mcpResourceUrl && found.resource !== this.mcpResourceUrl) {
+      return undefined;
+    }
+    return { accountAlias: found.accountAlias, scopes: found.scopes, clientId: found.clientId, ...(found.resource ? { resource: found.resource } : {}) };
   }
 
   /** Resolve a basic-auth header pair from the raw Authorization header value. */

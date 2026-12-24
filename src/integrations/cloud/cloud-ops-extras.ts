@@ -127,6 +127,7 @@ export const cloudOpsExtrasModule: IntegrationModule = {
       inputSchema: z.object({ project: z.string().min(1), region: z.string().default('us-central1'), name: z.string().min(1), schedule: z.string().min(1), timeZone: z.string().default('Etc/UTC'), httpTargetUri: z.string().url().refine((u) => u.startsWith('https://'), 'HTTPS target required.') }),
       requiredScopes: [CLOUD_PLATFORM],
       riskLevel: 'write',
+      confirm: true,
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM]);
@@ -248,6 +249,7 @@ export const cloudOpsExtrasModule: IntegrationModule = {
       inputSchema: z.object({ name: z.string().min(1) }),
       requiredScopes: [CLOUD_PLATFORM],
       riskLevel: 'write',
+      confirm: true,
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM]);
@@ -278,6 +280,7 @@ export const cloudOpsExtrasModule: IntegrationModule = {
       inputSchema: z.object({ project: z.string().min(1), description: z.string().optional(), branch: z.string().optional(), repoName: z.string().optional(), filename: z.string().optional() }),
       requiredScopes: [CLOUD_PLATFORM],
       riskLevel: 'write',
+      confirm: true,
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM]);
@@ -317,6 +320,7 @@ export const cloudOpsExtrasModule: IntegrationModule = {
       inputSchema: z.object({ project: z.string().min(1), triggerId: z.string().min(1), branchName: z.string().optional() }),
       requiredScopes: [CLOUD_PLATFORM],
       riskLevel: 'write',
+      confirm: true,
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM]);

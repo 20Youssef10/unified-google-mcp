@@ -20,6 +20,12 @@ export class OAuthManager {
   private readonly redirectUri: string;
   private readonly tokenStore?: TokenStore;
   private readonly inFlightRefreshes = new Map<string, Promise<StoredTokenBundle>>();
+  /**
+   * S-10: per-account generation counter. `deleteAccount` bumps it so an
+   * in-flight refresh that started before the deletion never writes the token
+   * back afterwards.
+   */
+  private readonly generations = new Map<string, number>();
 
   constructor(options: OAuthManagerOptions) {
     this.clientId = options.clientId;
@@ -66,7 +72,7 @@ export class OAuthManager {
     accountId: string,
     code: string,
     codeVerifier: string,
-    requestedScopes: readonly string[],
+    _requestedScopes: readonly string[],
   ): Promise<StoredTokenBundle> {
     if (!this.tokenStore) {
       throw new McpPlatformError('AUTH_REQUIRED', 'TokenStore is not configured (set GOOGLE_MCP_MASTER_KEY).');
@@ -82,7 +88,12 @@ export class OAuthManager {
     if (!tokens.access_token) {
       throw new McpPlatformError('AUTH_REQUIRED', 'Google did not return an access token.');
     }
-    const grantedScopes = tokens.scope ? tokens.scope.split(/\s+/).filter(Boolean) : [...requestedScopes];
+    // M-11: fail closed when Google omits the granted scope list — assuming
+    // every requested scope was granted would overstate the token's authority.
+    const grantedScopes = tokens.scope ? tokens.scope.split(/\s+/).filter(Boolean) : [];
+    if (grantedScopes.length === 0) {
+      throw new McpPlatformError('AUTH_REQUIRED', 'Google did not return the granted scope list for the new token.');
+    }
     const bundle: StoredTokenBundle = {
       accountId,
       accessToken: tokens.access_token,
@@ -101,8 +112,17 @@ export class OAuthManager {
     if (!this.tokenStore) {
       return false;
     }
-    const bundle = await this.tokenStore.get(accountId).catch(() => undefined);
-    return Boolean(bundle);
+    try {
+      const bundle = await this.tokenStore.get(accountId);
+      return Boolean(bundle);
+    } catch (err) {
+      // M-10: only a missing account is "false"; a decryption / master-key
+      // failure must surface as AUTH_REQUIRED instead of silently falling back
+      // to ADC.
+      throw new McpPlatformError('AUTH_REQUIRED', `Stored credentials for account "${accountId}" could not be read: ${err instanceof Error ? err.message : String(err)}`, {
+        cause: err,
+      });
+    }
   }
 
   /**
@@ -113,8 +133,40 @@ export class OAuthManager {
    */
   async deleteAccount(accountId: string): Promise<void> {
     if (!this.tokenStore) return;
-    await this.tokenStore.delete(accountId);
+    // S-10: bump the generation BEFORE deleting so any in-flight refresh that
+    // started earlier sees the change and skips its tokenStore.set.
+    this.generations.set(accountId, (this.generations.get(accountId) ?? 0) + 1);
     this.inFlightRefreshes.delete(accountId);
+    await this.tokenStore.delete(accountId);
+  }
+
+  /**
+   * S-11: revoke the upstream Google grant (refresh token) for an account
+   * alias, matching the CLI's best-effort revocation. Returns true when Google
+   * accepted the revocation request.
+   */
+  async revokeUpstream(accountId: string): Promise<boolean> {
+    if (!this.tokenStore) return false;
+    let bundle: StoredTokenBundle | undefined;
+    try {
+      bundle = await this.tokenStore.get(accountId);
+    } catch {
+      return false;
+    }
+    const token = bundle?.refreshToken ?? bundle?.accessToken;
+    if (!token) return false;
+    try {
+      const res = await fetch('https://oauth2.googleapis.com/revoke', {
+        method: 'POST',
+        redirect: 'error',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ token }).toString(),
+        signal: AbortSignal.timeout(15_000),
+      });
+      return res.ok;
+    } catch {
+      return false;
+    }
   }
 
   /** Stored account aliases — used for prompt argument completion and resource discovery. */
@@ -124,8 +176,11 @@ export class OAuthManager {
     }
     try {
       return await this.tokenStore.listAccounts();
-    } catch {
-      return [];
+    } catch (err) {
+      // M-10: decryption failures must not masquerade as "no accounts".
+      throw new McpPlatformError('AUTH_REQUIRED', `Stored account list could not be read: ${err instanceof Error ? err.message : String(err)}`, {
+        cause: err,
+      });
     }
   }
 
@@ -189,6 +244,7 @@ export class OAuthManager {
       return existing;
     }
 
+    const generationAtStart = this.generations.get(accountId) ?? 0;
     const promise = (async () => {
       try {
         const client = this.createBaseClient();
@@ -205,10 +261,16 @@ export class OAuthManager {
           scopes: credentials.scope ? credentials.scope.split(/\s+/).filter(Boolean) : bundle.scopes,
           updatedAt: new Date().toISOString(),
         };
-        await this.tokenStore!.set(accountId, updated);
+        // S-10: if the account was deleted while this refresh was in flight,
+        // do NOT resurrect it in the token store.
+        if ((this.generations.get(accountId) ?? 0) === generationAtStart) {
+          await this.tokenStore!.set(accountId, updated);
+        }
         return updated;
       } finally {
-        this.inFlightRefreshes.delete(accountId);
+        if ((this.generations.get(accountId) ?? 0) === generationAtStart) {
+          this.inFlightRefreshes.delete(accountId);
+        }
       }
     })();
 

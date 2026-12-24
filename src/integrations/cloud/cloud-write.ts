@@ -368,6 +368,7 @@ export function createCloudWriteModule(options: CloudWriteOptions = {}): Integra
             inputSchema: z.object({ project: z.string().min(1), accountId: z.string().min(1), keyAlgorithm: z.enum(['KEY_ALG_UNSPECIFIED', 'KEY_ALG_RSA_1024', 'KEY_ALG_RSA_2048']).default('KEY_ALG_RSA_2048') }),
             requiredScopes: [CLOUD_PLATFORM],
             riskLevel: 'write',
+            confirm: true,
             tier: 'extended',
             async handler(input: { project: string; accountId: string; keyAlgorithm: string }, ctx: ExecutionContext) {
               const auth = await ctx.getAuthClient([CLOUD_PLATFORM]);
@@ -515,6 +516,7 @@ export function createCloudWriteModule(options: CloudWriteOptions = {}): Integra
       }),
       requiredScopes: [RUN],
       riskLevel: 'write',
+      confirm: true,
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([RUN]);
@@ -535,6 +537,7 @@ export function createCloudWriteModule(options: CloudWriteOptions = {}): Integra
       }),
       requiredScopes: [RUN],
       riskLevel: 'write',
+      confirm: true,
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([RUN]);
@@ -575,6 +578,7 @@ export function createCloudWriteModule(options: CloudWriteOptions = {}): Integra
       }),
       requiredScopes: [CLOUD_PLATFORM],
       riskLevel: 'write',
+      confirm: true,
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM]);

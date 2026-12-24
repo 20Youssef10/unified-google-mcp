@@ -4,6 +4,7 @@ import {
   ApprovedDiscoveryEntrySchema,
   ApprovedManifestSchema,
   DISCOVERY_DIRECTORY_URL,
+  READ_ONLY_NON_GET_METHODS,
   buildDiscoveryDocUrl,
 } from '../discovery/discovery-engine.js';
 
@@ -72,7 +73,7 @@ export async function runDiscoveryCli(argv: readonly string[]): Promise<void> {
     // parameter — slicing happens locally after the response arrives.
     const limitRaw = Number.parseInt(flagString(flags, 'limit') ?? '20', 10);
     const limit = Number.isInteger(limitRaw) && limitRaw > 0 ? limitRaw : 20;
-    const res = await fetch(url, { signal: AbortSignal.timeout(15_000) });
+    const res = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(15_000) });
     if (!res.ok) {
       throw new Error(`Discovery API HTTP ${res.status}`);
     }
@@ -96,7 +97,7 @@ export async function runDiscoveryCli(argv: readonly string[]): Promise<void> {
     const maxMethodsRaw = Number.parseInt(flagString(flags, 'max-methods') ?? '80', 10);
     const maxMethods = Number.isInteger(maxMethodsRaw) && maxMethodsRaw > 0 ? maxMethodsRaw : 80;
     const url = buildDiscoveryDocUrl(api, version); // validates + percent-encodes
-    const res = await fetch(url, { signal: AbortSignal.timeout(15_000) });
+    const res = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(15_000) });
     if (!res.ok) {
       throw new Error(`Discovery document HTTP ${res.status} for ${api}/${version}`);
     }
@@ -163,12 +164,28 @@ export async function runDiscoveryCli(argv: readonly string[]): Promise<void> {
       const rootUrl = flagString(flags, 'root-url');
       const path = flagString(flags, 'path');
       const scopes = flagString(flags, 'scopes') ?? '';
-      const risk = flagString(flags, 'risk') ?? 'read';
+      const explicitRisk = flagString(flags, 'risk');
       const required = { toolName, apiName, version, methodId, httpMethod, rootUrl, path };
       for (const [key, value] of Object.entries(required)) {
         if (!value) {
           throw new Error(`Missing --${key.replace(/([A-Z])/g, '-$1').toLowerCase()} flag.`);
         }
+      }
+      // S-12: derive the default risk from the HTTP method and require an
+      // explicit --risk for non-GET methods so a DELETE can never silently
+      // default to "read".
+      const method = httpMethod!.toUpperCase();
+      const derivedRisk = method === 'GET' ? 'read' : method === 'DELETE' ? 'destructive' : 'write';
+      if (!explicitRisk && method !== 'GET') {
+        throw new Error(
+          `--risk is required for ${method} methods (suggested: ${derivedRisk}). Pass --risk read only for a reviewed read-only exception.`,
+        );
+      }
+      const risk = explicitRisk ?? derivedRisk;
+      if (risk === 'read' && method !== 'GET' && !READ_ONLY_NON_GET_METHODS.has(methodId!)) {
+        process.stderr.write(
+          `Warning: --risk read with ${method} is not a reviewed read-only exception; the manifest schema will reject it.\n`,
+        );
       }
       const candidate = {
         toolName,

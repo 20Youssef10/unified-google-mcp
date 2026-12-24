@@ -2,6 +2,7 @@ import { google } from 'googleapis';
 import { z } from 'zod';
 import { McpPlatformError } from '../../engine/errors.js';
 import { mintAccessToken } from '../../auth/access-token.js';
+import { readTextCapped } from '../rest-helpers.js';
 import type { GoogleAuthClient, IntegrationModule } from '../types.js';
 
 const CLOUD_PLATFORM_RO = 'https://www.googleapis.com/auth/cloud-platform.read-only';
@@ -178,7 +179,8 @@ async function fetchJson(url: string, init: RequestInit, signal?: AbortSignal): 
   // redirect response is an attempt to bounce the bearer token elsewhere.
   // Direct-REST adapter: uses the Node global fetch (tests substitute globalThis.fetch).
   const res = await fetch(url, { ...init, redirect: 'error', signal });
-  const text = await res.text();
+  // L-12: cap the body read BEFORE materialising the whole response.
+  const text = await readTextCapped(res, MAX_RTDB_INLINE_BYTES + 1);
   if (!res.ok) {
     throw new McpPlatformError(
       res.status === 401 || res.status === 403 ? 'SCOPE_DENIED' : 'UPSTREAM_ERROR',
@@ -186,7 +188,7 @@ async function fetchJson(url: string, init: RequestInit, signal?: AbortSignal): 
     );
   }
   if (text.length > MAX_RTDB_INLINE_BYTES) {
-    throw new McpPlatformError('INVALID_ARGUMENT', `Realtime Database response too large to inline (${text.length} bytes).`);
+    throw new McpPlatformError('INVALID_ARGUMENT', `Realtime Database response too large to inline (> ${MAX_RTDB_INLINE_BYTES} bytes).`);
   }
   return text === 'null' ? null : safeJsonParse(text);
 }

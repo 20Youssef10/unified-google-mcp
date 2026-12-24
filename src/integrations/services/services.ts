@@ -44,12 +44,14 @@ export function createServicesModule(options: ServicesModuleOptions = {}): Integ
         // M-06: Cloud Translation v2 bills per character — spend under READ_ONLY is forbidden.
         riskLevel: 'write',
         billable: true,
+        readOnlyHint: true,
         tier: 'core',
         async handler(input, ctx) {
           if (!ctx.apiKey) {
             throw new McpPlatformError('AUTH_REQUIRED', 'Translate requires GOOGLE_API_KEY.');
           }
           const res = await fetchFn('https://translation.googleapis.com/language/translate/v2', {
+            redirect: 'error',
             method: 'POST',
             headers: {
               'content-type': 'application/json',
@@ -93,7 +95,8 @@ export function createServicesModule(options: ServicesModuleOptions = {}): Integ
           }
           const url = new URL('https://translation.googleapis.com/language/translate/v2/languages');
           url.searchParams.set('target', 'en');
-          const res = await fetchFn(url, { signal: ctx.abortSignal, headers: { 'X-Goog-Api-Key': ctx.apiKey } });
+          const res = await fetchFn(url, {
+            redirect: 'error', signal: ctx.abortSignal, headers: { 'X-Goog-Api-Key': ctx.apiKey } });
           if (!res.ok) {
             throw new McpPlatformError('UPSTREAM_ERROR', `Translate languages HTTP ${res.status}`, {
               retryable: res.status === 429 || (res.status >= 500 && res.status !== 501),
@@ -118,6 +121,7 @@ export function createServicesModule(options: ServicesModuleOptions = {}): Integ
         // M-06: Programmable Search bills beyond the free tier.
         riskLevel: 'write',
         billable: true,
+        readOnlyHint: true,
         tier: 'core',
         async handler(input, ctx) {
           const key = searchKey ?? ctx.apiKey;
@@ -136,7 +140,8 @@ export function createServicesModule(options: ServicesModuleOptions = {}): Integ
           if (input.start !== undefined) {
             url.searchParams.set('start', String(input.start));
           }
-          const res = await fetchFn(url, { signal: ctx.abortSignal, headers: { 'X-Goog-Api-Key': key } });
+          const res = await fetchFn(url, {
+            redirect: 'error', signal: ctx.abortSignal, headers: { 'X-Goog-Api-Key': key } });
           if (!res.ok) {
             const detail = await res.text().catch(() => '');
             throw new McpPlatformError('UPSTREAM_ERROR', `Custom Search HTTP ${res.status}: ${detail.slice(0, 300)}`, {
@@ -179,6 +184,7 @@ export function createServicesModule(options: ServicesModuleOptions = {}): Integ
             url.searchParams.set('startIndex', String(input.startIndex));
           }
           const res = await fetchFn(url, {
+            redirect: 'error',
             signal: ctx.abortSignal,
             ...(ctx.apiKey ? { headers: { 'X-Goog-Api-Key': ctx.apiKey } } : {}),
           });
@@ -235,6 +241,7 @@ export function createServicesModule(options: ServicesModuleOptions = {}): Integ
         async handler(input, ctx) {
           const url = new URL(`https://www.googleapis.com/books/v1/volumes/${encodeURIComponent(input.volumeId)}`);
           const res = await fetchFn(url, {
+            redirect: 'error',
             signal: ctx.abortSignal,
             ...(ctx.apiKey ? { headers: { 'X-Goog-Api-Key': ctx.apiKey } } : {}),
           });

@@ -61,12 +61,15 @@ if (!up) { console.error(stderr); child.kill('SIGKILL'); process.exit(1); }
 const unauth = await fetch(`${base}/mcp`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
 check('UNAUTH_STATUS', unauth.status === 401);
 check('UNAUTH_RESOURCE_METADATA_CHALLENGE', String(unauth.headers.get('www-authenticate') ?? '').includes('resource_metadata='));
+check('UNAUTH_SCOPE_CHALLENGE', String(unauth.headers.get('www-authenticate') ?? '').includes('scope='));
 
 // OAuth 2.1 protected-resource metadata (RFC 9728)
 const metadata = await fetch(`${base}/.well-known/oauth-protected-resource`);
 const metadataBody = await metadata.json().catch(() => ({}));
 check('RESOURCE_METADATA_STATUS', metadata.status === 200);
 check('RESOURCE_METADATA_RESOURCE', typeof metadataBody.resource === "string");
+const metadataPath = await fetch(`${base}/.well-known/oauth-protected-resource/mcp`);
+check('RESOURCE_METADATA_PATH_STATUS', metadataPath.status === 200);
 
 // OAuth 2.1 authorization-server surface (RFC 8414 + RFC 7591 + PKCE flow)
 const asMetadata = await fetch(`${base}/.well-known/oauth-authorization-server`);
@@ -93,7 +96,10 @@ const dcrBad = await fetch(`${base}/oauth/register`, {
 });
 check('DCR_REJECTS_INSECURE_REDIRECT', dcrBad.status === 400);
 
-const authorize = await fetch(`${base}/oauth/authorize?client_id=${encodeURIComponent(dcrBody.client_id)}&redirect_uri=${encodeURIComponent('https://mcp-client.example/callback')}&response_type=code&state=smoke-state-123456&code_challenge=smoke-challenge-0123456789abcdef0123456789abcdef0123&code_challenge_method=S256`, { redirect: 'manual' });
+const resource = 'http://127.0.0.1:0/mcp';
+const authorizeNoResource = await fetch(`${base}/oauth/authorize?client_id=${encodeURIComponent(dcrBody.client_id)}&redirect_uri=${encodeURIComponent('https://mcp-client.example/callback')}&response_type=code&state=smoke-state-123456&code_challenge=smoke-challenge-0123456789abcdef0123456789abcdef0123&code_challenge_method=S256`, { redirect: 'manual' });
+check('AUTHORIZE_REQUIRES_RESOURCE', authorizeNoResource.status === 302 && String(authorizeNoResource.headers.get('location') ?? '').includes('invalid_target'));
+const authorize = await fetch(`${base}/oauth/authorize?client_id=${encodeURIComponent(dcrBody.client_id)}&redirect_uri=${encodeURIComponent('https://mcp-client.example/callback')}&response_type=code&state=smoke-state-123456&code_challenge=smoke-challenge-0123456789abcdef0123456789abcdef0123&code_challenge_method=S256&resource=${encodeURIComponent(resource)}`, { redirect: 'manual' });
 check('AUTHORIZE_STATUS', authorize.status === 302);
 check('AUTHORIZE_RELAYS_TO_GOOGLE', String(authorize.headers.get("location") ?? "").startsWith("https://accounts.google.com/"));
 

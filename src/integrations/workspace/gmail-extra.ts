@@ -41,7 +41,7 @@ export const gmailExtraModule: IntegrationModule = {
       name: 'google_gmail_create_filter',
       service: 'gmail',
       title: 'Create Gmail Filter',
-      description: 'Create a mail filter that auto-labels, archives or forwards matching mail.',
+      description: 'Create a mail filter that adds or removes labels on matching mail (archive by removing INBOX). Gmail filters cannot forward mail; use the auto-forwarding settings tools for that.',
       inputSchema: z
         .object({
           from: z.string().optional().describe('Match sender email address.'),
@@ -148,6 +148,7 @@ export const gmailExtraModule: IntegrationModule = {
       }),
       requiredScopes: [GMAIL_SETTINGS],
       riskLevel: 'write',
+      confirm: true,
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([GMAIL_SETTINGS]);
@@ -264,6 +265,7 @@ async function gmailBatchModify(
   // C-01: getRequestHeaders() returns a Headers instance; spreading it drops Authorization.
   // H-01: the Gmail v1 endpoint is users.messages.batchModify, not users.batchModify.
   const res = await fetchFn('https://gmail.googleapis.com/gmail/v1/users/me/messages/batchModify', {
+    redirect: 'error',
     method: 'POST',
     headers: { ...headersToRecord(headers), 'content-type': 'application/json' },
     body: JSON.stringify({ ids: messageIds, addLabelIds: body.addLabelIds ?? [], removeLabelIds: body.removeLabelIds ?? [] }),

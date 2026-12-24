@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { AppLogger } from '../logging/logger.js';
 import type { NormalisedToolResult, GoogleAuthClient, StreamChunkEvent, ToolDefinition } from '../integrations/types.js';
@@ -42,8 +42,23 @@ export interface ExecuteRequest {
   notifyStreamChunk?: (chunk: StreamChunkEvent) => void;
 }
 
-function raceWithAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
-  if (signal.aborted) {
+/** Deterministic JSON with sorted object keys, used for the idempotency key (M-17). */
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map((item) => canonicalJson(item)).join(',')}]`;
+  if (value && typeof value === 'object') {
+    const entries = Object.entries(value as Record<string, unknown>)
+      .filter(([, v]) => v !== undefined)
+      .sort(([a], [b]) => a.localeCompare(b));
+    return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonicalJson(v)}`).join(',')}}`;
+  }
+  return JSON.stringify(value) ?? 'null';
+}
+
+function hashCanonicalArgs(args: Record<string, unknown>): string {
+  return createHash('sha256').update(canonicalJson(args), 'utf8').digest('hex').slice(0, 32);
+}
+
+function raceWithAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {  if (signal.aborted) {
     return Promise.reject(new McpPlatformError('TIMEOUT', 'Request aborted or timed out.', { retryable: true }));
   }
   return new Promise<T>((resolve, reject) => {
@@ -104,6 +119,29 @@ export class ExecutionEngine {
   /** Exposed for the HTTP /metrics endpoint (P3 #18). */
   get metricsCollector(): MetricsCollector {
     return this.metrics;
+  }
+
+  /**
+   * S-09: cheap policy pre-flight used before a response-cache lookup. Runs
+   * argument validation and the allowlist / read-only / policy-file gates so a
+   * hot-reloaded deny rule takes effect even when a cached read exists.
+   */
+  preflightPolicy(toolName: string, rawArgs: Record<string, unknown>, confirmed = false): void {
+    const tool = this.registry.getTool(toolName);
+    if (!tool) {
+      throw new McpPlatformError('NOT_FOUND', `Unknown or disabled tool: ${toolName}`);
+    }
+    const cleanArgs: Record<string, unknown> = { ...rawArgs };
+    delete cleanArgs._confirm;
+    delete cleanArgs._account;
+    delete cleanArgs._stream;
+    delete cleanArgs._idempotencyKey;
+    const parsed = this.validateArgs(tool, cleanArgs);
+    const parsedRecord = parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : cleanArgs;
+    enforceToolPolicy(tool, parsedRecord, this.registry.getPolicy(), confirmed || rawArgs._confirm === true);
+    if (this.policyFile) {
+      enforceToolPolicyRule(tool.name, this.policyFile.current()[tool.name], parsedRecord, confirmed || rawArgs._confirm === true);
+    }
   }
 
   async execute(req: ExecuteRequest): Promise<NormalisedToolResult> {
@@ -170,11 +208,23 @@ export class ExecutionEngine {
       }
 
       // P3 #18: idempotency — return the earlier result for a repeated key.
-      const idemCacheKey = idempotencyKey && tool.riskLevel !== 'read' ? `${accountId}:${tool.name}:${idempotencyKey}` : undefined;
+      // M-17: canonical arguments are hashed into the key so reusing a key
+      // with different arguments cannot return a stale result.
+      const idemCacheKey =
+        idempotencyKey && tool.riskLevel !== 'read'
+          ? `${accountId}:${tool.name}:${idempotencyKey}:${hashCanonicalArgs(cleanArgs)}`
+          : undefined;
       if (idemCacheKey) {
         const cached = this.idempotencyStore.get(idemCacheKey);
         if (cached !== undefined) {
-          return { ok: true, service: tool.service, tool: tool.name, data: cached, untrustedContent: false };
+          return {
+            ok: true,
+            service: tool.service,
+            tool: tool.name,
+            data: cached,
+            untrustedContent: tool.service !== 'meta',
+            replayed: true,
+          };
         }
       }
       this.circuitBreaker.assertClosed(tool.service);
@@ -213,8 +263,11 @@ export class ExecutionEngine {
         ok: true,
         service: tool.service,
         tool: tool.name,
-        data: idemCacheKey ? data : data,
-        untrustedContent: tool.riskLevel === 'read' && tool.service !== 'meta',
+        data,
+        // S-08: untrusted-content marking follows payload origin, not risk
+        // level. Every Google/API-backed tool returns external data; only
+        // server-generated meta tools are exempt.
+        untrustedContent: tool.service !== 'meta',
       };
     } catch (error) {
       const normalised = normaliseError(error);
@@ -309,7 +362,7 @@ export class ExecutionEngine {
         // backoff for rate-limited reads.
         const fallback = this.baseRetryDelayMs * 2 ** (attempt - 1);
         const requested = normalised.retryAfterMs ?? fallback;
-        const capped = Math.min(requested, Math.max(this.maxBackoffMs, 30_000));
+        const capped = Math.min(requested, Math.min(Math.max(this.maxBackoffMs, 1), 30_000));
         const jitter = Math.floor(Math.random() * Math.max(10, Math.floor(capped * 0.2)));
         await new Promise<void>((resolve) => {
           const onAbort = () => {

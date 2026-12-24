@@ -37,6 +37,7 @@ export function createGeminiModule(fetchFn: typeof fetch = fetch, apiKeyOverride
         requiredScopes: [],
         riskLevel: 'write',
       billable: true,
+      readOnlyHint: true,
         tier: 'core',
         async handler(input, ctx) {
           const apiKey = apiKeyOverride ?? ctx.apiKey;
@@ -58,7 +59,9 @@ export function createGeminiModule(fetchFn: typeof fetch = fetch, apiKeyOverride
             generation_config: Object.keys(generationConfig).length ? generationConfig : undefined,
             system_instruction: input.systemInstruction,
           };
-          const res = await fetchFn(`${GEMINI_BASE}/interactions`, {
+          const res = await fetchFn(`${
+            GEMINI_BASE}/interactions`, {
+              redirect: 'error',
             method: 'POST',
             headers: {
               'content-type': 'application/json',
@@ -118,6 +121,7 @@ export function createGeminiModule(fetchFn: typeof fetch = fetch, apiKeyOverride
           const url = new URL(`${GEMINI_BASE}/models`);
           url.searchParams.set('pageSize', String(input.pageSize));
           const res = await fetchFn(url, {
+            redirect: 'error',
             headers: { 'x-goog-api-key': apiKey, accept: 'application/json' },
             signal: ctx.abortSignal,
           });
@@ -157,13 +161,16 @@ export function createGeminiModule(fetchFn: typeof fetch = fetch, apiKeyOverride
         requiredScopes: [],
         riskLevel: 'write',
       billable: true,
+      readOnlyHint: true,
         tier: 'extended',
         async handler(input, ctx) {
           const apiKey = apiKeyOverride ?? ctx.apiKey;
           if (!apiKey) {
             throw new McpPlatformError('AUTH_REQUIRED', 'Gemini requires GOOGLE_GEMINI_API_KEY (or GOOGLE_API_KEY).');
           }
-          const res = await fetchFn(`${GEMINI_BASE}/models/${encodeURIComponent(input.model)}:embedContent`, {
+          const res = await fetchFn(`${
+            GEMINI_BASE}/models/${encodeURIComponent(input.model)}:embedContent`, {
+              redirect: 'error',
             method: 'POST',
             headers: {
               'content-type': 'application/json',

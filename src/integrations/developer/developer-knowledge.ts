@@ -43,7 +43,7 @@ export const developerKnowledgeModule: IntegrationModule = {
             name: 'search_documents',
             arguments: { query: input.query },
           });
-        });
+        }, ctx.abortSignal);
       },
     },
     {
@@ -73,7 +73,7 @@ export const developerKnowledgeModule: IntegrationModule = {
             name: 'get_documents',
             arguments: { uris: input.uris },
           });
-        });
+        }, ctx.abortSignal);
       },
     },
     {
@@ -103,7 +103,7 @@ export const developerKnowledgeModule: IntegrationModule = {
             name: 'answer_query',
             arguments: { query: input.query },
           });
-        });
+        }, ctx.abortSignal);
       },
     },
   ],

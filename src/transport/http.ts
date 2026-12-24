@@ -264,6 +264,13 @@ export async function startHttpServer(config: AppConfig, logger: AppLogger) {
   const shared = createSharedPlatform({ config, logger });
   await registerApprovedDiscoveryTools(shared, config);
 
+  // P0-8: the OAuth authorization-server surface must not run unthrottled.
+  if (config.MCP_HTTP_OAUTH_SERVER_ENABLED && config.MCP_RATE_LIMIT_RPM === 0) {
+    throw new Error(
+      'MCP_RATE_LIMIT_RPM=0 disables rate limiting and is not allowed when MCP_HTTP_OAUTH_SERVER_ENABLED=true. Set a non-zero requests-per-minute budget (default 120 for HTTP).',
+    );
+  }
+
   const normalizedHost = config.HOST.includes(':') && !config.HOST.startsWith('[') ? `[${config.HOST}]` : config.HOST;
   // Normalised deployment base URL (trailing slashes stripped once) — every
   // derived path (/oauth/*, /.well-known/*) is built from this so a trailing
@@ -283,6 +290,9 @@ export async function startHttpServer(config: AppConfig, logger: AppLogger) {
     }
     if (!config.GOOGLE_MCP_MASTER_KEY) {
       throw new Error('MCP_HTTP_OAUTH_SERVER_ENABLED requires GOOGLE_MCP_MASTER_KEY (Google tokens are persisted in the encrypted token store).');
+    }
+    if (config.MCP_HTTP_OAUTH_REQUIRE_SIGNED_STATEMENTS && !config.MCP_HTTP_OAUTH_SOFTWARE_STATEMENT_JWKS) {
+      throw new Error('MCP_HTTP_OAUTH_REQUIRE_SIGNED_STATEMENTS=true requires MCP_HTTP_OAUTH_SOFTWARE_STATEMENT_JWKS (trusted publisher JWKS).');
     }
     let googleScopes: readonly string[];
     if (config.MCP_HTTP_OAUTH_GOOGLE_SCOPES && config.MCP_HTTP_OAUTH_GOOGLE_SCOPES.length > 0) {
@@ -316,8 +326,16 @@ export async function startHttpServer(config: AppConfig, logger: AppLogger) {
         // T-003: purging the per-client Google token-store alias on OAuth
         // client deletion — a re-registered client_id starts from a clean slate.
         deleteAccount: (accountId) => shared.oauthManager.deleteAccount(accountId),
+        revokeUpstream: (accountId) => shared.oauthManager.revokeUpstream(accountId),
       },
       ...(config.MCP_HTTP_DOCUMENTATION_URL ? { serviceDocumentationUrl: config.MCP_HTTP_DOCUMENTATION_URL } : {}),
+      // P1-2: canonical MCP resource URI for RFC 8707 resource indicators.
+      mcpResourceUrl,
+      // S-05: optional redirect host allowlist and signed-statement requirement.
+      ...(config.MCP_HTTP_OAUTH_ALLOWED_REDIRECT_HOSTS
+        ? { allowedRedirectHosts: config.MCP_HTTP_OAUTH_ALLOWED_REDIRECT_HOSTS }
+        : {}),
+      requireSignedStatements: config.MCP_HTTP_OAUTH_REQUIRE_SIGNED_STATEMENTS,
       // Trusted publisher JWKS for CIMD software statements — self-supplied
       // client jwks documents are never used for signature verification.
       ...(config.MCP_HTTP_OAUTH_SOFTWARE_STATEMENT_JWKS
@@ -513,7 +531,16 @@ export async function startHttpServer(config: AppConfig, logger: AppLogger) {
       return;
     }
 
-    if (url.pathname === '/.well-known/oauth-protected-resource' && req.method === 'GET') {
+    if (
+      url.pathname === '/.well-known/oauth-protected-resource' ||
+      url.pathname === '/.well-known/oauth-protected-resource.json' ||
+      url.pathname === '/.well-known/oauth-protected-resource/mcp' ||
+      url.pathname === '/.well-known/oauth-protected-resource/mcp.json'
+    ) {
+      if (req.method !== 'GET') {
+        sendJson(res, 405, { error: 'method_not_allowed' }, { allow: 'GET' });
+        return;
+      }
       sendJson(res, 200, resourceMetadata());
       return;
     }
@@ -602,7 +629,7 @@ export async function startHttpServer(config: AppConfig, logger: AppLogger) {
           resource_metadata: `${serverBaseUrl}/.well-known/oauth-protected-resource`,
         },
         {
-          'www-authenticate': `Bearer resource_metadata="${serverBaseUrl}/.well-known/oauth-protected-resource"`,
+          'www-authenticate': `Bearer resource_metadata="${serverBaseUrl}/.well-known/oauth-protected-resource", scope="mcp:google-ecosystem"`,
         },
       );
       return;

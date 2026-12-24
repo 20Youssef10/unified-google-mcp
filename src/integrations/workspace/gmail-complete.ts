@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { McpPlatformError } from '../../engine/errors.js';
 import { bearerHeaders, pathSegment, restCall } from '../rest-helpers.js';
 import type { IntegrationModule } from '../types.js';
+import { buildRawMime } from './mail-mime.js';
 
 /**
  * P1 #4 — Gmail completeness.
@@ -28,23 +29,12 @@ const GMAIL_SETTINGS_SHARING = 'https://www.googleapis.com/auth/gmail.settings.s
 
 const BASE = 'https://gmail.googleapis.com/gmail/v1/users/me';
 
-function draftBody(input: { to: string; subject?: string; body: string; cc?: string; bcc?: string }): string {
-  const headers = [
-    `To: ${input.to}`,
-    ...(input.subject ? [`Subject: ${input.subject}`] : []),
-    ...(input.cc ? [`Cc: ${input.cc}`] : []),
-    ...(input.bcc ? [`Bcc: ${input.bcc}`] : []),
-    'Content-Type: text/plain; charset=UTF-8',
-  ].join('\n');
-  return Buffer.from(`${headers}\n\n${input.body}`).toString('base64url');
-}
-
 const draftMessageInput = {
-  to: z.string().min(1).describe('Recipient email address.'),
+  to: z.string().min(1).max(998).describe('Recipient email address.'),
   subject: z.string().max(500).optional(),
   body: z.string().min(1).describe('Plain-text body.'),
-  cc: z.string().optional(),
-  bcc: z.string().optional(),
+  cc: z.string().max(998).optional(),
+  bcc: z.string().max(998).optional(),
 };
 
 export const gmailCompleteModule: IntegrationModule = {
@@ -99,7 +89,7 @@ export const gmailCompleteModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([GMAIL_COMPOSE]);
-        const body = { id: input.draftId, message: { raw: draftBody(input) } };
+        const body = { id: input.draftId, message: { raw: Buffer.from(buildRawMime(input), 'utf8').toString('base64url') } };
         const url = `${BASE}/drafts/${pathSegment(input.draftId, 'draftId')}`;
         return await restCall(url, { method: 'PUT', headers: await bearerHeaders(auth), body: JSON.stringify(body) }, ctx, 'google_gmail_update_draft', fetchFn);
       },
