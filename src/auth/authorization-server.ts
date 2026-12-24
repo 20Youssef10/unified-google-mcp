@@ -32,14 +32,14 @@ export {
   CLIENT_NAME_MAX, PENDING_TTL_MS, ROTATION_REPLAY_WINDOW_MS, SWEEP_INTERVAL_MS,
   MAX_CLIENTS, MAX_CODES, MAX_ACCESS_TOKENS, MAX_REFRESH_TOKENS, MAX_PENDING, MAX_ROTATED,
   ALIAS_PURGE_TIMEOUT_MS,
-  base64url, constantTimeEquals, escapeHtml, htmlPage, errorJson, isLoopbackUri,
+  base64url, constantTimeEquals, htmlPage, errorJson,
   isValidRedirectUri, aliasForClient, sha256Hex, verifySoftwareStatement, isSha256Hex,
 } from './as-common.js';
 import {
   AUTH_CODE_TTL_SECONDS, REFRESH_TOKEN_TTL_SECONDS, DEFAULT_SCOPE, CLIENT_NAME_MAX,
   PENDING_TTL_MS, ROTATION_REPLAY_WINDOW_MS, SWEEP_INTERVAL_MS, MAX_CLIENTS, MAX_CODES,
   MAX_ACCESS_TOKENS, MAX_REFRESH_TOKENS, MAX_PENDING, MAX_ROTATED, ALIAS_PURGE_TIMEOUT_MS,
-  base64url, constantTimeEquals, escapeHtml, htmlPage, errorJson, isLoopbackUri,
+  base64url, constantTimeEquals, htmlPage, errorJson,
   isValidRedirectUri, aliasForClient, sha256Hex, verifySoftwareStatement, isSha256Hex,
 } from './as-common.js';
 export type {
