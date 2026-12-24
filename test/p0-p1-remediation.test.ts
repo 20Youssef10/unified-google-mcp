@@ -577,6 +577,73 @@ describe('P2-2 — MCP Tasks extension', () => {
   });
 });
 
+describe('P1-9 / M-05 — subscription tracker survives per-request server builds', () => {
+  it('retains subscribed URIs across buildMcpServer calls', () => {
+    const shared = createSharedPlatform({
+      config: loadConfig({ READ_ONLY: 'true', MCP_PROXY_ENABLED: 'false' }),
+      logger,
+    });
+    shared.subscriptionTracker.subscribe('sess-1', 'gmail://threads/123', 'default');
+    buildMcpServer(shared);
+    expect(shared.subscriptionTracker.urisForService('gmail', 'default')).toContain('gmail://threads/123');
+  });
+});
+
+describe('M-12 / M-18 / L-08 / L-09 — config and OAuth housekeeping', () => {
+  it('M-18 defaults HTTP rate limiting to 120 rpm', () => {
+    expect(loadConfig({ MCP_TRANSPORT: 'http' }).MCP_RATE_LIMIT_RPM).toBe(120);
+    expect(loadConfig({ MCP_TRANSPORT: 'http', MCP_RATE_LIMIT_RPM: '0' }).MCP_RATE_LIMIT_RPM).toBe(0);
+  });
+
+  it('L-08 rejects duplicate bearer aliases and L-09 allows clearing comma lists', () => {
+    expect(() => loadConfig({ MCP_HTTP_BEARER_TOKENS: 'alice:token-alice-0123456789,alice:token-bob-0123456789' }))
+      .toThrow(/Duplicate alias/);
+    expect(loadConfig({ MCP_ALLOWED_ORIGINS: '' }).MCP_ALLOWED_ORIGINS).toEqual([]);
+  });
+
+  it('M-12 clears rotation-replay entries when the client is deleted', async () => {
+    const verifier = 'v'.repeat(48);
+    const challenge = createHash('sha256').update(verifier, 'ascii').digest().toString('base64url');
+    const server = new OAuthAuthorizationServer({
+      baseUrl: 'http://127.0.0.1:8080',
+      mcpResourceUrl: 'http://127.0.0.1:8080/mcp',
+      googleScopes: ['https://www.googleapis.com/auth/calendar.readonly'],
+      accessTokenTtlSeconds: 3600,
+      logger,
+      googleRelay: {
+        createAuthorizationUrl: async (_s, state) => ({ url: `https://accounts.google.com/o/oauth2/v2/auth?state=${state}`, codeVerifier: 'google-verifier-1' }),
+        exchangeCode: async () => ({}),
+      },
+    });
+    const reg = server.registerClient({ redirect_uris: ['https://client.example/callback'] });
+    const json = reg.json as Record<string, string>;
+    const clientId = json.client_id!;
+    const auth = await server.authorize(
+      new URLSearchParams({
+        client_id: clientId, redirect_uri: 'https://client.example/callback', response_type: 'code',
+        state: 'client-state-1234567890', code_challenge: challenge, code_challenge_method: 'S256',
+        resource: 'http://127.0.0.1:8080/mcp',
+      }),
+    );
+    const googleState = new URL(auth.redirectUrl!).searchParams.get('state')!;
+    const cb = await server.googleCallback(new URLSearchParams({ state: googleState, code: 'g1' }));
+    const code = new URL(cb.redirectUrl!).searchParams.get('code')!;
+    const tok = server.token(
+      { grant_type: 'authorization_code', code, redirect_uri: 'https://client.example/callback', code_verifier: verifier, resource: 'http://127.0.0.1:8080/mcp' },
+      { clientId, clientSecret: undefined },
+    );
+    const refreshToken = (tok.json as Record<string, string>).refresh_token!;
+    server.token(
+      { grant_type: 'refresh_token', refresh_token: refreshToken, resource: 'http://127.0.0.1:8080/mcp' },
+      { clientId, clientSecret: undefined },
+    );
+    const rotated = (server as unknown as { rotated: Map<string, unknown> }).rotated;
+    expect(rotated.size).toBe(1);
+    await server.manageClient(clientId, 'DELETE', json.registration_access_token, undefined);
+    expect(rotated.size).toBe(0);
+  });
+});
+
 describe('P2-9 — sliding-window rate limiter', () => {
   it('does not evict active subjects to make room for new ones', async () => {
     const { RateLimiter } = await import('../src/security/rate-limiter.js');

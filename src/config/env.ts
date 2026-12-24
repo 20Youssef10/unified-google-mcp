@@ -245,8 +245,15 @@ export type AppConfig = z.infer<typeof EnvConfigSchema>;
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const cleaned: Record<string, string> = {};
+  // L-09: allow explicit empty strings to clear comma-list settings.
+  const clearableListKeys = new Set([
+    'MCP_ALLOWED_ORIGINS',
+    'MCP_HTTP_OAUTH_ALLOWED_REDIRECT_HOSTS',
+    'MCP_HTTP_OAUTH_GOOGLE_SCOPES',
+    'ENABLED_TOOLS',
+  ]);
   for (const [key, value] of Object.entries(env)) {
-    if (value !== undefined && value !== '') {
+    if (value !== undefined && (value !== '' || clearableListKeys.has(key))) {
       cleaned[key] = value;
     }
   }
