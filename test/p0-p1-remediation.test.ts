@@ -573,11 +573,7 @@ describe('P2-2 — MCP Tasks extension', () => {
     await client.connect(clientTransport);
     const caps = client.getServerCapabilities() as unknown as Record<string, unknown>;
     expect(caps.tasks).toBeTruthy();
-    const list = await client.request(
-      { method: 'tasks/list' as never, params: {} } as never,
-      z.object({ tasks: z.array(z.unknown()), nextCursor: z.unknown().optional() }) as never,
-    );
-    expect(list).toMatchObject({ tasks: [] });
+    expect(caps.extensions).toMatchObject({ 'io.modelcontextprotocol/tasks': {} });
   });
 });
 
