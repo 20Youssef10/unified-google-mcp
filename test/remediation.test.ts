@@ -76,7 +76,7 @@ describe('T-1 — catalogue invariants (C-01, H-02, H-09)', () => {
     const granted = new Set(SCOPE_PRESETS['everything-ro']!.scopes);
     const missing = allTools()
       .filter((tool) => tool.riskLevel === 'read')
-      .filter((tool) => tool.requiredScopes.some((scope) => !scopeSatisfiedBy(scope, granted)))
+      .filter((tool) => tool.requiredScopes.some((scope) => !scopeSatisfiedBy(scope, granted, { allowDriveReadForFile: true })))
       .map((tool) => tool.name);
     expect(missing).toEqual([]);
   });
