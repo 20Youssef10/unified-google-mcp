@@ -89,7 +89,7 @@ import { createProxyModule } from '../integrations/mcp-proxy/proxy-module.js';
 import { createDiscoveryMetaModule, loadApprovedManifest } from '../discovery/discovery-engine.js';
 import { buildApprovedDiscoveryTool } from '../discovery/rest-adapter.js';
 import { createMetaModule, resolveMetaFacadeTarget, STREAMING_TOOLS } from './meta-module.js';
-import { createTasksModule, McpTaskManager } from './tasks.js';
+import { createTasksModule, McpTaskManager, registerMcpTasksExtension } from './tasks.js';
 import { createWorkflowModule } from '../workflows/workspace-report.js';
 import { createCloudInventoryWorkflowModule } from '../workflows/cloud-inventory.js';
 import { createWorkspaceSearchModule } from '../workflows/workspace-search.js';
@@ -615,7 +615,10 @@ export function buildMcpServer(shared: SharedPlatform, options: BuildServerOptio
         prompts: {},
         logging: {},
         completions: {},
-      },
+        // P2-2 / C-21: MCP Tasks extension (io.modelcontextprotocol/tasks).
+        tasks: { list: {}, get: {}, cancel: {}, result: {} },
+        extensions: ['io.modelcontextprotocol/tasks'],
+      } as never,
       instructions: SERVER_INSTRUCTIONS,
       // P0 #3 (2026-07-28): emit ttlMs/cacheScope on cacheable results. Only
       // tools/list and resources/read are identical across callers; read tool
@@ -639,6 +642,7 @@ export function buildMcpServer(shared: SharedPlatform, options: BuildServerOptio
   );
   registerMcpPrompts(server, { oauthManager: shared.oauthManager });
   registerUiResources(server);
+  registerMcpTasksExtension(server, shared.tasks, () => shared.engine);
 
   // P0 #3: deterministic tools/list order for prompt-cache stability.
   const toolsToRegister = (options.deferredTools

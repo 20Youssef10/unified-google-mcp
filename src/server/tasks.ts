@@ -1,9 +1,11 @@
-import { randomBytes } from 'node:crypto';
+import { McpServer } from '@modelcontextprotocol/server';
+import type { ServerContext } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import type { IntegrationModule, TaskHandleSummary, ToolDefinition } from '../integrations/types.js';
 import type { ExecutionEngine } from '../engine/execution-engine.js';
 import type { AppLogger } from '../logging/logger.js';
 import { McpPlatformError } from '../engine/errors.js';
+import { getRequestAccount } from './request-context.js';
 
 /**
  * MCP Tasks extension (2026-07-28): durable handles for long-running Google
@@ -237,6 +239,75 @@ export class McpTaskManager {
 export interface TasksModuleDeps {
   tasks: McpTaskManager;
   getEngine: () => ExecutionEngine;
+}
+
+/**
+ * P2-2 / C-21 — MCP Tasks extension (`io.modelcontextprotocol/tasks`):
+ * register `tasks/get`, `tasks/list`, `tasks/cancel` and `tasks/result`
+ * handlers on the underlying MCP server, mapping them onto the existing
+ * account-isolated McpTaskManager. Advertised in `server.capabilities.tasks`.
+ */
+export function registerMcpTasksExtension(
+  server: McpServer,
+  tasks: McpTaskManager,
+  getEngine: () => ExecutionEngine,
+): void {
+  const inner = server.server as unknown as {
+    setRequestHandler: (
+      method: string,
+      schema: unknown,
+      handler: (req: Record<string, unknown>, ctx: ServerContext) => Promise<unknown>,
+    ) => void;
+  };
+  const view = (record: McpTaskRecord) => ({
+    taskId: record.taskId,
+    status: record.status,
+    tool: record.tool,
+    operation: record.operation,
+    accountId: record.accountId,
+    createdAt: record.createdAt,
+    updatedAt: new Date(record.updatedAt).toISOString(),
+    ...(record.error !== undefined ? { error: record.error } : {}),
+  });
+  const account = () => getRequestAccount() ?? 'default';
+  const taskIdSchema = z.object({ taskId: z.string().min(1) });
+
+  inner.setRequestHandler('tasks/list', z.object({ cursor: z.string().optional() }).optional(), async () => {
+    const all = tasks.list(account());
+    return { tasks: all.tasks.map(view), nextCursor: undefined };
+  });
+  inner.setRequestHandler('tasks/get', taskIdSchema, async (req) => {
+    const record = tasks.get(String(req.taskId));
+    if (!record || record.accountId !== account()) {
+      throw new McpPlatformError('NOT_FOUND', `Unknown task id: ${String(req.taskId)}`);
+    }
+    return view(record);
+  });
+  inner.setRequestHandler('tasks/cancel', taskIdSchema, async (req) => {
+    const record = await tasks.cancel(String(req.taskId), getEngine(), account());
+    if (!record) {
+      throw new McpPlatformError('NOT_FOUND', `Unknown task id: ${String(req.taskId)}`);
+    }
+    return {
+      taskId: record.taskId,
+      status: record.status,
+      cancelled: record.status === 'cancelled',
+      ...(record.error !== undefined ? { error: record.error } : {}),
+    };
+  });
+  inner.setRequestHandler('tasks/result', taskIdSchema, async (req, ctx) => {
+    const signal = (ctx.mcpReq as { signal?: AbortSignal } | undefined)?.signal;
+    const record = await tasks.poll(String(req.taskId), getEngine(), account(), signal);
+    if (!record) {
+      throw new McpPlatformError('NOT_FOUND', `Unknown task id: ${String(req.taskId)}`);
+    }
+    return {
+      taskId: record.taskId,
+      status: record.status,
+      result: record.result,
+      ...(record.error !== undefined ? { error: record.error } : {}),
+    };
+  });
 }
 
 export function createTasksModule(deps: TasksModuleDeps): IntegrationModule {

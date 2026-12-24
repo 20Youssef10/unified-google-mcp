@@ -560,6 +560,27 @@ describe('L-16 — drive.readonly implies drive.file only for read tools', () =>
   });
 });
 
+describe('P2-2 — MCP Tasks extension', () => {
+  it('advertises the tasks capability and serves tasks/list', async () => {
+    const shared = createSharedPlatform({
+      config: loadConfig({ READ_ONLY: 'true', MCP_PROXY_ENABLED: 'false' }),
+      logger,
+    });
+    const server = buildMcpServer(shared);
+    const [serverTransport, clientTransport] = InMemoryTransport.createLinkedPair();
+    await server.connect(serverTransport);
+    const client = new Client({ name: 'tasks-ext', version: '1.0.0' }, {});
+    await client.connect(clientTransport);
+    const caps = client.getServerCapabilities() as unknown as Record<string, unknown>;
+    expect(caps.tasks).toBeTruthy();
+    const list = await client.request(
+      { method: 'tasks/list' as never, params: {} } as never,
+      { parse: (v: unknown) => v } as never,
+    );
+    expect(list).toMatchObject({ tasks: [] });
+  });
+});
+
 describe('P2-9 — sliding-window rate limiter', () => {
   it('does not evict active subjects to make room for new ones', async () => {
     const { RateLimiter } = await import('../src/security/rate-limiter.js');

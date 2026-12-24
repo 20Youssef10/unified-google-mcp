@@ -23,6 +23,7 @@ all P0, P1 and P2 findings implemented, plus the low-risk Phase 3 backlog items.
 
 ### Protocol, reliability and performance
 - **C-16/M-05** `ResourceSubscriptionTracker` hoisted into `SharedPlatform` so subscriptions survive per-request HTTP servers.
+- **C-21/P2-2** MCP Tasks extension (`io.modelcontextprotocol/tasks`: `tasks/list`, `tasks/get`, `tasks/cancel`, `tasks/result`) implemented and advertised in `server.capabilities.tasks`, mapping onto the account-isolated `McpTaskManager`.
 - **C-04/C-05/C-08** Scope challenge, resource/audience validation, spec-compliant CIMD.
 - **M-07** `/.well-known/oauth-protected-resource/mcp` and `.json` variants served.
 - **M-06/P2-1** Wrapped input schemas and annotations are cached per tool definition across per-request server builds.
