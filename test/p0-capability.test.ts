@@ -95,7 +95,9 @@ describe('P0 #3 — modern-era MCP conformance', () => {
     const server = src('src/server/create-server.ts');
     expect(server).toContain("'tools/list': { ttlMs: 60_000, cacheScope: 'public' }");
     expect(server).toContain("'resources/read': { ttlMs: 5_000, cacheScope: 'private' }");
-    expect(server).toContain('.slice().sort((a, b) => a.name.localeCompare(b.name))');
+    // P2-1: deterministic sorted ordering is hoisted into ToolRegistry.
+    expect(src('src/registry/tool-registry.ts')).toContain('.sort((a, b) => a.name.localeCompare(b.name))');
+    expect(server).toContain('blueprintFor(shared.registry)');
   });
 
   it('publishes resourcesChanged on mutating tool success', () => {
