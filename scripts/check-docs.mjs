@@ -43,7 +43,7 @@ check('README has no "81 modules" drift', !readme.includes('81 modules'));
 check('README has no "26 vetted" drift', !readme.includes('26 vetted'));
 check(`README states derived module count (${readOnly.modules})`, readme.includes(`${readOnly.modules} modules`));
 check(`README states derived approved entry count (${manifest.entries.length})`, readme.includes(`${manifest.entries.length} approved entries`));
-check(`README states derived read-only count (${readOnly.total})`, readme.includes(`**${readOnly.total} exposed`));
+check(`README states derived read-only count (${readOnly.total})`, readme.includes(`${readOnly.total} exposed`));
 check(`README states derived write count (${writeOptIns.total})`, readme.includes(`**${writeOptIns.total} total registered`));
 check(`README states derived default write count (${writeDefault.total})`, readme.includes(`default write-enabled is ${writeDefault.total}`));
 
