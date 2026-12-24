@@ -39,7 +39,7 @@ export const workspaceAdminModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/admin.directory.user.readonly']);
-        const directory = cachedGoogleClient('admin', 'directory_v1', auth);
+        const directory = cachedGoogleClient('admin_directory_v1', 'directory_v1', auth);
         const res = await directory.users.list(
           {
             ...(input.domain ? { domain: input.domain } : { customer: 'my_customer' }),
@@ -70,7 +70,7 @@ export const workspaceAdminModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/admin.directory.user.readonly']);
-        const directory = cachedGoogleClient('admin', 'directory_v1', auth);
+        const directory = cachedGoogleClient('admin_directory_v1', 'directory_v1', auth);
         const res = await directory.users.get(
           { userKey: input.userKey, projection: input.projection },
           { signal: ctx.abortSignal },
@@ -89,7 +89,7 @@ export const workspaceAdminModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/admin.directory.orgunit.readonly']);
-        const directory = cachedGoogleClient('admin', 'directory_v1', auth);
+        const directory = cachedGoogleClient('admin_directory_v1', 'directory_v1', auth);
         const res = await directory.orgunits.list(
           { customerId: 'my_customer', orgUnitPath: input.orgUnitPath },
           { signal: ctx.abortSignal },
@@ -112,7 +112,7 @@ export const workspaceAdminModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/admin.directory.group.readonly']);
-        const directory = cachedGoogleClient('admin', 'directory_v1', auth);
+        const directory = cachedGoogleClient('admin_directory_v1', 'directory_v1', auth);
         const res = await directory.groups.list(
           {
             ...(input.domain ? { domain: input.domain } : { customer: 'my_customer' }),
@@ -145,7 +145,7 @@ export const workspaceAdminModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/admin.reports.audit.readonly']);
-        const reports = cachedGoogleClient('admin', 'reports_v1', auth);
+        const reports = cachedGoogleClient('admin_reports_v1', 'reports_v1', auth);
         const res = await reports.activities.list(
           {
             userKey: input.userKey,
@@ -173,7 +173,7 @@ export const workspaceAdminModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/admin.reports.usage.readonly']);
-        const reports = cachedGoogleClient('admin', 'reports_v1', auth);
+        const reports = cachedGoogleClient('admin_reports_v1', 'reports_v1', auth);
         const res = await reports.customerUsageReports.get(
           { date: input.date, parameters: input.parameters },
           { signal: ctx.abortSignal },

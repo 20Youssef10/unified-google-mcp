@@ -871,7 +871,7 @@ export const cloudOpsModule: IntegrationModule = {
           return { changed: 0, note: 'Empty change: no additions or deletions.' };
         }
         const auth = await ctx.getAuthClient(['https://www.googleapis.com/auth/ndev.clouddns.readwrite']);
-        const dns = cachedGoogleClient('dns', 'v1', auth);
+        const dns = cachedGoogleClient('dns_v1', 'v1', auth);
         const res = await dns.changes.create(
           {
             project: input.project,
@@ -898,7 +898,7 @@ export const cloudOpsModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
-        const dns = cachedGoogleClient('dns', 'v1', auth);
+        const dns = cachedGoogleClient('dns_v1', 'v1', auth);
         const res = await dns.resourceRecordSets.list(
           { project: input.project, managedZone: input.managedZone, maxResults: input.maxResults },
           { signal: ctx.abortSignal },

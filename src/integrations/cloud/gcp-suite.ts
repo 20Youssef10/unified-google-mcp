@@ -355,7 +355,7 @@ export const cloudDnsModule: IntegrationModule = {
       tier: 'extended',
       async handler(input, ctx) {
         const auth = await ctx.getAuthClient([CLOUD_PLATFORM_RO]);
-        const dns = cachedGoogleClient('dns', 'v2', auth);
+        const dns = cachedGoogleClient('dns_v2', 'v2', auth);
         const res = await dns.managedZones.list(
           { project: input.project, maxResults: input.maxResults },
           { signal: ctx.abortSignal },
