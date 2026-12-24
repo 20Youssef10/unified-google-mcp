@@ -355,6 +355,7 @@ describe('v0.5.0 — Classroom coursework/submission handlers', () => {
         maxPoints: 20,
         dueDate: '2026-12-25',
         dueTimeHour: 9,
+        _confirm: true,
       },
       { readOnly: false },
     );
@@ -411,7 +412,7 @@ describe('v0.5.0 — Classroom coursework/submission handlers', () => {
 
   it('refuses grading without any grade value', async () => {
     await expect(
-      runTool(classroomModule, 'google_classroom_grade_submission', { courseId: 'c1', courseWorkId: 'cw-1', submissionId: 's1' }, { readOnly: false }),
+      runTool(classroomModule, 'google_classroom_grade_submission', { courseId: 'c1', courseWorkId: 'cw-1', submissionId: 's1', _confirm: true }, { readOnly: false }),
     ).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
   });
 
@@ -419,7 +420,7 @@ describe('v0.5.0 — Classroom coursework/submission handlers', () => {
     const result = await runTool(
       classroomModule,
       'google_classroom_return_submission',
-      { courseId: 'c1', courseWorkId: 'cw-1', submissionId: 's1' },
+      { courseId: 'c1', courseWorkId: 'cw-1', submissionId: 's1', _confirm: true },
       { readOnly: false },
     );
     expect(api.calls.at(-1)?.method).toBe('courses.courseWork.studentSubmissions.return');

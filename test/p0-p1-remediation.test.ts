@@ -460,7 +460,7 @@ describe('P1-8 — OAuth housekeeping and upstream revocation', () => {
       get: async () => { throw new Error('bad decrypt'); },
       set: async () => undefined,
       delete: async () => undefined,
-      listAccounts: async () => [],
+      listAccounts: async () => { throw new Error('bad decrypt'); },
     };
     const manager = new OAuthManager({ redirectUri: 'http://127.0.0.1/cb', tokenStore: brokenStore });
     await expect(manager.hasAccount('acct')).rejects.toMatchObject({ code: 'AUTH_REQUIRED' });

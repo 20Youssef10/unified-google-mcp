@@ -151,9 +151,11 @@ describe('v0.6.0 — P0 quick fixes', () => {
     const { tools } = await client.listTools();
     const byName = new Map(tools.map((t) => [t.name, t]));
 
-    // H-03: billable generative tools are classified write, so they are no
-    // longer hinted as reads (idempotentHint follows the risk level).
-    expect(byName.get('google_gemini_generate_stream')!.annotations?.idempotentHint).toBe(false);
+    // C-13/P2-4: billable generative tools are non-mutating, so they are
+    // annotated readOnlyHint/idempotentHint true even though READ_ONLY treats
+    // them as write for billing reasons.
+    expect(byName.get('google_gemini_generate_stream')!.annotations?.readOnlyHint).toBe(true);
+    expect(byName.get('google_gemini_generate_stream')!.annotations?.idempotentHint).toBe(true);
     expect(byName.get('google_task_get')!.annotations?.idempotentHint).toBe(true);
     expect(byName.get('google_vertex_create_batch_prediction_job')!.annotations?.idempotentHint).toBe(false);
     expect(byName.get('google_vertex_cancel_batch_prediction_job')!.annotations?.idempotentHint).toBe(true);

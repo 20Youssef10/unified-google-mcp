@@ -91,7 +91,7 @@ describe('P2 #13 — Cloud ops extras (live-Discovery-verified shapes)', () => {
     let [url] = (fetchMock as ReturnType<typeof vi.fn>).mock.calls[0] as [string, RequestInit];
     expect(url).toBe('https://cloudscheduler.googleapis.com/v1/projects/p1/locations/us-central1/jobs/j1:pause');
     (fetchMock as ReturnType<typeof vi.fn>).mockClear();
-    await runTool(cloudOpsExtrasModule, 'google_cloud_tasks_run_task', { name: 'projects/p1/locations/us-central1/queues/q1/tasks/t1' });
+    await runTool(cloudOpsExtrasModule, 'google_cloud_tasks_run_task', { name: 'projects/p1/locations/us-central1/queues/q1/tasks/t1', _confirm: true });
     [url] = (fetchMock as ReturnType<typeof vi.fn>).mock.calls[0] as [string, RequestInit];
     expect(url).toContain(':run');
   });

@@ -419,7 +419,7 @@ describe('v0.4.0 — Workspace handler assertions', () => {
     await runTool(
       workspaceExtrasModule,
       'google_groups_add_member',
-      { group: 'groups/123', memberEmail: 'a@example.com', role: 'MEMBER' },
+      { group: 'groups/123', memberEmail: 'a@example.com', role: 'MEMBER', _confirm: true },
       { readOnly: false },
     );
     expect(api.calls.at(-1)?.method).toBe('groups.memberships.create');
@@ -488,13 +488,13 @@ describe('v0.4.0 — Cloud & Firebase handler assertions', () => {
   });
 
   it('triggers Cloud Scheduler jobs, enqueues Cloud Tasks and triggers builds', async () => {
-    await runTool(cloudOpsModule, 'google_cloud_scheduler_run_job', { project: 'p1', jobId: 'j1' }, { readOnly: false });
+    await runTool(cloudOpsModule, 'google_cloud_scheduler_run_job', { project: 'p1', jobId: 'j1', _confirm: true }, { readOnly: false });
     expect(api.calls.at(-1)?.method).toBe('projects.locations.jobs.run');
 
     await runTool(
       cloudOpsModule,
       'google_cloud_tasks_create_task',
-      { queue: 'projects/p1/locations/us-central1/queues/q1', url: 'https://api.example.com/run', bodyJson: { x: 1 } },
+      { queue: 'projects/p1/locations/us-central1/queues/q1', url: 'https://api.example.com/run', bodyJson: { x: 1 }, _confirm: true },
       { readOnly: false },
     );
     const task = api.calls.at(-1)?.params.requestBody.task;
@@ -505,7 +505,7 @@ describe('v0.4.0 — Cloud & Firebase handler assertions', () => {
     const build = await runTool(
       cloudOpsModule,
       'google_cloud_build_trigger_build',
-      { project: 'p1', sourceBucket: 'bkt', sourceObject: 'src.tgz', images: ['gcr.io/p1/app'] },
+      { project: 'p1', sourceBucket: 'bkt', sourceObject: 'src.tgz', images: ['gcr.io/p1/app'], _confirm: true },
       { readOnly: false },
     );
     expect(build.data).toMatchObject({ buildId: 'b-1' });

@@ -1054,7 +1054,16 @@ export class OAuthAuthorizationServer {
    * re-registration of the same client_id awaits it before onboarding.
    */
   private trackAliasPurge(alias: string, clientId: string): Promise<void> {
-    const purge = this.googleRelay.deleteAccount?.(alias);
+    const purge = (async () => {
+      // S-11: revoke the upstream Google grant before purging the local
+      // copy (kept inside the tracked barrier so it cannot be skipped).
+      try {
+        await this.googleRelay.revokeUpstream?.(alias);
+      } catch (err) {
+        this.logger.warn({ err, event: 'oauth_as', clientId }, 'Upstream Google revocation failed on client deletion');
+      }
+      await this.googleRelay.deleteAccount?.(alias);
+    })();
     if (!purge) {
       // No token-store deletion is possible (no relay wired) — nothing to linearise.
       return Promise.resolve();
@@ -1151,12 +1160,6 @@ export class OAuthAuthorizationServer {
       // client_id can no longer race the async token-store file deletion.
       const alias = aliasForClient(clientId);
       revokedAliases.add(alias);
-      // S-11: revoke the upstream Google grant before purging the local copy.
-      try {
-        await this.googleRelay.revokeUpstream?.(alias);
-      } catch (err) {
-        this.logger.warn({ err, event: 'oauth_as', clientId }, 'Upstream Google revocation failed on client deletion');
-      }
       const purged = this.trackAliasPurge(alias, clientId);
       this.logger.info({ event: 'oauth_as', clientId }, 'OAuth client deleted');
       this.schedulePersist();

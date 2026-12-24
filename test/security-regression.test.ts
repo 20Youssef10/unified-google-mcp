@@ -466,11 +466,12 @@ describe('Facade self-recursion guard', () => {
     const registry = new ToolRegistry({ policy: { readOnly: false, requireConfirmation: false } });
     registry.registerModule(createMetaModule(registry, { getEngine: () => new ExecutionEngine({ registry, logger, getAuthClient: async () => ({}) as never }) }));
     const facade = registry.getTool('google_meta_invoke_tool')!;
-    const result = await facade.handler(
-      { tool: 'google_meta_invoke_tool', args: {} } as never,
-      { accountId: 'default', requestId: 'r', logger, confirmed: true, abortSignal: new AbortController().signal, getAuthClient: async () => ({}) as never } as unknown as ExecutionContext,
-    );
-    expect(result).toMatchObject({ error: 'INVALID_ARGUMENT' });
+    await expect(
+      facade.handler(
+        { tool: 'google_meta_invoke_tool', args: {} } as never,
+        { accountId: 'default', requestId: 'r', logger, confirmed: true, abortSignal: new AbortController().signal, getAuthClient: async () => ({}) as never } as unknown as ExecutionContext,
+      ),
+    ).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
   });
 });
 

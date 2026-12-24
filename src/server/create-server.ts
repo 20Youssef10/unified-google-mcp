@@ -717,7 +717,7 @@ export function buildMcpServer(shared: SharedPlatform, options: BuildServerOptio
           shared.engine.preflightPolicy(effectiveTool.name, effectiveArgs, args._confirm === true);
           const cacheable =
             effectiveTool.riskLevel === 'read' &&
-            effectiveTool.service !== 'meta' &&
+            !effectiveTool.name.startsWith('google_task_') &&
             shared.responseCache.enabled;
           if (cacheable) {
             const cached = shared.responseCache.get(effectiveTool.name, accountId, effectiveArgs);

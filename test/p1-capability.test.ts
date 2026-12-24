@@ -113,7 +113,7 @@ describe('P1 #5 — Admin & identity management (live-Discovery-verified shapes)
     const fetchMock = mockFetch({ id: 'u1' });
     globalThis.fetch = fetchMock as unknown as typeof fetch;
     await runTool(adminIdentityModule, 'google_admin_create_user', {
-      primaryEmail: 'alice@example.com', givenName: 'Alice', familyName: 'A', password: 'password123',
+      primaryEmail: 'alice@example.com', givenName: 'Alice', familyName: 'A', password: 'password123', _confirm: true,
     });
     const [url, init] = (fetchMock as ReturnType<typeof vi.fn>).mock.calls[0] as [string, RequestInit];
     expect(url).toBe('https://admin.googleapis.com/admin/directory/v1/users');
