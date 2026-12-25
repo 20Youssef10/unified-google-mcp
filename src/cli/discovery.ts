@@ -1,9 +1,12 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { writeFile } from 'node:fs/promises';
 import { loadConfig } from '../config/env.js';
 import {
   ApprovedDiscoveryEntrySchema,
   ApprovedManifestSchema,
   DISCOVERY_DIRECTORY_URL,
+  bundledManifestPath,
+  loadApprovedManifest,
   READ_ONLY_NON_GET_METHODS,
   buildDiscoveryDocUrl,
 } from '../discovery/discovery-engine.js';
@@ -128,12 +131,12 @@ export async function runDiscoveryCli(argv: readonly string[]): Promise<void> {
 
   if (command === 'manifest') {
     const manifestPath = config.DISCOVERY_APPROVED_MANIFEST;
+    const resolvedPath = existsSync(manifestPath) ? manifestPath : bundledManifestPath();
     const sub = positionals[1] ?? 'list';
 
     if (sub === 'list') {
-      const raw = await readFile(manifestPath, 'utf8');
-      const manifest = ApprovedManifestSchema.parse(JSON.parse(raw));
-      process.stdout.write(`Manifest: ${manifestPath} (v${manifest.version})\n`);
+      const manifest = await loadApprovedManifest(manifestPath);
+      process.stdout.write(`Manifest: ${resolvedPath} (v${manifest.version})\n`);
       for (const entry of manifest.entries) {
         process.stdout.write(
           `- ${entry.toolName}: ${entry.apiName}/${entry.version} ${entry.httpMethod} ${entry.pathTemplate} [${entry.riskLevel}]\n`,
@@ -144,8 +147,8 @@ export async function runDiscoveryCli(argv: readonly string[]): Promise<void> {
     }
 
     if (sub === 'validate') {
-      const raw = await readFile(manifestPath, 'utf8');
-      const result = ApprovedManifestSchema.safeParse(JSON.parse(raw));
+      const manifest = await loadApprovedManifest(manifestPath);
+      const result = ApprovedManifestSchema.safeParse(manifest);
       if (!result.success) {
         process.stdout.write(`INVALID manifest:\n${JSON.stringify(result.error.issues, null, 2)}\n`);
         process.exitCode = 1;
@@ -199,22 +202,13 @@ export async function runDiscoveryCli(argv: readonly string[]): Promise<void> {
         riskLevel: risk,
       };
       const parsed = ApprovedDiscoveryEntrySchema.parse(candidate);
-      let manifest: { version: 1; entries: typeof parsed[] } = { version: 1, entries: [] };
-      try {
-        manifest = ApprovedManifestSchema.parse(JSON.parse(await readFile(manifestPath, 'utf8')));
-      } catch (err) {
-        // MED-005: ONLY a missing file starts a fresh manifest. A corrupt
-        // JSON body or a schema mismatch must abort — the previous blanket
-        // catch silently reset the manifest to empty and then overwrote the
-        // file, permanently wiping every previously approved entry.
-        if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
-          throw new Error(
-            `Cannot parse the existing manifest at ${manifestPath} (it is corrupt or fails schema validation); fix it manually before adding entries: ${
-              err instanceof Error ? err.message : String(err)
-            }`,
-          );
-        }
+      // Mutating commands require a writable local manifest (never write into
+      // a global/npx installation inside node_modules).
+      if (!existsSync(manifestPath)) {
+        throw new Error(`No writable manifest at ${manifestPath}. Copy config/discovery-approved.json from the package into your working directory first.`);
       }
+      // loadApprovedManifest throws on corrupt JSON or schema mismatch (MED-005).
+      const manifest = await loadApprovedManifest(manifestPath);
       if (manifest.entries.some((e) => e.toolName === parsed.toolName)) {
         throw new Error(`Entry "${parsed.toolName}" already exists (remove it first).`);
       }
@@ -229,7 +223,7 @@ export async function runDiscoveryCli(argv: readonly string[]): Promise<void> {
       if (!toolName) {
         throw new Error('Missing --tool-name.');
       }
-      const manifest = ApprovedManifestSchema.parse(JSON.parse(await readFile(manifestPath, 'utf8')));
+      const manifest = await loadApprovedManifest(manifestPath);
       const before = manifest.entries.length;
       manifest.entries = manifest.entries.filter((e) => e.toolName !== toolName);
       if (manifest.entries.length === before) {

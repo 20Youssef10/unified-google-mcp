@@ -1,6 +1,6 @@
 {
   "name": "unified-google-mcp",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Unified Google Ecosystem MCP Server (SDK v2, STDIO + Streamable HTTP) \u2014 Workspace, Cloud, Firebase, Maps, non-Discovery Google platforms and official remote MCP proxying",
   "license": "MIT",
   "type": "module",

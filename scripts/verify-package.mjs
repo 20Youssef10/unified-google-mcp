@@ -51,6 +51,8 @@ try {
   assert(aliasVersion === pkg.version, 'installed alias bin google-ecosystem-mcp works');
   const helpOut = execFileSync(join(binDir, 'unified-google-mcp'), ['--help'], { cwd: tmp, encoding: 'utf8' });
   assert(helpOut.includes('Usage:'), 'installed bin --help renders usage');
+  const validateOut = execFileSync(join(binDir, 'unified-google-mcp'), ['discovery', 'manifest', 'validate'], { cwd: tmp, encoding: 'utf8' });
+  assert(/VALID — \d+ entries/.test(validateOut), 'installed bin discovery manifest validate uses bundled manifest from foreign cwd');
 
   // Verify manifest fallback from a foreign cwd (no ./config/discovery-approved.json in tmp).
   const checkCode = `

@@ -2,6 +2,10 @@
 
 All notable changes to this project are documented in this file. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.0.1] — 2026-12-26
+
+- **CLI fix:** `discovery manifest list` and `discovery manifest validate` now use `loadApprovedManifest` (with bundled-manifest fallback), so `npx unified-google-mcp discovery manifest validate` works outside a repository checkout. `scripts/verify-package.mjs` now asserts this from the installed tarball in a foreign cwd.
+
 ## [1.0.0] — 2026-12-25
 
 First stable release, prepared for npm publishing (`unified-google-mcp` package; unclaimed on npmjs) and deep Google API coverage.
