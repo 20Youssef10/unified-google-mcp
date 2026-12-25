@@ -138,8 +138,11 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version-file: .nvmrc
+          cache: npm
           registry-url: https://registry.npmjs.org
-      - name: Publish verified tarball to npm with provenance (OIDC)
+      - name: Install dependencies (for prepack build on direct publish)
+        run: npm ci
+      - name: Publish to npm with provenance (OIDC trusted publishing)
         run: |
           TARBALL="release-artifacts/${{ needs.verify-and-pack.outputs.tarball }}"
           if [ "${{ inputs.stage_only }}" = "true" ]; then
@@ -147,7 +150,7 @@ jobs:
             exit 0
           fi
           set +e
-          OUT=$(npm publish "$TARBALL" --access public --provenance 2>&1)
+          OUT=$(npm publish . --access public --provenance 2>&1)
           CODE=$?
           set -e
           echo "$OUT"
@@ -155,7 +158,7 @@ jobs:
             # npm trusted publishers created after 2026-09-03 default to
             # stage-only permission; degrade to staged publish when direct
             # publish is denied, never on unrelated errors.
-            if echo "$OUT" | grep -qiE 'E_STAGE_REQUIRED|stage[- ]only|forbidden|E403|403'; then
+            if echo "$OUT" | grep -qiE 'E_STAGE_REQUIRED|stage[- ]only|forbidden|E403|403|not permitted'; then
               echo "::notice::Trusted publisher is stage-only; submitting a staged publish instead."
               npm stage publish "$TARBALL" --access public --provenance
             else
