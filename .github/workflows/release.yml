@@ -146,7 +146,7 @@ jobs:
         run: |
           TARBALL="release-artifacts/${{ needs.verify-and-pack.outputs.tarball }}"
           if [ "${{ inputs.stage_only }}" = "true" ]; then
-            npm stage publish "$TARBALL" --access public --provenance
+            npm stage publish . --access public --provenance
             exit 0
           fi
           set +e
@@ -160,7 +160,7 @@ jobs:
             # publish is denied, never on unrelated errors.
             if echo "$OUT" | grep -qiE 'E_STAGE_REQUIRED|stage[- ]only|forbidden|E403|403|not permitted'; then
               echo "::notice::Trusted publisher is stage-only; submitting a staged publish instead."
-              npm stage publish "$TARBALL" --access public --provenance
+              npm stage publish . --access public --provenance
             else
               exit "$CODE"
             fi
