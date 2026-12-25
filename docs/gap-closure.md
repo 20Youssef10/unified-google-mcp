@@ -41,4 +41,4 @@ Deprecated or legacy APIs (`firebasedynamiclinks`, `deploymentmanager`, `pubsubl
 
 ## 5. Verification
 
-`test/gap-closure.test.ts` asserts the audit endpoint coverage, Discovery API coverage, T-1 scope/risk invariants, `{+param}` path safety, manifest execution and curated platform tool behaviour. Full verification runs through GitHub Actions (`CI`, `CodeQL`, `Secret scan`).
+`test/gap-closure.test.ts` (with the committed audit snapshot `test/fixtures/gap-audit.json`, since `docs/review/` is gitignored) asserts the audit endpoint coverage, Discovery API coverage, T-1 scope/risk invariants, `{+param}` path safety, manifest execution and curated platform tool behaviour. Full verification runs through GitHub Actions (`CI`, `CodeQL`, `Secret scan`).
