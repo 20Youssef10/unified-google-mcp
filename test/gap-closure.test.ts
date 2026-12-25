@@ -42,7 +42,7 @@ function auditMissingEndpoints(): string[] {
 
 describe('gap closure — official remote MCP endpoints', () => {
   it('registers every official endpoint named in the gap audit plus the 5 Vertex toolsets', () => {
-    const values = new Set(Object.values(OFFICIAL_GOOGLE_MCP_ENDPOINTS));
+    const values: ReadonlySet<string> = new Set<string>(Object.values(OFFICIAL_GOOGLE_MCP_ENDPOINTS));
     const expected = auditMissingEndpoints();
     expect(expected.length).toBeGreaterThanOrEqual(24);
     for (const url of expected) {
