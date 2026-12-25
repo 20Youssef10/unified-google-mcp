@@ -119,11 +119,12 @@ jobs:
           fi
 
   npm-publish:
+    # Uses npm Trusted Publishing (OIDC via id-token: write) registered with
+    # `npm trust github unified-google-mcp --file release.yml --repo 20Youssef10/unified-google-mcp --allow-publish`.
+    # No long-lived NPM_TOKEN secret is needed.
     needs: verify-and-pack
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    env:
-      HAS_NPM_TOKEN: ${{ secrets.NPM_TOKEN != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
@@ -134,14 +135,6 @@ jobs:
         with:
           node-version-file: .nvmrc
           registry-url: https://registry.npmjs.org
-      - name: Publish tarball to npm (when NPM_TOKEN secret is configured)
-        if: env.HAS_NPM_TOKEN == 'true'
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      - name: Publish verified tarball to npm with provenance (OIDC)
         run: |
-          # Publish prebuilt tarball directly (skips prepack rebuild in unpacked tarball dir).
           npm publish "release-artifacts/${{ needs.verify-and-pack.outputs.tarball }}" --access public --provenance
-      - name: Explain npm publish skip when NPM_TOKEN is absent
-        if: env.HAS_NPM_TOKEN != 'true'
-        run: |
-          echo "::notice::NPM_TOKEN secret is not configured; GitHub Release and verified tarball were published, npm registry publish was skipped. Add NPM_TOKEN (or configure npm Trusted Publishing and remove the condition) to enable automatic npm publishing."

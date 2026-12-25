@@ -27,23 +27,22 @@ When installed globally or via `npx` (outside a repository checkout), `loadAppro
 1. **verify-and-pack:** `npm ci`, typecheck (src + tests), lint, `test:coverage`, build, docs drift check, `npm audit`, STDIO/HTTP smoke, tag/version parity check, and `scripts/verify-package.mjs`.
    - `verify-package.mjs` runs a real `npm pack`, inspects every path in the tarball, installs the tarball into an isolated temp npm prefix, executes the installed bin `--version` / `--help`, and verifies the bundled manifest loads from a foreign cwd.
 2. **github-release:** creates (or updates) the GitHub Release `vX.Y.Z` with notes extracted from the matching `CHANGELOG.md` section and attaches `unified-google-mcp-X.Y.Z.tgz`.
-3. **npm-publish:** publishes the verified tarball to npm with `--access public --provenance` **only if** the repository secret `NPM_TOKEN` is configured. Otherwise this step prints a notice and skips cleanly while the GitHub Release and tarball are still published.
+3. **npm-publish:** publishes the verified tarball to npm with `--access public --provenance` using **npm Trusted Publishing (OIDC)** via `id-token: write`. No long-lived `NPM_TOKEN` secret is required.
 
-## One-time npm account setup (manual step required by the maintainer)
+## npm Trusted Publishing (OIDC) — active configuration
 
-npm registry publishing cannot be completed by GitHub Actions alone until npm credentials are configured. Choose one:
+Enabled with the npm CLI (`npm trust github`):
+```bash
+npm trust github unified-google-mcp \
+  --file release.yml \
+  --repo 20Youssef10/unified-google-mcp \
+  --allow-publish -y
+npm trust list unified-google-mcp
+```
+This authorises GitHub Actions workflow `release.yml` on `20Youssef10/unified-google-mcp` to publish `unified-google-mcp` with provenance attestations, without any npm token stored in GitHub secrets. Enable **Require 2FA for OIDC trusted publishing** on your npm account if you want an extra approval gate for new trusted publishers.
 
-### Option A — Repository secret `NPM_TOKEN` (works immediately with `release.yml`)
-1. Log in on <https://www.npmjs.com> and create an **Automation** access token (Account Settings → Access Tokens → Generate New Token → type: Automation).
-2. In GitHub, open `https://github.com/20Youssef10/unified-google-mcp/settings/secrets/actions/new` and add secret named `NPM_TOKEN` with that token value.
-3. Push tag `v1.0.0` (or rerun the `Release` workflow via `workflow_dispatch` with `tag: v1.0.0`). `npm-publish` will then publish automatically.
-
-### Option B — npm Trusted Publishing (OIDC, no long-lived token)
-1. On npmjs.com create the package `unified-google-mcp` (or link it on first publish from npm settings) and under **Package Settings → Publishing Access** add a GitHub Actions trusted publisher:
-   - Organization/user: `20Youssef10`
-   - Repository: `unified-google-mcp`
-   - Workflow filename: `release.yml`
-2. In `.github/workflows/release.yml`, remove the `HAS_NPM_TOKEN` step condition so `npm publish --provenance` uses OIDC (`id-token: write` is already granted).
+### Optional fallback — `NPM_TOKEN` secret
+If you ever need to publish manually outside GitHub Actions, create an npm **Automation** token and add it as the GitHub Actions secret `NPM_TOKEN`; the workflow's OIDC step works without it.
 
 ## Local / pre-release verification commands
 
