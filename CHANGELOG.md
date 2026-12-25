@@ -2,6 +2,15 @@
 
 All notable changes to this project are documented in this file. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.11.0] — 2026-12-25
+
+Closed the Google API & service coverage gap audit (`docs/review/Missing Google Apis And Services.md`, gitignored); see `docs/gap-closure.md` for the public summary.
+
+- **Official remote MCP proxy:** expanded `OFFICIAL_GOOGLE_MCP_ENDPOINTS` from 29 to **95** globally resolvable `https://*.googleapis.com` endpoints (82 proxyable), covering all 24 endpoints named in the audit, the 10 Vertex AI toolsets, and the Google MCP servers (Android Management, Design, Health Developer, Google Home, Pay & Wallet Developer, Stitch). Proxy scope escalation remains blocked.
+- **Approval-gated Discovery manifest:** expanded from 80 to **574** entries (510 read-only, 64 write) spanning **254** APIs, generated from live Discovery documents. Hardened `buildSafeDiscoveryUrl` for `{+name}`/`{+parent}` resource paths with per-segment encoding and traversal/query/fragment rejection; added 10 reviewed read-only POST compute methods to `READ_ONLY_NON_GET_METHODS`. All read entries satisfy the T-1 scope invariants (`everything-ro` coverage, no write scopes).
+- **Non-Discovery Google platforms (`platforms:google`):** 17 curated tools for Google Photos Picker, Route Optimization, Aerial View, Map Tiles, Static/Street View Static, Isochrones, Model Armor, Cloud Quotas and Google Ads v26 (GAQL). Billable POST compute calls are `write` + `billable: true` so `READ_ONLY` never incurs spend.
+- **Scope & docs:** added `photospicker.mediaitems.readonly` to `everything-ro`; updated derived counts (652 curated tools across 81 modules, 781 READ_ONLY, 1235 with opt-ins), `.env.example`, integration catalogue, requirements and drift guard; added `test/gap-closure.test.ts`.
+
 ## [0.10.0] — 2026-12-24
 
 Security, protocol and reliability remediation of the 2026-12-24 audit (`docs/review/01/`, gitignored):

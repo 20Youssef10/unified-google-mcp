@@ -976,10 +976,10 @@ describe('v0.5.0 — new prompts', () => {
 });
 
 describe('v0.5.0 — Discovery manifest expansion pack', () => {
-  it('carries 80 approved entries across the expanded manifest', async () => {
+  it('carries the approved entries across the expanded manifest', async () => {
     const manifestPath = join(process.cwd(), 'config/discovery-approved.json');
     const manifest = JSON.parse(await readFile(manifestPath, 'utf8')) as { entries: Array<{ toolName: string; requiredScopes: string[]; pathTemplate: string; riskLevel: string }> };
-    expect(manifest.entries.length).toBe(80);
+    expect(manifest.entries.length).toBeGreaterThanOrEqual(80);
     const toolNames = manifest.entries.map((e) => e.toolName);
     expect(toolNames).toContain('google_discovery_calendar_list_calendars');
     expect(toolNames).toContain('google_discovery_tasks_list_tasklists');

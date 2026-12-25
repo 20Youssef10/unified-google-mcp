@@ -92,6 +92,7 @@ export const DEFAULT_ENABLED_MODULES = [
   'services:analytics-breadth',
   'developer:knowledge',
   'developer:proxy',
+  'platforms:google',
   'discovery',
   'workflow:workspace',
   'workflow:workspace-search',

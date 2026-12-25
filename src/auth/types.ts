@@ -450,6 +450,7 @@ export const SCOPE_PRESETS: Record<string, ScopePreset> = {
       CLOUD_LANGUAGE,
       FIREBASE_READ,
       FIREBASE_DATABASE_READ,
+      'https://www.googleapis.com/auth/photospicker.mediaitems.readonly',
       ADMIN_DIRECTORY_USER_READ,
       ADMIN_DIRECTORY_ORGUNIT_READ,
       ADMIN_DIRECTORY_GROUP_READ,

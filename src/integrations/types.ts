@@ -98,7 +98,7 @@ export interface ToolDefinition<TInput extends z.ZodTypeAny = z.ZodTypeAny> {
 
 export interface IntegrationModule {
   id: string;
-  category: 'workspace' | 'cloud' | 'firebase' | 'maps' | 'media' | 'developer' | 'meta' | 'workflow' | 'ai' | 'services';
+  category: 'workspace' | 'cloud' | 'firebase' | 'maps' | 'media' | 'developer' | 'meta' | 'workflow' | 'ai' | 'services' | 'platforms';
   displayName: string;
   mode: IntegrationMode;
   requiredScopes: readonly string[];

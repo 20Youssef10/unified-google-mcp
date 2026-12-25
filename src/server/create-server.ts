@@ -86,6 +86,7 @@ import { translateExtraModule } from '../integrations/services/translate-extra.j
 import { analyticsModule } from '../integrations/services/analytics-suite.js';
 import { developerKnowledgeModule } from '../integrations/developer/developer-knowledge.js';
 import { createProxyModule } from '../integrations/mcp-proxy/proxy-module.js';
+import { createGooglePlatformsModule } from '../integrations/platforms/google-platforms.js';
 import { createDiscoveryMetaModule, loadApprovedManifest } from '../discovery/discovery-engine.js';
 import { buildApprovedDiscoveryTool } from '../discovery/rest-adapter.js';
 import { createMetaModule, resolveMetaFacadeTarget, STREAMING_TOOLS } from './meta-module.js';
@@ -397,6 +398,7 @@ export function createSharedPlatform(options: CreatePlatformOptions): SharedPlat
   registry.registerModule(translateExtraModule);
   registry.registerModule(analyticsModule);
   registry.registerModule(developerKnowledgeModule);
+  registry.registerModule(createGooglePlatformsModule(options.fetchFn));
   if (config.MCP_PROXY_ENABLED) {
     registry.registerModule(createProxyModule());
   }

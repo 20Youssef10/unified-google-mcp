@@ -6,8 +6,8 @@ import type { IntegrationModule } from '../integrations/types.js';
 
 export const DISCOVERY_DIRECTORY_URL = 'https://discovery.googleapis.com/discovery/v1/apis';
 
-/** Discovery API names are lowercase slugs (e.g. gmail, customsearch, dataproc). */
-export const DISCOVERY_API_NAME_PATTERN = /^[a-z0-9-]+$/;
+/** Discovery API names are strict slugs (e.g. gmail, customsearch, gamesConfiguration, prod_tt_sasportal). */
+export const DISCOVERY_API_NAME_PATTERN = /^[a-zA-Z0-9_-]+$/;
 /** Discovery versions (v1, v2, v1beta, v2.0-beta). */
 export const DISCOVERY_VERSION_PATTERN = /^[a-z0-9._-]+$/;
 
@@ -19,7 +19,7 @@ export const DISCOVERY_VERSION_PATTERN = /^[a-z0-9._-]+$/;
  */
 export function buildDiscoveryDocUrl(apiName: string, version: string): string {
   if (!DISCOVERY_API_NAME_PATTERN.test(apiName)) {
-    throw new McpPlatformError('INVALID_ARGUMENT', `apiName "${apiName}" must match /^[a-z0-9-]+$/ (e.g. gmail, bigquery).`);
+    throw new McpPlatformError('INVALID_ARGUMENT', `apiName "${apiName}" must match /^[a-zA-Z0-9_-]+$/ (e.g. gmail, bigquery).`);
   }
   if (!DISCOVERY_VERSION_PATTERN.test(version)) {
     throw new McpPlatformError('INVALID_ARGUMENT', `version "${version}" must match /^[a-z0-9._-]+$/ (e.g. v1, v1beta).`);
@@ -49,12 +49,26 @@ function cachedDocumentPath(cacheDir: string, apiName: string, version: string):
  * 'read'` entry is only allowed for these explicitly reviewed exceptions —
  * everything else must use GET, so a DELETE cannot be labelled read.
  */
-export const READ_ONLY_NON_GET_METHODS: ReadonlySet<string> = new Set(['logging.entries.list']);
+export const READ_ONLY_NON_GET_METHODS: ReadonlySet<string> = new Set([
+  'logging.entries.list',
+  // Reviewed read-only POST "compute/query" methods (no state mutation):
+  // these Google APIs expose their read surface exclusively over POST.
+  'acceleratedmobilepageurl.ampUrls.batchGet',
+  'areainsights.computeInsights',
+  'chromeuxreport.records.queryHistoryRecord',
+  'chromeuxreport.records.queryRecord',
+  'merchantapi.accounts.reports.search',
+  'playgrouping.apps.tokens.verify',
+  'playintegrity.decodeIntegrityToken',
+  'trafficdirector.discovery.client_status',
+  'travelimpactmodel.flights.computeScope3DetailedFlightEmissions',
+  'travelimpactmodel.flights.computeTypicalFlightEmissions',
+]);
 
 export const ApprovedDiscoveryEntrySchema = z
   .object({
     toolName: z.string().regex(/^google_[a-z0-9_]+$/),
-    apiName: z.string().regex(DISCOVERY_API_NAME_PATTERN, 'apiName must be [a-z0-9-] (the Discovery API slug)'),
+    apiName: z.string().regex(DISCOVERY_API_NAME_PATTERN, 'apiName must be [a-zA-Z0-9_-] (the Discovery API slug)'),
     version: z.string().regex(DISCOVERY_VERSION_PATTERN, 'version must be [a-z0-9._-]'),
     methodId: z.string().min(1),
     httpMethod: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']),
@@ -103,10 +117,24 @@ export function buildSafeDiscoveryUrl(
 ): string {
   let resolvedPath = entry.pathTemplate;
   for (const [key, value] of Object.entries(pathParams)) {
-    if (value.includes('..') || value.includes('/') || value.includes('\\')) {
+    if (value.includes('..') || value.includes('?') || value.includes('#') || value.includes('\\')) {
       throw new McpPlatformError('INVALID_ARGUMENT', `Unsafe path parameter value for "${key}".`);
     }
-    resolvedPath = resolvedPath.replaceAll(`{${key}}`, () => encodeURIComponent(value));
+    // Google Discovery uses `{+name}` / `{+parent}` for resource paths that
+    // may contain slashes (e.g. "projects/p/locations/us/instances/i").
+    // Encode each segment individually so a caller cannot inject traversal,
+    // query strings, fragments, or switch origin.
+    if (value.includes('/')) {
+      const encoded = value
+        .split('/')
+        .map((seg) => encodeURIComponent(seg))
+        .join('/');
+      resolvedPath = resolvedPath.replaceAll(`{+${key}}`, () => encoded);
+    } else {
+      const encoded = encodeURIComponent(value);
+      resolvedPath = resolvedPath.replaceAll(`{${key}}`, () => encoded);
+      resolvedPath = resolvedPath.replaceAll(`{+${key}}`, () => encoded);
+    }
   }
   if (/\{[^}]+\}/.test(resolvedPath)) {
     throw new McpPlatformError('INVALID_ARGUMENT', 'Missing required path parameter(s) for Discovery endpoint.');

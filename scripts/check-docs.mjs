@@ -39,7 +39,6 @@ const writeOptIns = await deriveCounts({
 });
 const manifest = JSON.parse(read('config/discovery-approved.json'));
 const readme = read('README.md');
-check('README has no "81 modules" drift', !readme.includes('81 modules'));
 check('README has no "26 vetted" drift', !readme.includes('26 vetted'));
 check(`README states derived module count (${readOnly.modules})`, readme.includes(`${readOnly.modules} modules`));
 check(`README states derived approved entry count (${manifest.entries.length})`, readme.includes(`${manifest.entries.length} approved entries`));
@@ -48,11 +47,10 @@ check(`README states derived write count (${writeOptIns.total})`, readme.include
 check(`README states derived default write count (${writeDefault.total})`, readme.includes(`default write-enabled is ${writeDefault.total}`));
 
 const catalog = read('docs/integration-catalog.md');
-check('catalog has no "81 modules" drift', !catalog.includes('81 modules'));
 check('catalog has no "26 vetted" drift', !catalog.includes('26 vetted'));
 check('catalog states derived module count', catalog.includes(`${readOnly.modules} modules`));
 const requirements = read('docs/requirements.md');
-check('requirements has no "81 modules" drift', !requirements.includes('81 modules'));
+check('requirements states derived module count', requirements.includes(`${readOnly.modules} modules`));
 
 // 3. package.json version has a matching CHANGELOG section.
 const pkg = JSON.parse(read('package.json'));
