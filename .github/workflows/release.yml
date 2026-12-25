@@ -70,7 +70,8 @@ jobs:
       - name: Build release tarball and run E2E package verification
         run: |
           node scripts/verify-package.mjs
-          npm pack --pack-destination release-artifacts
+          mkdir -p release-artifacts
+          npm pack --ignore-scripts --pack-destination release-artifacts
           ls -la release-artifacts
       - name: Extract CHANGELOG section for release notes
         run: |
