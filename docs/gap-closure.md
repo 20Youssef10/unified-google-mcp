@@ -41,4 +41,6 @@ Deprecated or legacy APIs (`firebasedynamiclinks`, `deploymentmanager`, `pubsubl
 
 ## 5. Verification
 
-`test/gap-closure.test.ts` (with the committed audit snapshot `test/fixtures/gap-audit.json`, since `docs/review/` is gitignored) asserts the audit endpoint coverage, Discovery API coverage, T-1 scope/risk invariants, `{+param}` path safety, manifest execution and curated platform tool behaviour. Full verification runs through GitHub Actions (`CI`, `CodeQL`, `Secret scan`).
+`test/gap-closure.test.ts` (with the committed audit snapshot `test/fixtures/gap-audit.json`, since `docs/review/` is gitignored) asserts the audit endpoint coverage, Discovery API coverage, T-1 scope/risk invariants, `{+param}` path safety, manifest execution and curated platform tool behaviour.
+
+Resulting derived catalog: **652 curated tools across 81 modules**, **574 approval-gated Discovery entries**, **781 exposed in `READ_ONLY=true`**, **1217 default write-enabled** and **1226 with all opt-ins** (verified by `scripts/check-docs.mjs` and `scripts/derive-counts.mjs`). Full verification runs through GitHub Actions (`CI`, `CodeQL`, `Secret scan`).
