@@ -4,7 +4,7 @@ This document records how `unified-google-mcp` closes the gaps catalogued in the
 
 ## 1. Official Google-managed remote MCP endpoints
 
-`src/integrations/mcp-proxy/official-endpoints.ts` now registers **95** globally resolvable `https://*.googleapis.com` MCP endpoints (up from 29), with **82** exposed through `google_proxy_list_tools` / `google_proxy_call_tool`. This includes every endpoint named in the audit plus the full `aiplatform.googleapis.com/mcp/{notebook,endpoints,models,tuning,retrieval,evaluation,generate,predict,prompts}` toolset family and the Google MCP servers (Android Management, Design, Health Developer, Google Home, Pay & Wallet Developer, Stitch).
+`src/integrations/mcp-proxy/official-endpoints.ts` now registers **95** globally resolvable `https://*.googleapis.com` MCP endpoints (up from 29); all **95** are accepted by the `google_proxy_list_tools` / `google_proxy_call_tool` `server` schema (`PROXYABLE_CLOUD_ENDPOINTS` holds the 82 non-Workspace/non-API-key entries). This includes every endpoint named in the audit plus the full `aiplatform.googleapis.com/mcp/{notebook,endpoints,models,tuning,retrieval,evaluation,generate,predict,prompts}` toolset family and the Google MCP servers (Android Management, Design, Health Developer, Google Home, Pay & Wallet Developer, Stitch).
 
 Regional templated endpoints (`*.REGION.rep.googleapis.com`) are deliberately not enumerated as static constants; global endpoints are used, and `OfficialGoogleMcpConnector` continues to enforce the `https://*.googleapis.com` origin check. `google_proxy_call_tool` remains `external_send` with fixed per-endpoint scopes (no caller-selectable scope escalation).
 
@@ -29,7 +29,7 @@ Regional templated endpoints (`*.REGION.rep.googleapis.com`) are deliberately no
 | Map Tiles | `create_session` | Session token for 2D/Street View tiles; billable POST |
 | Static Maps | `static_map`, `street_view_static` | Base64 image with 512 KB cap |
 | Isochrones | `isochrones_generate` | Billable POST, `write` + `billable: true` |
-| Model Armor | `list_templates`, `sanitize_user_prompt`, `sanitize_model_response` | Safety screening for LLM prompts/responses |
+| Model Armor | `list_templates`, `sanitize_user_prompt`, `sanitize_model_response` | Safety screening via regional `modelarmor.<location>.rep.googleapis.com` (global host unsupported upstream; `global` location rejected) |
 | Cloud Quotas | `list_quota_infos`, `list_quota_preferences` | `cloud-platform.read-only` |
 | Google Ads v26 | `ads_search` | GAQL reporting; optional `loginCustomerId`; developer tokens sunset 2026-09-09 |
 

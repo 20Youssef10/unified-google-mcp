@@ -34,6 +34,14 @@ function requireApiKey(ctx: ExecutionContext, tool: string): string {
   return ctx.apiKey;
 }
 
+function modelArmorLocation(value: string): string {
+  const loc = location(value);
+  if (loc === 'global') {
+    throw new McpPlatformError('INVALID_ARGUMENT', 'Model Armor templates and sanitisation require a specific regional location (e.g. us-central1), not global.');
+  }
+  return loc;
+}
+
 function customerId(value: string): string {
   if (!/^\d{10,12}$/.test(value)) {
     throw new McpPlatformError('INVALID_ARGUMENT', 'customerId must be a 10–12 digit Google Ads customer ID without hyphens.');
@@ -449,7 +457,7 @@ export function createGooglePlatformsModule(fetchImpl: typeof fetch = fetch): In
         description: '[read] List Model Armor safety screening templates in a Google Cloud project/location.',
         inputSchema: z.object({
           project: z.string().min(1),
-          location: z.string().min(1).default('global'),
+          location: z.string().min(1).default('us-central1').describe('Model Armor location (regional .rep.googleapis.com endpoint is required).'),
           pageSize: z.number().int().min(1).max(100).optional(),
           pageToken: z.string().optional(),
         }),
@@ -458,7 +466,7 @@ export function createGooglePlatformsModule(fetchImpl: typeof fetch = fetch): In
         readOnlyHint: true,
         tier: 'extended',
         async handler(input, ctx) {
-          const url = new URL(`https://modelarmor.googleapis.com/v1/projects/${encodeURIComponent(projectId(input.project))}/locations/${encodeURIComponent(location(input.location))}/templates`);
+          const url = new URL(`https://modelarmor.${modelArmorLocation(input.location)}.rep.googleapis.com/v1/projects/${encodeURIComponent(projectId(input.project))}/locations/${encodeURIComponent(modelArmorLocation(input.location))}/templates`);
           if (input.pageSize) url.searchParams.set('pageSize', String(input.pageSize));
           if (input.pageToken) url.searchParams.set('pageToken', input.pageToken);
           return requestJson(url, { method: 'GET', headers: await oauthHeaders(ctx, [CLOUD_PLATFORM_RO], 'google_model_armor_list_templates') }, ctx, 'google_model_armor_list_templates', f);
@@ -468,7 +476,7 @@ export function createGooglePlatformsModule(fetchImpl: typeof fetch = fetch): In
         name: 'google_model_armor_sanitize_user_prompt',
         service: 'model_armor',
         title: 'Sanitise User Prompt with Model Armor',
-        description: '[write] Screen a user prompt for prompt injection and sensitive data via modelarmor.googleapis.com/v1/...:sanitizeUserPrompt (POST; requires cloud-platform scope and a regional Model Armor endpoint).',
+        description: '[write] Screen a user prompt for prompt injection and sensitive data via modelarmor.<location>.rep.googleapis.com/v1/...:sanitizeUserPrompt (POST; requires cloud-platform scope and the regional Model Armor endpoint — the global host does not support sanitisation).',
         inputSchema: z.object({
           project: z.string().min(1),
           location: z.string().min(1).default('us-central1'),
@@ -482,7 +490,7 @@ export function createGooglePlatformsModule(fetchImpl: typeof fetch = fetch): In
         tier: 'extended',
         async handler(input, ctx) {
           const url = new URL(
-            `https://modelarmor.googleapis.com/v1/projects/${encodeURIComponent(projectId(input.project))}/locations/${encodeURIComponent(location(input.location))}/templates/${encodeURIComponent(input.template)}:sanitizeUserPrompt`,
+            `https://modelarmor.${modelArmorLocation(input.location)}.rep.googleapis.com/v1/projects/${encodeURIComponent(projectId(input.project))}/locations/${encodeURIComponent(modelArmorLocation(input.location))}/templates/${encodeURIComponent(input.template)}:sanitizeUserPrompt`,
           );
           return requestJson(
             url,
@@ -497,7 +505,7 @@ export function createGooglePlatformsModule(fetchImpl: typeof fetch = fetch): In
         name: 'google_model_armor_sanitize_model_response',
         service: 'model_armor',
         title: 'Sanitise Model Response with Model Armor',
-        description: '[write] Screen a model response for unsafe content and data leakage via modelarmor.googleapis.com/v1/...:sanitizeModelResponse (POST; requires cloud-platform scope).',
+        description: '[write] Screen a model response for unsafe content and data leakage via modelarmor.<location>.rep.googleapis.com/v1/...:sanitizeModelResponse (POST; requires cloud-platform scope and the regional Model Armor endpoint).',
         inputSchema: z.object({
           project: z.string().min(1),
           location: z.string().min(1).default('us-central1'),
@@ -511,7 +519,7 @@ export function createGooglePlatformsModule(fetchImpl: typeof fetch = fetch): In
         tier: 'extended',
         async handler(input, ctx) {
           const url = new URL(
-            `https://modelarmor.googleapis.com/v1/projects/${encodeURIComponent(projectId(input.project))}/locations/${encodeURIComponent(location(input.location))}/templates/${encodeURIComponent(input.template)}:sanitizeModelResponse`,
+            `https://modelarmor.${modelArmorLocation(input.location)}.rep.googleapis.com/v1/projects/${encodeURIComponent(projectId(input.project))}/locations/${encodeURIComponent(modelArmorLocation(input.location))}/templates/${encodeURIComponent(input.template)}:sanitizeModelResponse`,
           );
           return requestJson(
             url,

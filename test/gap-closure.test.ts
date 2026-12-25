@@ -240,4 +240,38 @@ describe('gap closure — non-Discovery Google platforms', () => {
     expect(fetchFn).not.toHaveBeenCalled();
     expect(tool.inputSchema.safeParse({ customerId: '1234567890', query: 'SELECT 1' }).success).toBe(true);
   });
+
+  it('routes Model Armor calls to the regional endpoint and rejects global', async () => {
+    const fetchFn = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ sanitizationResult: {} }),
+      text: async () => '{"sanitizationResult":{}}',
+      headers: { get: () => 'application/json' },
+    });
+    const tool = createGooglePlatformsModule(fetchFn as unknown as typeof fetch).tools.find(
+      (t) => t.name === 'google_model_armor_sanitize_user_prompt',
+    )!;
+    const registry = new ToolRegistry({ policy: { readOnly: false, requireConfirmation: true } });
+    registry.registerDynamicTool(tool);
+    const engine = new ExecutionEngine({
+      registry,
+      logger: createLogger({ level: 'silent' }),
+      getAuthClient: async () => ({ getRequestHeaders: async () => ({ authorization: 'Bearer ma-token' }) }) as never,
+    });
+    await engine.execute({
+      toolName: tool.name,
+      rawArgs: { project: 'my-project-123', location: 'us-central1', template: 'tpl1', prompt: 'hello' },
+    });
+    const [url] = fetchFn.mock.calls[0] as [string];
+    expect(url).toBe(
+      'https://modelarmor.us-central1.rep.googleapis.com/v1/projects/my-project-123/locations/us-central1/templates/tpl1:sanitizeUserPrompt',
+    );
+    await expect(
+      engine.execute({
+        toolName: tool.name,
+        rawArgs: { project: 'my-project-123', location: 'global', template: 'tpl1', prompt: 'hello' },
+      }),
+    ).rejects.toThrow(/regional location/);
+  });
 });
