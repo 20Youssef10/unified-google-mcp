@@ -509,7 +509,7 @@ describe('T-007 (MED-007) — version parity', () => {
   it('SERVER_VERSION equals the package.json version', () => {
     const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string };
     expect(SERVER_VERSION).toBe(pkg.version);
-    expect(SERVER_VERSION).toBe('0.10.0');
+    expect(SERVER_VERSION).toBe('0.11.0');
   });
 });
 

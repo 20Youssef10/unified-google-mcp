@@ -12,7 +12,13 @@ import { ExecutionEngine } from '../src/engine/execution-engine.js';
 import { ToolRegistry } from '../src/registry/tool-registry.js';
 
 const root = process.cwd();
-const audit = readFileSync(join(root, 'docs/review/Missing Google Apis And Services.md'), 'utf8');
+/**
+ * Committed snapshot of the 2026-12-24 gap audit (docs/review/ is gitignored,
+ * so CI reads the fixture extracted from that document).
+ */
+const auditFixture = JSON.parse(
+  readFileSync(join(root, 'test/fixtures/gap-audit.json'), 'utf8'),
+) as { officialEndpoints: string[]; discoveryApis: string[] };
 const manifest = ApprovedManifestSchema.parse(
   JSON.parse(readFileSync(join(root, 'config/discovery-approved.json'), 'utf8')),
 );
@@ -22,22 +28,12 @@ const UPSTREAM_UNAVAILABLE = new Set([
   'mybusinessqanda', 'contentwarehouse', 'datalabeling', 'rapidmigrationassessment', 'poly',
 ]);
 
-function auditMissingApis(): Array<{ api: string; version: string }> {
-  const sections = audit.split('\n### ').slice(1, 16);
-  const out: Array<{ api: string; version: string }> = [];
-  for (const sec of sections) {
-    for (const m of sec.matchAll(/^\| `([^`]+)` \| `([^`]+)` \| (.+?) \|$/gm)) {
-      out.push({ api: m[1]!, version: m[2]! });
-    }
-  }
-  return out;
+function auditMissingApis(): string[] {
+  return auditFixture.discoveryApis;
 }
 
 function auditMissingEndpoints(): string[] {
-  const table = audit.split('Official Remote MCP Server Endpoints')[1]?.split('Complete List of Missing')[0] ?? '';
-  return [...table.matchAll(/`https:\/\/[a-z0-9.-]*googleapis\.com\/mcp[a-zA-Z0-9_/-]*`/g)].map((m) =>
-    m[0].slice(1, -1),
-  );
+  return auditFixture.officialEndpoints;
 }
 
 describe('gap closure — official remote MCP endpoints', () => {
@@ -79,7 +75,7 @@ describe('gap closure — approval-gated Discovery manifest', () => {
     const missing = auditMissingApis();
     expect(missing.length).toBe(218);
     const covered = new Set(manifest.entries.map((e) => e.apiName));
-    for (const { api } of missing) {
+    for (const api of missing) {
       if (UPSTREAM_UNAVAILABLE.has(api)) continue;
       expect(covered.has(api), `Discovery API ${api} has no approved entry`).toBe(true);
     }
