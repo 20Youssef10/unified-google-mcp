@@ -263,8 +263,8 @@ describe('gap closure — non-Discovery Google platforms', () => {
       toolName: tool.name,
       rawArgs: { project: 'my-project-123', location: 'us-central1', template: 'tpl1', prompt: 'hello' },
     });
-    const [url] = fetchFn.mock.calls[0] as [string];
-    expect(url).toBe(
+    const [url] = fetchFn.mock.calls[0] as [URL | string];
+    expect(String(url)).toBe(
       'https://modelarmor.us-central1.rep.googleapis.com/v1/projects/my-project-123/locations/us-central1/templates/tpl1:sanitizeUserPrompt',
     );
     await expect(
