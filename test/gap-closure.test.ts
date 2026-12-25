@@ -203,6 +203,7 @@ describe('gap closure — non-Discovery Google platforms', () => {
       ok: true,
       status: 200,
       json: async () => ({ sessionId: 'sess-1' }),
+      text: async () => '{"sessionId":"sess-1"}',
       headers: { get: () => 'application/json' },
     });
     const tool = createGooglePlatformsModule(fetchFn as unknown as typeof fetch).tools.find(
