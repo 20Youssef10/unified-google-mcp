@@ -202,13 +202,24 @@ export async function runDiscoveryCli(argv: readonly string[]): Promise<void> {
         riskLevel: risk,
       };
       const parsed = ApprovedDiscoveryEntrySchema.parse(candidate);
-      // Mutating commands require a writable local manifest (never write into
-      // a global/npx installation inside node_modules).
-      if (!existsSync(manifestPath)) {
+      // A default relative path in an npx/global install would resolve to the
+      // bundled manifest inside node_modules (read-only); require an explicit
+      // local manifest for mutations instead. Explicit custom paths still start
+      // fresh on ENOENT (MED-005).
+      if (manifestPath === './config/discovery-approved.json' && !existsSync(manifestPath)) {
         throw new Error(`No writable manifest at ${manifestPath}. Copy config/discovery-approved.json from the package into your working directory first.`);
       }
       // loadApprovedManifest throws on corrupt JSON or schema mismatch (MED-005).
-      const manifest = await loadApprovedManifest(manifestPath);
+      let manifest: { version: 1; entries: Array<typeof parsed> };
+      try {
+        manifest = await loadApprovedManifest(manifestPath);
+      } catch (err) {
+        throw new Error(
+          `Cannot parse the existing manifest at ${manifestPath} (it is corrupt or fails schema validation); fix it manually before adding entries: ${
+            err instanceof Error ? err.message : String(err)
+          }`,
+        );
+      }
       if (manifest.entries.some((e) => e.toolName === parsed.toolName)) {
         throw new Error(`Entry "${parsed.toolName}" already exists (remove it first).`);
       }

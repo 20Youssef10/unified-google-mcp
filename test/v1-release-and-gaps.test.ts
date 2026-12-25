@@ -6,6 +6,7 @@ import { createGooglePlatformsModule } from '../src/integrations/platforms/googl
 import { createLogger } from '../src/logging/logger.js';
 import { ExecutionEngine } from '../src/engine/execution-engine.js';
 import { ToolRegistry } from '../src/registry/tool-registry.js';
+import { SERVER_VERSION } from '../src/version.js';
 
 function makeFetchMock(body = '{}') {
   return vi.fn().mockResolvedValue({
@@ -45,7 +46,8 @@ describe('v1.0.0 npm packaging and CLI readiness', () => {
       publishConfig: { access: string };
     };
     expect(pkg.name).toBe('unified-google-mcp');
-    expect(pkg.version).toBe('1.0.0');
+    expect(pkg.version).toBe(SERVER_VERSION);
+    expect(pkg.version).toMatch(/^1\./);
     expect(pkg.bin['unified-google-mcp']).toBe('./dist/index.js');
     expect(pkg.bin['google-ecosystem-mcp']).toBe('./dist/index.js');
     expect(pkg.files).toContain('config');
