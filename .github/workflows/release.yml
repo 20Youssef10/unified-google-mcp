@@ -10,6 +10,10 @@ on:
         description: 'Release tag to create/update on GitHub (e.g. v1.0.0); must match package.json version'
         type: string
         required: true
+      stage_only:
+        description: 'Force staged publishing (npm stage publish) instead of direct npm publish'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -137,4 +141,24 @@ jobs:
           registry-url: https://registry.npmjs.org
       - name: Publish verified tarball to npm with provenance (OIDC)
         run: |
-          npm publish "release-artifacts/${{ needs.verify-and-pack.outputs.tarball }}" --access public --provenance
+          TARBALL="release-artifacts/${{ needs.verify-and-pack.outputs.tarball }}"
+          if [ "${{ inputs.stage_only }}" = "true" ]; then
+            npm stage publish "$TARBALL" --access public --provenance
+            exit 0
+          fi
+          set +e
+          OUT=$(npm publish "$TARBALL" --access public --provenance 2>&1)
+          CODE=$?
+          set -e
+          echo "$OUT"
+          if [ "$CODE" -ne 0 ]; then
+            # npm trusted publishers created after 2026-09-03 default to
+            # stage-only permission; degrade to staged publish when direct
+            # publish is denied, never on unrelated errors.
+            if echo "$OUT" | grep -qiE 'E_STAGE_REQUIRED|stage[- ]only|forbidden|E403|403'; then
+              echo "::notice::Trusted publisher is stage-only; submitting a staged publish instead."
+              npm stage publish "$TARBALL" --access public --provenance
+            else
+              exit "$CODE"
+            fi
+          fi

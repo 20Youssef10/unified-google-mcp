@@ -2,6 +2,10 @@
 
 All notable changes to this project are documented in this file. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.0.3] — 2026-12-26
+
+- **Release automation:** `release.yml` OIDC publish step now supports both direct `npm publish` and stage-only trusted publishers (`npm stage publish` fallback when direct publish is denied, plus a `stage_only` manual dispatch input), enabling npm trusted-publisher validation before the deadline.
+
 ## [1.0.2] — 2026-12-26
 
 - **CI fix:** preserved MED-005 corrupt-manifest error semantics and explicit-path ENOENT fresh-manifest behaviour in `discovery manifest add` while keeping the bundled-manifest fallback for `list`/`validate`; made packaging test version-agnostic.
