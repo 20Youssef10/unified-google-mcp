@@ -1,0 +1,59 @@
+name: Discovery manifest drift
+
+on:
+  schedule:
+    # Weekly Monday at 05:17 UTC.
+    - cron: '17 5 * * 1'
+  workflow_dispatch:
+    inputs:
+      fail_on_drift:
+        description: 'Fail the job if upstream Discovery contract drift is found'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: manifest-drift
+  cancel-in-progress: false
+
+jobs:
+  check-drift:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: .nvmrc
+      - name: Check manifest against live Discovery documents
+        run: |
+          node scripts/check-discovery-drift.mjs ${{ inputs.fail_on_drift && '--fail-on-drift' || '' }}
+          cat manifest-drift-report.json | jq '{manifestEntries, apisChecked, methodsChecked, driftCount, unreachableApis: (.unreachableApis | length)}'
+      - name: Report drift in a tracking issue (scheduled runs)
+        if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          DRIFT_COUNT=$(jq -r '.driftCount' manifest-drift-report.json)
+          UNREACHABLE=$(jq -r '.unreachableApis | length' manifest-drift-report.json)
+          LABEL="discovery-drift"
+          gh label create "$LABEL" --color "D93F0B" --description "Upstream Google Discovery contract drift" 2>/dev/null || true
+          EXISTING=$(gh issue list --state open --label "$LABEL" --limit 1 --json number --jq '.[0].number // empty')
+          if [ "$DRIFT_COUNT" = "0" ] && [ "$UNREACHABLE" = "0" ]; then
+            if [ -n "$EXISTING" ]; then
+              gh issue close "$EXISTING" --comment "Automated manifest drift check is clean again: 0 contract drifts, 0 unreachable Discovery documents."
+            fi
+            exit 0
+          fi
+          BODY=$(jq -r --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '
+            "Automated Discovery drift check (\($date)) found **\(.driftCount)** contract drift(s) and **\(.unreachableApis | length)** unreachable API document(s).\n\n" +
+            "Unreachable: \(.unreachableApis | join(", "))\n\n```json\n" + (.drift[:50] | tojson) + "\n```"
+          ' manifest-drift-report.json)
+          if [ -n "$EXISTING" ]; then
+            gh issue comment "$EXISTING" --body "$BODY"
+          else
+            gh issue create --title "Discovery manifest drift detected" --label "$LABEL" --body "$BODY"
+          fi

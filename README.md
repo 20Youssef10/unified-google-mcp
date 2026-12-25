@@ -1,10 +1,10 @@
 # Unified Google Ecosystem MCP Server
 
-A modular, zero-framework TypeScript platform exposing **Google Workspace (20 services), Google Cloud Platform (28 modules), Firebase (10 modules), Maps Platform, YouTube, Gemini, Vertex AI, Cloud AI (Vision/Speech/TTS/NL/Document AI), Cloud Trace, Analytics (GA4 + Search Console), Translate, Programmable Search, Books, Admin SDK & Vault, Developer Knowledge, non-Discovery Google Platforms (Photos Picker, Maps Route Optimization/Aerial View/Map Tiles/Static/Isochrones, Model Armor, Cloud Quotas, Google Ads v26), official remote MCP proxying, and approval-gated Discovery APIs** through a single **Model Context Protocol (MCP) v2** interface — **652 curated tools across 81 modules** (781 exposed in the default READ_ONLY posture — 271 read-only curated + 510 read-only Discovery; **1226 total registered with write-enabled and every opt-in enabled = 652 curated + the 574 approval-gated Discovery tools** (default write-enabled is 1217 — the 9 Cloud secret/IAM-key and Crashlytics opt-in tools stay off until explicitly enabled)). Billable generative/speech/vision/OCR/BigQuery-query calls are classified `write` so READ_ONLY never incurs spend (H-03). Programmable Search, Cloud Translation and YouTube comment listing are also `write` (M-06, H-10) because their APIs accept only write-capable/sensitive scopes or bill per use; the four generic `batchUpdate` tools are `destructive` (H-14).
+A modular, zero-framework TypeScript platform exposing **Google Workspace (20 services), Google Cloud Platform (28 modules), Firebase (10 modules), Maps Platform, YouTube, Gemini, Vertex AI, Cloud AI (Vision/Speech/TTS/NL/Document AI), Cloud Trace, Analytics (GA4 + Search Console), Translate, Programmable Search, Books, Admin SDK & Vault, Developer Knowledge, non-Discovery Google Platforms (Photos Picker, Maps Route Optimization/Aerial View/Map Tiles/Static/Isochrones, Model Armor, Cloud Quotas, Google Ads v26), official remote MCP proxying, and approval-gated Discovery APIs** through a single **Model Context Protocol (MCP) v2** interface — **661 curated tools across 81 modules** (1120 exposed in the default READ_ONLY posture — 277 read-only curated + 843 read-only Discovery; **2133 total registered with write-enabled and every opt-in enabled = 661 curated + the 1472 approval-gated Discovery tools** (default write-enabled is 2124 — the 9 Cloud secret/IAM-key and Crashlytics opt-in tools stay off until explicitly enabled)). Billable generative/speech/vision/OCR/BigQuery-query calls are classified `write` so READ_ONLY never incurs spend (H-03). Programmable Search, Cloud Translation and YouTube comment listing are also `write` (M-06, H-10) because their APIs accept only write-capable/sensitive scopes or bill per use; the four generic `batchUpdate` tools are `destructive` (H-14).
 
 ## Key Characteristics
 - **Full MCP protocol surface:** tools **+ resources & resource templates** (Gmail threads, Drive files, Firestore documents, GCS objects, calendar-scoped events...), **prompts** (8 recipes incl. log-based alerting and cross-service audit digests, with argument autocompletion), **logging** stream, **progress notifications** for long-running calls, **resource subscriptions**, `listChanged` notifications, **MCP Tasks extension** (`io.modelcontextprotocol/tasks`: `tasks/list`/`get`/`cancel`/`result` plus the `google_task_*` tools for Vertex batch prediction and tuning LROs), **streaming tool results** (`_stream: true` delivers each generation chunk live on the legacy `notifications/message` channel **and** the non-deprecated `google/tool_chunk` vendor notification while the aggregated result is still returned), **`outputSchema` declarations** on every tool, **W3C `traceparent` capture** into audit logs, and **elicitation-based interactive confirmation** (with `_confirm` fallback). Built on `@modelcontextprotocol/server@2.6.0` implementing the `2026-07-28` spec with legacy `2025-11-25` fallback, over **STDIO** (local) and **Streamable HTTP** (self-hosted).
-- **Progressive tool discovery:** `google_meta_search_tools` (keyword catalogue search), `google_meta_get_tool_schema` (exact input schema on demand) and `google_meta_invoke_tool` (policy-gated invocation by name) keep the context window small; with `MCP_DEFERRED_TOOLS=true` only the meta surface is exposed over MCP while all 652 curated tools stay reachable through the facade.
+- **Progressive tool discovery:** `google_meta_search_tools` (keyword catalogue search), `google_meta_get_tool_schema` (exact input schema on demand) and `google_meta_invoke_tool` (policy-gated invocation by name) keep the context window small; with `MCP_DEFERRED_TOOLS=true` only the meta surface is exposed over MCP while all 661 curated tools stay reachable through the facade.
 - **Zero HTTP Framework:** Node.js built-in `node:http` + `@modelcontextprotocol/node` (`2.1.3`).
 - **Node.js 24 LTS or 26 LTS (`>=24` enforced in `package.json`):** CI and Docker pin 26.15.1 (includes the CVE-2026-143945 security patch).
 - **Full-stack Google coverage:** Workspace (Gmail + filters/vacation/send-as, Drive + permissions/comments/revisions, Docs/Sheets/Slides batchUpdate editing, Calendar RSVP/ACL/calendar CRUD, Tasks full CRUD, Chat spaces/messages, People contact CRUD, Forms batchUpdate/watches, Keep updates, Meet transcript detail, Apps Script execution & project editing, Groups CRUD, Admin SDK Directory/Reports, Vault, Classroom + coursework/submission grading), Cloud (Storage bucket CRUD, BigQuery dataset/table/job management, Logging sinks/metrics, Monitoring time-series + alert policies, IAM policy read/set, Compute start/stop, Cloud Run scaling, Scheduler triggering, Cloud Tasks enqueue, Cloud Build, GKE node pools, Cloud DNS record changes, Vertex AI streaming/embeddings/batch prediction/tuning, Cloud Trace span queries + ingestion, Document AI processing + batch pipelines, Vision, Speech, Text-to-Speech, Natural Language, Error Reporting, Profiler, AlloyDB, Memorystore, VPC/firewall/LB/Armor inventory, Dataflow, Dataproc, Composer), and **Firebase** (Firestore update/batchWrite/aggregation/indexes, Rules publishing, Hosting channels, FCM multicast, project linking).
@@ -27,9 +27,23 @@ A modular, zero-framework TypeScript platform exposing **Google Workspace (20 se
 | Developer | Developer Knowledge MCP + **official remote MCP proxy (27 endpoints incl. AlloyDB, Agent Registry, API Keys, Cloud Billing)** | search_documents/get_documents/answer_query; generic proxy discovery/invocation |
 | Meta/Workflow | health, module/tool listing, **tool search/schema/invoke facade, MCP tasks**, Discovery inspection, Workflow | workspace digest, meeting brief, cloud inventory sweeps; **`google_task_get`/`google_task_list`/`google_task_cancel`** |
 
-An **approval-gated Discovery engine** generates tools for any of Google's ~300 REST APIs from `config/discovery-approved.json` — **574 approved entries ship by default** (510 read-only + 64 write; the read-only 510 are registered in `READ_ONLY=true`), managed through the `discovery` CLI with on-disk document caching.
+An **approval-gated Discovery engine** generates tools for any of Google's ~300 REST APIs from `config/discovery-approved.json` — **1472 approved entries ship by default** (843 read-only, 513 write, 116 destructive confirmation-gated; the read-only 843 are registered in `READ_ONLY=true`), managed through the `discovery` CLI with on-disk document caching.
 
 ## Quick Start
+
+### From npm (once published)
+```bash
+npx -y unified-google-mcp --help
+npx -y unified-google-mcp --version
+# Authenticate (bin aliases: unified-google-mcp, google-ecosystem-mcp)
+GOOGLE_MCP_MASTER_KEY="..." GOOGLE_OAUTH_CLIENT_ID="..." GOOGLE_OAUTH_CLIENT_SECRET="..." \
+  npx -y unified-google-mcp auth login --preset discovery-read --account default
+# Run over STDIO (default) or HTTP (MCP_TRANSPORT=http)
+npx -y unified-google-mcp
+```
+The npm package ships `config/discovery-approved.json` inside `dist` deployment and falls back to the bundled manifest when run outside a source checkout (e.g. `npx` or global install), so `npx` works without cloning the repository.
+
+### From source
 ```bash
 cp .env.example .env
 # Populate GOOGLE_MCP_MASTER_KEY, OAuth credentials, and (for HTTP) bearer tokens
@@ -109,6 +123,8 @@ See `examples/` for Claude Desktop, VS Code and Cursor snippets (STDIO and Strea
 - [Setup Guide](docs/setup.md)
 - [Development Guide](docs/development.md)
 - [Deployment Guide](docs/deployment.md)
+- [npm Publishing & Release](docs/npm-publishing.md)
+- [Coverage Gap Closure](docs/gap-closure.md)
 - [Changelog](CHANGELOG.md)
 - [Contributing](CONTRIBUTING.md)
 

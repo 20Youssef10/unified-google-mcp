@@ -1,0 +1,41 @@
+{
+  "description": "Priority Discovery APIs expanded to a broader non-destructive/destructive method surface by scripts/expand-discovery-manifest.mjs. Sources: docs/review/Missing Google Apis And Services.md Tier 1/Tier 2 priorities plus Google Ad Manager REST v1 (GA 2026-12-08).",
+  "maxMethodsPerApi": 50,
+  "apis": [
+    "admanager",
+    "admob",
+    "adsense",
+    "androidpublisher",
+    "appengine",
+    "areainsights",
+    "billingbudgets",
+    "certificatemanager",
+    "chromeuxreport",
+    "clouddeploy",
+    "datacatalog",
+    "dataplex",
+    "dlp",
+    "drivelabels",
+    "eventarc",
+    "fcmdata",
+    "firebasedataconnect",
+    "firebasestorage",
+    "groupssettings",
+    "iamcredentials",
+    "iap",
+    "indexing",
+    "merchantapi",
+    "playdeveloperreporting",
+    "playintegrity",
+    "recaptchaenterprise",
+    "safebrowsing",
+    "siteVerification",
+    "sts",
+    "tagmanager",
+    "workflows",
+    "workflowexecutions"
+  ],
+  "fallbackVersions": {
+    "admanager": "v1"
+  }
+}

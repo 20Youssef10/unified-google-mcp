@@ -1,13 +1,14 @@
 {
   "name": "unified-google-mcp",
-  "version": "0.11.0",
-  "description": "Zero-framework Unified Google Ecosystem MCP Server (SDK v2, STDIO + Streamable HTTP) — full Workspace, Cloud & Firebase coverage",
+  "version": "1.0.0",
+  "description": "Unified Google Ecosystem MCP Server (SDK v2, STDIO + Streamable HTTP) \u2014 Workspace, Cloud, Firebase, Maps, non-Discovery Google platforms and official remote MCP proxying",
   "license": "MIT",
   "type": "module",
   "engines": {
     "node": ">=24.0.0"
   },
   "bin": {
+    "unified-google-mcp": "./dist/index.js",
     "google-ecosystem-mcp": "./dist/index.js"
   },
   "scripts": {
@@ -23,7 +24,11 @@
     "start:stdio": "node dist/index.js",
     "start:http": "node scripts/start-http.mjs",
     "discovery": "node dist/index.js discovery",
-    "lint": "oxlint"
+    "lint": "oxlint",
+    "prepack": "npm run build",
+    "verify:package": "node scripts/verify-package.mjs",
+    "discovery:expand": "node scripts/expand-discovery-manifest.mjs",
+    "discovery:drift": "node scripts/check-discovery-drift.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/client": "2.6.0",
@@ -48,12 +53,29 @@
   "files": [
     "dist",
     "config",
+    "scripts/start-http.mjs",
+    "examples",
+    "docs",
     "README.md",
     "LICENSE",
-    "CHANGELOG.md"
+    "CHANGELOG.md",
+    "!docs/review"
   ],
   "homepage": "https://github.com/20Youssef10/unified-google-mcp#readme",
   "bugs": {
     "url": "https://github.com/20Youssef10/unified-google-mcp/issues"
-  }
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "google",
+    "google-workspace",
+    "google-cloud",
+    "firebase",
+    "mcp-server"
+  ]
 }

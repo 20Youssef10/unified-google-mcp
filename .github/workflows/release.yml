@@ -1,0 +1,144 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to create/update on GitHub (e.g. v1.0.0); must match package.json version'
+        type: string
+        required: true
+
+permissions:
+  contents: write
+  id-token: write # npm provenance / trusted publishing
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  verify-and-pack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+      tarball: ${{ steps.meta.outputs.tarball }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          registry-url: https://registry.npmjs.org
+      - name: Install dependencies
+        run: npm ci
+      - name: Type check
+        run: npm run typecheck
+      - name: Type check (tests)
+        run: npm run typecheck:test
+      - name: Lint
+        run: npm run lint
+      - name: Test (with coverage)
+        run: npm run test:coverage
+      - name: Build
+        run: npm run build
+      - name: Docs drift check
+        run: node scripts/check-docs.mjs
+      - name: Security audit (production deps)
+        run: npm audit --omit=dev --audit-level=high
+      - name: STDIO and HTTP smoke
+        run: |
+          node scripts/smoke-stdio.mjs
+          node scripts/smoke-http.mjs
+      - name: Verify release tag matches package.json version
+        id: meta
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          TAG="${{ github.event_name == 'push' && github.ref_name || inputs.tag }}"
+          if [ "$TAG" != "v$VERSION" ]; then
+            echo "::error::Tag $TAG does not match package.json version v$VERSION"
+            exit 1
+          fi
+          TARBALL="unified-google-mcp-$VERSION.tgz"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "tarball=$TARBALL" >> "$GITHUB_OUTPUT"
+      - name: Build release tarball and run E2E package verification
+        run: |
+          node scripts/verify-package.mjs
+          npm pack --pack-destination release-artifacts
+          ls -la release-artifacts
+      - name: Extract CHANGELOG section for release notes
+        run: |
+          VERSION="${{ steps.meta.outputs.version }}"
+          node -e '
+            const fs = require("fs");
+            const v = process.argv[1];
+            const s = fs.readFileSync("CHANGELOG.md", "utf8");
+            const start = s.indexOf("## [" + v + "]");
+            if (start < 0) { console.error("No CHANGELOG section for " + v); process.exit(1); }
+            const rest = s.slice(start + 5);
+            const next = rest.indexOf("\n## [");
+            fs.writeFileSync("release-artifacts/RELEASE_NOTES.md", rest.slice(0, next < 0 ? undefined : next).trim() + "\n");
+          ' "$VERSION"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-artifacts
+          path: release-artifacts/
+          retention-days: 14
+
+  github-release:
+    needs: verify-and-pack
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: release-artifacts
+          path: release-artifacts
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.verify-and-pack.outputs.tag }}
+          TARBALL: ${{ needs.verify-and-pack.outputs.tarball }}
+        run: |
+          ls release-artifacts
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" --clobber "release-artifacts/$TARBALL"
+          else
+            gh release create "$TAG" "release-artifacts/$TARBALL" \
+              --target main \
+              --title "Unified Google MCP $TAG" \
+              --notes-file release-artifacts/RELEASE_NOTES.md
+          fi
+
+  npm-publish:
+    needs: verify-and-pack
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      HAS_NPM_TOKEN: ${{ secrets.NPM_TOKEN != '' }}
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: release-artifacts
+          path: release-artifacts
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: .nvmrc
+          registry-url: https://registry.npmjs.org
+      - name: Publish tarball to npm (when NPM_TOKEN secret is configured)
+        if: env.HAS_NPM_TOKEN == 'true'
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          # Publish prebuilt tarball directly (skips prepack rebuild in unpacked tarball dir).
+          npm publish "release-artifacts/${{ needs.verify-and-pack.outputs.tarball }}" --access public --provenance
+      - name: Explain npm publish skip when NPM_TOKEN is absent
+        if: env.HAS_NPM_TOKEN != 'true'
+        run: |
+          echo "::notice::NPM_TOKEN secret is not configured; GitHub Release and verified tarball were published, npm registry publish was skipped. Add NPM_TOKEN (or configure npm Trusted Publishing and remove the condition) to enable automatic npm publishing."

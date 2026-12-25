@@ -1,4 +1,4 @@
-# Google API & Service Coverage — Gap Closure (v0.11.0)
+# Google API & Service Coverage — Gap Closure (v0.11.0 → v1.0.0)
 
 This document records how `unified-google-mcp` closes the gaps catalogued in the 2026-12-24 audit (`docs/review/Missing Google Apis And Services.md`, gitignored). All entries were generated or verified against live primary sources: `discovery.googleapis.com/discovery/v1/apis`, per-API `$discovery/rest` documents, `docs.cloud.google.com/mcp/supported-products`, and Google developer REST references.
 
@@ -10,7 +10,7 @@ Regional templated endpoints (`*.REGION.rep.googleapis.com`) are deliberately no
 
 ## 2. Approval-gated Discovery manifest
 
-`config/discovery-approved.json` expanded from **80** to **574** entries (510 read-only, 64 write) spanning **254** Google Discovery APIs. Every new entry was generated from a live Discovery document — exact `rootUrl`, `pathTemplate`, `methodId`, `httpMethod` and `requiredScopes` — with the following security invariants:
+`config/discovery-approved.json` expanded from **80** to **574** entries in v0.11.0, and to **1472** entries (843 read-only, 513 write, 116 destructive) spanning **255** Google Discovery APIs in v1.0.0 via the reproducible `scripts/expand-discovery-manifest.mjs` generator. Every `pathTemplate` is canonicalised against live Discovery `servicePath` values, and `scripts/check-discovery-drift.mjs` verifies 0 contract drifts and 0 unreachable Discovery documents. Every new entry was generated from a live Discovery document — exact `rootUrl`, `pathTemplate`, `methodId`, `httpMethod` and `requiredScopes` — with the following security invariants:
 
 - `riskLevel: 'read'` only for `GET` methods, or for explicitly reviewed read-only POST compute/query methods listed in `READ_ONLY_NON_GET_METHODS` (`src/discovery/discovery-engine.ts`).
 - Read tools never require a write-capable OAuth scope; every read scope is covered by `SCOPE_PRESETS['everything-ro']`. GET endpoints whose Discovery document lists only `cloud-platform` are mapped to `cloud-platform.read-only`, matching existing curated Cloud tools. Methods whose only scopes grant write authority are classified `write` and excluded from `READ_ONLY`.
@@ -19,11 +19,13 @@ Regional templated endpoints (`*.REGION.rep.googleapis.com`) are deliberately no
 
 ## 3. Non-Discovery Google platforms (`platforms:google`)
 
-`src/integrations/platforms/google-platforms.ts` adds 17 curated tools with fixed hosts, fixed scopes, `redirect: 'error'`, abort signals and capped bodies:
+`src/integrations/platforms/google-platforms.ts` adds 26 curated tools in v1.0.0 (17 in v0.11.0 + 5 Google Photos Library + 4 Google Ad Manager REST v1) with fixed hosts, fixed scopes, `redirect: 'error'`, abort signals and capped bodies:
 
 | Family | Tools | Notes |
 | --- | --- | --- |
 | Google Photos Picker | `create_session`, `get_session`, `delete_session`, `list_media_items` | User OAuth `photospicker.mediaitems.readonly`; service accounts unsupported |
+| Google Photos Library | `upload_bytes`, `create_media_items`, `create_album`, `list_albums`, `get_media_item` | Post-2025 scopes `photoslibrary.appendonly` / `photoslibrary.readonly.appcreateddata` (app-created content only) |
+| Google Ad Manager REST v1 | `list_networks`, `list_orders`, `list_line_items`, `run_report` (+50 Discovery entries) | GA 2026-12-08; `admanager.readonly` scope; SOAP deprecated |
 | Route Optimization | `optimize_tours` | Billable POST, `write` + `billable: true` |
 | Aerial View | `lookup_video_metadata`, `render_video` | Billable render is `write` |
 | Map Tiles | `create_session` | Session token for 2D/Street View tiles; billable POST |
@@ -43,4 +45,4 @@ Deprecated or legacy APIs (`firebasedynamiclinks`, `deploymentmanager`, `pubsubl
 
 `test/gap-closure.test.ts` (with the committed audit snapshot `test/fixtures/gap-audit.json`, since `docs/review/` is gitignored) asserts the audit endpoint coverage, Discovery API coverage, T-1 scope/risk invariants, `{+param}` path safety, manifest execution and curated platform tool behaviour.
 
-Resulting derived catalog: **652 curated tools across 81 modules**, **574 approval-gated Discovery entries**, **781 exposed in `READ_ONLY=true`**, **1217 default write-enabled** and **1226 with all opt-ins** (verified by `scripts/check-docs.mjs` and `scripts/derive-counts.mjs`). Full verification runs through GitHub Actions (`CI`, `CodeQL`, `Secret scan`).
+Resulting derived catalog in v1.0.0: **661 curated tools across 81 modules**, **1472 approval-gated Discovery entries**, **1120 exposed in `READ_ONLY=true`**, **2124 default write-enabled** and **2133 with all opt-ins** (verified by `scripts/check-docs.mjs` and `scripts/derive-counts.mjs`). Full verification runs through GitHub Actions (`CI`, `CodeQL`, `Secret scan`).

@@ -2,6 +2,28 @@
 
 All notable changes to this project are documented in this file. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.0.0] — 2026-12-25
+
+First stable release, prepared for npm publishing (`unified-google-mcp` package; unclaimed on npmjs) and deep Google API coverage.
+
+- **npm packaging & CLI:**
+  - Bin entrypoints `unified-google-mcp` and `google-ecosystem-mcp` both map to `dist/index.js` (`#!/usr/bin/env node` shebang); added `--version` / `-v`, `--help` / `-h` / `help` handling that runs before config loading.
+  - `prepack` build script, `publishConfig` (`access: public`, `provenance: true`), `files` allowlist covering `dist`, `config`, `examples`, `scripts/start-http.mjs` and `docs` (excluding `docs/review`).
+  - **Bundled manifest fallback:** when installed via `npx` or globally, `loadApprovedManifest` falls back to the manifest shipped inside the package (`bundledManifestPath()`) when `./config/discovery-approved.json` does not exist in cwd.
+- **Release pipeline (`.github/workflows/release.yml` + `scripts/verify-package.mjs`):**
+  - `verify-package.mjs` packs a real tarball, checks contents/shebang/bins, installs it into a temporary npm prefix, runs both installed bins (`--version`, `--help`), and verifies bundled manifest loading from a foreign cwd. Runs on every CI push and in the release workflow.
+  - Tag push `vX.Y.Z` (matching `package.json`) runs full verification, creates a GitHub Release with CHANGELOG notes and the verified tarball, and publishes to npm with provenance when `NPM_TOKEN` is configured (clearly skipped with instructions otherwise). See `docs/npm-publishing.md`.
+- **Tier 1 / Tier 2 Discovery deepening + reproducible generator:**
+  - Added `scripts/expand-discovery-manifest.mjs` and `scripts/tier1-discovery-apis.json` (`npm run discovery:expand` dry-run; `--apply` writes). Idempotent deterministic selection and collision-safe tool naming.
+  - Expanded `config/discovery-approved.json` from 574 to **1472** entries (843 read, 513 write, 116 destructive confirmation-gated) across 255 APIs. Canonicalised every `pathTemplate` against live `servicePath` prefixes and normalised `methodId` — live drift check reports **0 contract drifts and 0 unreachable Discovery documents** across all 1472 entries.
+- **Remaining non-Discovery gaps implemented (curated in `platforms:google`):**
+  - **Google Photos Library API** (post-March 2025 scope model): upload raw bytes to `/v1/uploads`, `mediaItems:batchCreate` (1–50 items), create album, list app-created albums, get media item — using `photoslibrary.appendonly` and `photoslibrary.readonly.appcreateddata` (app-created content only).
+  - **Google Ad Manager REST v1** (GA 2026-12-08; SOAP deprecated): curated `list_networks`, `list_orders`, `list_line_items`, `run_report` (read-only `admanager.readonly` scope) plus 50 Ad Manager Discovery entries.
+- **Scope presets & manifest drift automation:**
+  - Added `discovery-read`, `admanager`, `photos-library` presets; extended `everything-ro` with `photoslibrary.readonly.appcreateddata` and `admanager.readonly`; marked `photoslibrary.readonly.appcreateddata` read-capable in `isWriteScope`.
+  - Added `scripts/check-discovery-drift.mjs` and weekly `.github/workflows/manifest-drift.yml` (schedule + manual dispatch, opens/updates or closes a tracking GitHub issue).
+- **Verification:** live gcloud E2E against GCP project `gog-workspace-mcp` (9/9 checks) plus full GitHub Actions CI, CodeQL and Secret scan.
+
 ## [0.11.0] — 2026-12-25
 
 Closed the Google API & service coverage gap audit (`docs/review/Missing Google Apis And Services.md`, gitignored); see `docs/gap-closure.md` for the public summary.

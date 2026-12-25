@@ -22,7 +22,10 @@ import type { ExecutionContext, IntegrationModule, ToolDefinition } from '../typ
 const CLOUD_PLATFORM = 'https://www.googleapis.com/auth/cloud-platform';
 const CLOUD_PLATFORM_RO = 'https://www.googleapis.com/auth/cloud-platform.read-only';
 const PHOTOS_PICKER = 'https://www.googleapis.com/auth/photospicker.mediaitems.readonly';
+const PHOTOS_APPEND = 'https://www.googleapis.com/auth/photoslibrary.appendonly';
+const PHOTOS_APP_READ = 'https://www.googleapis.com/auth/photoslibrary.readonly.appcreateddata';
 const ADWORDS = 'https://googleapis.com/auth/adwords';
+const ADMANAGER_RO = 'https://www.googleapis.com/auth/admanager.readonly';
 
 const MAX_TEXT_BYTES = 256 * 1024;
 const MAX_IMAGE_BYTES = 512 * 1024;
@@ -611,6 +614,239 @@ export function createGooglePlatformsModule(fetchImpl: typeof fetch = fetch): In
             },
             ctx,
             'google_ads_search',
+            f,
+          );
+        },
+      }), fetchImpl),
+
+      // ---------- Google Photos Library API (app-created content only) ----------
+      tool((f) => ({
+        name: 'google_photos_library_upload_bytes',
+        service: 'photos_library',
+        title: 'Upload Media Bytes to Google Photos',
+        description: '[write] Upload base64-encoded photo/video bytes to photoslibrary.googleapis.com/v1/uploads (raw upload protocol) and return an upload token. Requires photoslibrary.appendonly scope (post-March-2025 scope model). Max 20 MB per call; upload tokens expire after one day.',
+        inputSchema: z.object({
+          base64Data: z.string().min(1).max(28_000_000).describe('Base64-encoded media bytes (decoded size capped at 20 MB).'),
+          contentType: z.string().regex(/^(image|video)\/[a-zA-Z0-9.+-]+$/).describe('MIME type, e.g. image/jpeg, video/mp4.'),
+          fileName: z.string().min(1).max(255).optional(),
+        }),
+        requiredScopes: [PHOTOS_APPEND],
+        riskLevel: 'write',
+        tier: 'extended',
+        async handler(input, ctx) {
+          const bytes = Buffer.from(input.base64Data, 'base64');
+          if (bytes.byteLength === 0 || bytes.byteLength > 20 * 1024 * 1024) {
+            throw new McpPlatformError('INVALID_ARGUMENT', 'Decoded media size must be between 1 byte and 20 MB.');
+          }
+          const headers = await oauthHeaders(ctx, [PHOTOS_APPEND], 'google_photos_library_upload_bytes', {
+            'content-type': 'application/octet-stream',
+            'x-goog-upload-protocol': 'raw',
+            'x-goog-upload-content-type': input.contentType,
+          });
+          if (input.fileName) headers['x-goog-upload-file-name'] = input.fileName;
+          const res = await f('https://photoslibrary.googleapis.com/v1/uploads', {
+            method: 'POST',
+            redirect: 'error',
+            signal: ctx.abortSignal,
+            headers,
+            body: bytes,
+          });
+          if (!res.ok) {
+            const detail = (await readTextCapped(res, 8 * 1024).catch(() => '')).slice(0, 200);
+            throw new McpPlatformError(statusToCode(res.status), `Photos upload HTTP ${res.status}: ${detail}`, {
+              retryable: res.status === 429 || (res.status >= 500 && res.status !== 501),
+            });
+          }
+          const token = (await readTextCapped(res, 64 * 1024)).trim();
+          return { uploadToken: token, bytes: bytes.byteLength, note: 'Pass uploadToken to google_photos_library_create_media_items within 24 hours.' };
+        },
+      }), fetchImpl),
+      tool((f) => ({
+        name: 'google_photos_library_create_media_items',
+        service: 'photos_library',
+        title: 'Create Google Photos Media Items from Upload Tokens',
+        description: '[write] Create 1–50 media items in the user library (and optionally an app-created album) via mediaItems:batchCreate. Returns per-item statuses (207 partial failures are reported per item, not thrown).',
+        inputSchema: z.object({
+          albumId: z.string().min(1).optional(),
+          items: z.array(z.object({
+            uploadToken: z.string().min(1),
+            fileName: z.string().min(1).max(255).optional(),
+            description: z.string().min(1).max(999).optional(),
+          })).min(1).max(50),
+        }),
+        requiredScopes: [PHOTOS_APPEND],
+        riskLevel: 'write',
+        tier: 'extended',
+        async handler(input, ctx) {
+          return requestJson(
+            'https://photoslibrary.googleapis.com/v1/mediaItems:batchCreate',
+            {
+              method: 'POST',
+              headers: await oauthHeaders(ctx, [PHOTOS_APPEND], 'google_photos_library_create_media_items'),
+              body: JSON.stringify({
+                newMediaItems: input.items.map((i: { uploadToken: string; fileName?: string; description?: string }) => ({
+                  simpleMediaItem: { uploadToken: i.uploadToken, ...(i.fileName ? { fileName: i.fileName } : {}) },
+                  ...(i.description ? { description: i.description } : {}),
+                })),
+                ...(input.albumId ? { albumId: input.albumId } : {}),
+              }),
+            },
+            ctx,
+            'google_photos_library_create_media_items',
+            f,
+          );
+        },
+      }), fetchImpl),
+      tool((f) => ({
+        name: 'google_photos_library_create_album',
+        service: 'photos_library',
+        title: 'Create App-owned Google Photos Album',
+        description: '[write] Create an album owned by this OAuth client via POST /v1/albums (requires photoslibrary.appendonly). Only albums created by your app can later receive media items from this integration.',
+        inputSchema: z.object({ title: z.string().min(1).max(500) }),
+        requiredScopes: [PHOTOS_APPEND],
+        riskLevel: 'write',
+        tier: 'extended',
+        async handler(input, ctx) {
+          return requestJson(
+            'https://photoslibrary.googleapis.com/v1/albums',
+            {
+              method: 'POST',
+              headers: await oauthHeaders(ctx, [PHOTOS_APPEND], 'google_photos_library_create_album'),
+              body: JSON.stringify({ album: { title: input.title } }),
+            },
+            ctx,
+            'google_photos_library_create_album',
+            f,
+          );
+        },
+      }), fetchImpl),
+      tool((f) => ({
+        name: 'google_photos_library_list_albums',
+        service: 'photos_library',
+        title: 'List App-created Google Photos Albums',
+        description: '[read] List albums created by this app via photoslibrary.readonly.appcreateddata (cannot read the full library since March 2025; use Google Photos Picker tools for user-selected photos).',
+        inputSchema: z.object({
+          pageSize: z.number().int().min(1).max(50).default(50),
+          pageToken: z.string().optional(),
+        }),
+        requiredScopes: [PHOTOS_APP_READ],
+        riskLevel: 'read',
+        readOnlyHint: true,
+        tier: 'extended',
+        async handler(input, ctx) {
+          const url = new URL('https://photoslibrary.googleapis.com/v1/albums');
+          url.searchParams.set('pageSize', String(input.pageSize));
+          if (input.pageToken) url.searchParams.set('pageToken', input.pageToken);
+          return requestJson(url, { method: 'GET', headers: await oauthHeaders(ctx, [PHOTOS_APP_READ], 'google_photos_library_list_albums') }, ctx, 'google_photos_library_list_albums', f);
+        },
+      }), fetchImpl),
+      tool((f) => ({
+        name: 'google_photos_library_get_media_item',
+        service: 'photos_library',
+        title: 'Get App-created Google Photos Media Item',
+        description: '[read] Retrieve metadata for a media item created by this app (photoslibrary.readonly.appcreateddata scope).',
+        inputSchema: z.object({ mediaItemId: z.string().min(1).max(200) }),
+        requiredScopes: [PHOTOS_APP_READ],
+        riskLevel: 'read',
+        readOnlyHint: true,
+        tier: 'extended',
+        async handler(input, ctx) {
+          return requestJson(
+            `https://photoslibrary.googleapis.com/v1/mediaItems/${encodeURIComponent(input.mediaItemId)}`,
+            { method: 'GET', headers: await oauthHeaders(ctx, [PHOTOS_APP_READ], 'google_photos_library_get_media_item') },
+            ctx,
+            'google_photos_library_get_media_item',
+            f,
+          );
+        },
+      }), fetchImpl),
+
+      // ---------- Google Ad Manager API v1 (GA 2026-12-08; SOAP deprecated) ----------
+      tool((f) => ({
+        name: 'google_admanager_list_networks',
+        service: 'admanager',
+        title: 'List Google Ad Manager Networks',
+        description: '[read] List Google Ad Manager networks the authenticated user can access via Ad Manager REST v1 (admanager.readonly scope; SOAP API is deprecated in favour of this REST API).',
+        inputSchema: z.object({
+          pageSize: z.number().int().min(1).max(200).optional(),
+          pageToken: z.string().optional(),
+        }),
+        requiredScopes: [ADMANAGER_RO],
+        riskLevel: 'read',
+        readOnlyHint: true,
+        tier: 'extended',
+        async handler(input, ctx) {
+          const url = new URL('https://admanager.googleapis.com/v1/networks');
+          if (input.pageSize) url.searchParams.set('pageSize', String(input.pageSize));
+          if (input.pageToken) url.searchParams.set('pageToken', input.pageToken);
+          return requestJson(url, { method: 'GET', headers: await oauthHeaders(ctx, [ADMANAGER_RO], 'google_admanager_list_networks') }, ctx, 'google_admanager_list_networks', f);
+        },
+      }), fetchImpl),
+      tool((f) => ({
+        name: 'google_admanager_list_orders',
+        service: 'admanager',
+        title: 'List Ad Manager Orders',
+        description: '[read] List orders in an Ad Manager network (v1/networks/{networkCode}/orders, admanager.readonly scope).',
+        inputSchema: z.object({
+          parent: z.string().regex(/^networks\/\d+$/).describe('Network resource parent, e.g. "networks/12345678".'),
+          filter: z.string().max(1000).optional().describe('Ad Manager filter expression.'),
+          pageSize: z.number().int().min(1).max(200).optional(),
+          pageToken: z.string().optional(),
+        }),
+        requiredScopes: [ADMANAGER_RO],
+        riskLevel: 'read',
+        readOnlyHint: true,
+        tier: 'extended',
+        async handler(input, ctx) {
+          const url = new URL(`https://admanager.googleapis.com/v1/${input.parent}/orders`);
+          if (input.filter) url.searchParams.set('filter', input.filter);
+          if (input.pageSize) url.searchParams.set('pageSize', String(input.pageSize));
+          if (input.pageToken) url.searchParams.set('pageToken', input.pageToken);
+          return requestJson(url, { method: 'GET', headers: await oauthHeaders(ctx, [ADMANAGER_RO], 'google_admanager_list_orders') }, ctx, 'google_admanager_list_orders', f);
+        },
+      }), fetchImpl),
+      tool((f) => ({
+        name: 'google_admanager_list_line_items',
+        service: 'admanager',
+        title: 'List Ad Manager Line Items',
+        description: '[read] List line items in an Ad Manager network (v1/networks/{networkCode}/lineItems, admanager.readonly scope).',
+        inputSchema: z.object({
+          parent: z.string().regex(/^networks\/\d+$/),
+          filter: z.string().max(1000).optional(),
+          pageSize: z.number().int().min(1).max(200).optional(),
+          pageToken: z.string().optional(),
+        }),
+        requiredScopes: [ADMANAGER_RO],
+        riskLevel: 'read',
+        readOnlyHint: true,
+        tier: 'extended',
+        async handler(input, ctx) {
+          const url = new URL(`https://admanager.googleapis.com/v1/${input.parent}/lineItems`);
+          if (input.filter) url.searchParams.set('filter', input.filter);
+          if (input.pageSize) url.searchParams.set('pageSize', String(input.pageSize));
+          if (input.pageToken) url.searchParams.set('pageToken', input.pageToken);
+          return requestJson(url, { method: 'GET', headers: await oauthHeaders(ctx, [ADMANAGER_RO], 'google_admanager_list_line_items') }, ctx, 'google_admanager_list_line_items', f);
+        },
+      }), fetchImpl),
+      tool((f) => ({
+        name: 'google_admanager_run_report',
+        service: 'admanager',
+        title: 'Run Ad Manager Interactive Report',
+        description: '[read] Run an Ad Manager Interactive Report via POST /v1/{name}:run using the read-only admanager.readonly OAuth scope (readOnlyHint=true). Requires a saved report resource name networks/<networkCode>/reports/<reportId>.',
+        inputSchema: z.object({
+          name: z.string().regex(/^networks\/\d+\/reports\/\d+$/).describe('Report resource name, e.g. "networks/12345678/reports/987654".'),
+        }),
+        requiredScopes: [ADMANAGER_RO],
+        riskLevel: 'read',
+        readOnlyHint: true,
+        tier: 'extended',
+        async handler(input, ctx) {
+          const url = new URL(`https://admanager.googleapis.com/v1/${input.name}:run`);
+          return requestJson(
+            url,
+            { method: 'POST', headers: await oauthHeaders(ctx, [ADMANAGER_RO], 'google_admanager_run_report'), body: '{}' },
+            ctx,
+            'google_admanager_run_report',
             f,
           );
         },

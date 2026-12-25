@@ -51,6 +51,14 @@ jobs:
         run: npm ci
       - name: Build
         run: npm run build
+      - name: Package tarball E2E (pack, inspect, install in temp prefix, run bin)
+        run: KEEP_PACKED_TARBALL=1 node scripts/verify-package.mjs
+      - name: Upload verified package tarball (for gcloud E2E and release dry-runs)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: verified-package-tarball
+          path: unified-google-mcp-*.tgz
+          retention-days: 7
       - name: Server build benchmark (informational)
         run: npm run bench:build
       - name: STDIO smoke (asserting)

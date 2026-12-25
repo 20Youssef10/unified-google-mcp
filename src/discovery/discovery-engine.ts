@@ -1,5 +1,7 @@
+import { existsSync } from 'node:fs';
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { resolve as pathResolve, sep as pathSep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import { McpPlatformError } from '../engine/errors.js';
 import type { IntegrationModule } from '../integrations/types.js';
@@ -99,9 +101,22 @@ export const ApprovedManifestSchema = z.object({
 export type ApprovedDiscoveryEntry = z.infer<typeof ApprovedDiscoveryEntrySchema>;
 export type ApprovedManifest = z.infer<typeof ApprovedManifestSchema>;
 
+/**
+ * Path to the manifest shipped inside the npm package (works for `npx unified-google-mcp`
+ * or global installs where `./config/discovery-approved.json` does not exist in cwd).
+ */
+export function bundledManifestPath(): string {
+  return fileURLToPath(new URL('../../config/discovery-approved.json', import.meta.url));
+}
+
 export async function loadApprovedManifest(manifestPath: string): Promise<ApprovedManifest> {
+  let resolvedPath = manifestPath;
+  if (manifestPath === './config/discovery-approved.json' && !existsSync(manifestPath)) {
+    const bundled = bundledManifestPath();
+    if (existsSync(bundled)) resolvedPath = bundled;
+  }
   try {
-    const raw = await readFile(manifestPath, 'utf8');
+    const raw = await readFile(resolvedPath, 'utf8');
     return ApprovedManifestSchema.parse(JSON.parse(raw));
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
