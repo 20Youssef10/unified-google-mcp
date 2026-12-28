@@ -23,10 +23,32 @@ function headerValue(value: string): string {
   return clean;
 }
 
+/** RFC 2047 encoded-word helper for non-ASCII subjects (whole code points, ≤75 chars/word). */
+function encodeSubjectHeader(value: string): string {
+  const clean = headerValue(value);
+  if (!/[^\x20-\x7E]/.test(clean)) return clean;
+  const words: string[] = [];
+  let chunk = '';
+  let chunkBytes = 0;
+  for (const ch of clean) {
+    const chBytes = Buffer.byteLength(ch, 'utf8');
+    // 45 input bytes → 60 base64 chars; "=?UTF-8?B?" + 60 + "?=" = 72 chars (< 75).
+    if (chunk && chunkBytes + chBytes > 45) {
+      words.push(`=?UTF-8?B?${Buffer.from(chunk, 'utf8').toString('base64')}?=`);
+      chunk = '';
+      chunkBytes = 0;
+    }
+    chunk += ch;
+    chunkBytes += chBytes;
+  }
+  if (chunk) words.push(`=?UTF-8?B?${Buffer.from(chunk, 'utf8').toString('base64')}?=`);
+  return words.join(' ');
+}
+
 export function buildRawMime(input: RawMimeInput): string {
   const headers: string[] = [
     `To: ${headerValue(input.to)}`,
-    `Subject: ${headerValue(input.subject ?? '')}`,
+    `Subject: ${encodeSubjectHeader(input.subject ?? '')}`,
     'MIME-Version: 1.0',
     'Content-Type: text/plain; charset=utf-8',
   ];

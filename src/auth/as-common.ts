@@ -2,6 +2,7 @@ import { createHash, createPublicKey, createVerify, randomBytes, timingSafeEqual
 import type { AppLogger } from '../logging/logger.js';
 import { assertValidAccountId } from './encrypted-token-store.js';
 import type { OAuthStateStore } from './oauth-state-store.js';
+import type { LookupAllFn } from './as-cimd.js';
 
 /**
  * Shared types, constants and pure validation/crypto helpers for the built-in
@@ -130,6 +131,8 @@ export interface GoogleRelay {
    * OAuth client deletion.
    */
   revokeUpstream?(accountId: string): Promise<boolean | void>;
+  /** Optional existence check used to clean up legacy pre-v1.0.4 token aliases on client deletion. */
+  hasAccount?(accountId: string): Promise<boolean>;
 }
 
 export interface AuthorizationServerOptions {
@@ -177,8 +180,10 @@ export interface AuthorizationServerOptions {
    * registration.
    */
   requireSignedStatements?: boolean;
-  /** P1-1: fetch implementation for CIMD metadata documents (test seam). */
+  /** P1-1: fetch implementation for CIMD metadata documents (test seam; default transport is DNS-pinned https). */
   cimdFetch?: typeof fetch;
+  /** Optional DNS resolver override for CIMD SSRF validation (defaults to dns.promises.lookup all addresses). */
+  cimdLookup?: LookupAllFn;
   /** Fired after a successful token revocation / client deletion — wired by the HTTP transport to purge cached account data. */
   onTokensRevoked?: (accountAlias: string) => void;
 }
@@ -245,13 +250,23 @@ export function isValidRedirectUri(raw: string): boolean {
  * clients with the same name clobber each other's stored Google tokens.
  */
 export function aliasForClient(clientId: string): string {
-  const alias = `oauth-${createHash('sha256').update(clientId, 'utf8').digest('hex').slice(0, 12)}`;
+  // LOW-1: 128 bits of SHA-256 (32 hex chars) — 48-bit truncation risked collisions.
+  const alias = `oauth-${createHash('sha256').update(clientId, 'utf8').digest('hex').slice(0, 32)}`;
   try {
     assertValidAccountId(alias);
   } catch {
     return `oauth-client-${randomBytes(4).toString('hex')}`;
   }
   return alias;
+}
+
+/**
+ * Pre-v1.0.4 48-bit alias derivation, retained ONLY for migration cleanup of
+ * Google token bundles stored under the legacy 12-hex alias. Never used to mint
+ * new aliases.
+ */
+export function legacyAliasForClient(clientId: string): string {
+  return `oauth-${createHash('sha256').update(clientId, 'utf8').digest('hex').slice(0, 12)}`;
 }
 
 /** Token map keys are SHA-256 hex digests — raw tokens never persist or sit in map keys. */
@@ -262,8 +277,9 @@ export function sha256Hex(value: string): string {
 /**
  * Verify a JWS (compact) software statement from a CIMD client metadata
  * document against a TRUSTED JWKS (server-side configuration — never the
- * client's own supplied key set). RS256 (RSA) and ES256 (EC P-256/P-384)
- * are supported; `exp`/`nbf` claims are enforced when present.
+ * client's own supplied key set). RS256 (RSA) and ES256 (EC P-256 only)
+ * are supported; ES256 candidates must have `crv: "P-256"` and must match
+ * `header.kid` when present. `exp`/`nbf` claims are enforced when present.
  */
 export function verifySoftwareStatement(
   token: string,
@@ -275,23 +291,37 @@ export function verifySoftwareStatement(
     return { ok: false, error: 'The software_statement must be a three-part JWS compact serialization.' };
   }
   const [head = '', payloadPart = '', signaturePart = ''] = parts;
-  let header: { alg?: string };
+  let header: { alg?: unknown; kid?: unknown };
   try {
-    header = JSON.parse(Buffer.from(head, 'base64url').toString('utf8')) as { alg?: string };
+    header = JSON.parse(Buffer.from(head, 'base64url').toString('utf8')) as { alg?: unknown; kid?: unknown };
   } catch {
     return { ok: false, error: 'The software_statement header is not valid JSON.' };
   }
   if (header.alg !== 'RS256' && header.alg !== 'ES256') {
     return { ok: false, error: 'Only RS256 and ES256 software statements are supported.' };
   }
+  if (header.kid !== undefined && typeof header.kid !== 'string') {
+    return { ok: false, error: 'The software_statement kid header must be a string when present.' };
+  }
+  const kid = typeof header.kid === 'string' && header.kid.length > 0 ? header.kid : undefined;
   const keys = Array.isArray((jwks as { keys?: unknown[] } | null)?.keys) ? ((jwks as { keys: unknown[] }).keys) : [];
   if (keys.length === 0) {
     return { ok: false, error: 'A jwks (with keys) must accompany a signed software statement.' };
   }
   const wantedKty = header.alg === 'RS256' ? 'RSA' : 'EC';
-  const candidates = keys.filter((k) => (k as { kty?: string } | null)?.kty === wantedKty);
+  const candidates = keys.filter((raw) => {
+    const k = raw as { kty?: string; crv?: string; kid?: string; use?: string; key_ops?: string[] } | null;
+    if (!k || k.kty !== wantedKty) return false;
+    // ES256 is defined over P-256 only (never P-384/P-521 under ES256).
+    if (header.alg === 'ES256' && k.crv !== 'P-256') return false;
+    if (k.use !== undefined && k.use !== 'sig') return false;
+    if (Array.isArray(k.key_ops) && !k.key_ops.includes('verify')) return false;
+    if (kid !== undefined && k.kid !== kid) return false;
+    return true;
+  });
   if (candidates.length === 0) {
-    return { ok: false, error: `The jwks contains no ${wantedKty} key for the ${header.alg} statement.` };
+    const reason = kid !== undefined ? ` matching kid "${kid}"` : '';
+    return { ok: false, error: `The jwks contains no ${wantedKty} key${reason} for the ${header.alg} statement.` };
   }
 
   const data = Buffer.from(`${head}.${payloadPart}`);
@@ -303,12 +333,14 @@ export function verifySoftwareStatement(
       if (header.alg === 'RS256') {
         const verifier = createVerify('RSA-SHA256');
         verifier.update(data);
-        verified = verifier.verify(publicKey, signature) || verified;
+        verified = verifier.verify(publicKey, signature);
       } else {
         const verifier = createVerify('SHA256');
         verifier.update(data);
-        verified = verifier.verify({ key: publicKey, dsaEncoding: 'ieee-p1363' }, signature) || verified;
+        verified = verifier.verify({ key: publicKey, dsaEncoding: 'ieee-p1363' }, signature);
       }
+      // Short-circuit on the first valid candidate key.
+      if (verified) break;
     } catch {
       // try the next candidate key
     }
@@ -317,20 +349,24 @@ export function verifySoftwareStatement(
     return { ok: false, error: 'The software statement signature could not be verified against the supplied jwks.' };
   }
 
-  let payload: Record<string, unknown>;
+  let payload: unknown;
   try {
-    payload = JSON.parse(Buffer.from(payloadPart, 'base64url').toString('utf8')) as Record<string, unknown>;
+    payload = JSON.parse(Buffer.from(payloadPart, 'base64url').toString('utf8'));
   } catch {
     return { ok: false, error: 'The software statement payload is not valid JSON.' };
   }
+  if (payload === null || typeof payload !== 'object' || Array.isArray(payload)) {
+    return { ok: false, error: 'The software statement payload must be a JSON object.' };
+  }
+  const record = payload as Record<string, unknown>;
   const nowSec = Math.floor(clock() / 1000);
-  if (typeof payload.exp === 'number' && payload.exp < nowSec) {
+  if (typeof record.exp === 'number' && record.exp < nowSec) {
     return { ok: false, error: 'The software statement has expired (exp).' };
   }
-  if (typeof payload.nbf === 'number' && payload.nbf > nowSec + 60) {
+  if (typeof record.nbf === 'number' && record.nbf > nowSec + 60) {
     return { ok: false, error: 'The software statement is not yet valid (nbf).' };
   }
-  return { ok: true, payload };
+  return { ok: true, payload: record };
 }
 
 /** True when a persisted map key is already a SHA-256 hex digest (v0.7.0+ snapshots). Legacy v0.6.x snapshots carry raw token keys and are re-hashed on load. */

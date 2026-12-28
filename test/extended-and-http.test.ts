@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { loadConfig } from '../src/config/env.js';
+import { loadConfig, type AppConfig } from '../src/config/env.js';
 import { createLogger } from '../src/logging/logger.js';
 import { startHttpServer } from '../src/transport/http.js';
 import { parseCliArgs } from '../src/cli/auth.js';
@@ -129,7 +129,7 @@ describe('Zero-Framework Streamable HTTP Server Smoke Test', () => {
       READ_ONLY: 'true',
     });
     // Bind ephemeral port for parallel safety
-    const server = await startHttpServer({ ...config, PORT: 0 } as any, createLogger({ level: 'silent' }));
+    const server = await startHttpServer({ ...config, PORT: 0 } as unknown as AppConfig, createLogger({ level: 'silent' }));
     const address = server.address();
     if (!address || typeof address === 'string') {
       server.close();
@@ -206,7 +206,7 @@ describe('v0.6.1 — OAuth-server-only HTTP startup', () => {
       GOOGLE_MCP_MASTER_KEY: 'a-very-strong-master-key-1234',
       READ_ONLY: 'true',
     });
-    const server = await startHttpServer({ ...config, PORT: 0 } as any, createLogger({ level: 'silent' }));
+    const server = await startHttpServer({ ...config, PORT: 0 } as unknown as AppConfig, createLogger({ level: 'silent' }));
     const address = server.address();
     if (!address || typeof address === 'string') {
       server.close();

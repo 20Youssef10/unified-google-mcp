@@ -37,20 +37,23 @@ import type { IntegrationModule } from '../src/integrations/types.js';
  * surface with chain-recording googleapis assertions.
  */
 const api = vi.hoisted(() => {
-  const calls: Array<{ api: string; method: string; params: any; options: any }> = [];
+  interface MockCallParams {
+    [key: string]: MockCallParams;
+  }
+  const calls: Array<{ api: string; method: string; params: MockCallParams; options: unknown }> = [];
   const responses: Record<string, unknown> = {};
-  const makeChain = (apiName: string, path: string[]): any =>
-    new Proxy(function () {} as any, {
+  const makeChain = (apiName: string, path: string[]): unknown =>
+    new Proxy(function () {} as object, {
       get(_t, prop) {
         if (typeof prop === 'symbol') return undefined;
         return makeChain(apiName, [...path, String(prop)]);
       },
       apply(_t, _this, args) {
-        calls.push({ api: apiName, method: path.join('.'), params: args[0], options: args[1] });
+        calls.push({ api: apiName, method: path.join('.'), params: args[0] as MockCallParams, options: args[1] });
         return Promise.resolve({ data: responses[path.join('.')] ?? {} });
       },
     });
-  const google: any = new Proxy({}, {
+  const google: unknown = new Proxy({}, {
     get(_t, prop) {
       if (typeof prop === 'symbol') return undefined;
       const apiName = String(prop);
@@ -92,7 +95,7 @@ function mockFetchJson(payload: unknown, ok = true, status = 200) {
     status,
     json: async () => payload,
     text: async () => JSON.stringify(payload),
-  }) as unknown as typeof fetch;
+  });
 }
 
 afterEach(() => {
@@ -262,8 +265,7 @@ describe('v0.4.0 — Workspace handler assertions', () => {
 
   it('trashes a batch of Gmail messages over direct REST with OAuth headers', async () => {
     const batchFetch = mockFetchJson({});
-    const keep = globalThis.fetch;
-    (globalThis as any).fetch = batchFetch;
+    vi.stubGlobal('fetch', batchFetch);
     try {
       const result = await runTool(
         gmailExtraModule,
@@ -273,12 +275,12 @@ describe('v0.4.0 — Workspace handler assertions', () => {
       );
       expect(result.data).toMatchObject({ trashed: 2 });
       expect(batchFetch).toHaveBeenCalledOnce();
-      const call = (batchFetch as any).mock.calls[0] as [string, RequestInit];
+      const call = batchFetch.mock.calls[0] as [string, RequestInit];
       expect(call[0]).toBe('https://gmail.googleapis.com/gmail/v1/users/me/messages/batchModify');
       expect((call[1].headers as Record<string, string>).authorization).toBe('Bearer test-token');
       expect(JSON.parse(String(call[1].body)).ids).toEqual(['m1', 'm2']);
     } finally {
-      globalThis.fetch = keep;
+      vi.unstubAllGlobals();
     }
   });
 
@@ -337,7 +339,7 @@ describe('v0.4.0 — Workspace handler assertions', () => {
       { spreadsheetId: 'SS1', range: "'Sheet1'!A1:C4", bold: true },
       { readOnly: false },
     );
-    const repeat = api.calls.at(-1)?.params.requestBody.requests[0].repeatCell;
+    const repeat = api.calls.at(-1)!.params.requestBody.requests[0].repeatCell;
     expect(repeat.range).toMatchObject({ sheetId: 5, startRowIndex: 0, endRowIndex: 4, startColumnIndex: 0, endColumnIndex: 3 });
   });
 
@@ -497,7 +499,7 @@ describe('v0.4.0 — Cloud & Firebase handler assertions', () => {
       { queue: 'projects/p1/locations/us-central1/queues/q1', url: 'https://api.example.com/run', bodyJson: { x: 1 }, _confirm: true },
       { readOnly: false },
     );
-    const task = api.calls.at(-1)?.params.requestBody.task;
+    const task = api.calls.at(-1)!.params.requestBody.task;
     expect(task.httpRequest.url).toBe('https://api.example.com/run');
     expect(task.httpRequest.body).toBe(Buffer.from(JSON.stringify({ x: 1 })).toString('base64'));
 
@@ -623,7 +625,7 @@ describe('v0.4.0 — AI / media / analytics handlers', () => {
   });
 
   it('counts Gemini tokens and lists files through the Files API', async () => {
-    const fetchMock = vi.fn().mockImplementation((url: any) =>
+    const fetchMock = vi.fn().mockImplementation((url: unknown) =>
       Promise.resolve({
         ok: true,
         status: 200,
@@ -632,8 +634,8 @@ describe('v0.4.0 — AI / media / analytics handlers', () => {
             ? { totalTokens: 12 }
             : { files: [{ name: 'files/abc', sizeBytes: '1024' }] },
       }),
-    ) as unknown as typeof fetch;
-    const mod = createGeminiExtraModule(fetchMock, 'test-key');
+    );
+    const mod = createGeminiExtraModule(fetchMock as unknown as typeof fetch, 'test-key');
     const tokens = await runTool(mod, 'google_gemini_count_tokens', { prompt: 'hello world' });
     expect(tokens.data).toMatchObject({ totalTokens: 12 });
     const files = await runTool(mod, 'google_gemini_list_files', {});
@@ -641,17 +643,17 @@ describe('v0.4.0 — AI / media / analytics handlers', () => {
   });
 
   it('reads Street View metadata and Weather API with the API key', async () => {
-    const fetchMock = vi.fn().mockImplementation((_url: any) =>
+    const fetchMock = vi.fn().mockImplementation((_url: unknown) =>
       Promise.resolve({
         ok: true,
         status: 200,
         json: async () => ({ status: 'OK', pano_id: 'PAN1', temperature: 21 }),
       }),
-    ) as unknown as typeof fetch;
-    const mod = createMapsExtraModule(fetchMock);
+    );
+    const mod = createMapsExtraModule(fetchMock as unknown as typeof fetch);
     const pano = await runTool(mod, 'google_maps_street_view_metadata', { latitude: 30, longitude: 31 }, { apiKey: 'test-maps-key' });
     expect((pano.data as { panoId?: string }).panoId).toBe('PAN1');
-    const calledUrl = String((fetchMock as any).mock.calls[0][0]);
+    const calledUrl = String(fetchMock.mock.calls[0]?.[0]);
     expect(calledUrl).toContain('streetview/metadata/json');
     expect(calledUrl).toContain('location=30%2C31');
 

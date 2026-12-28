@@ -4,6 +4,7 @@ import { resolve as pathResolve, sep as pathSep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import { McpPlatformError } from '../engine/errors.js';
+import { MAX_UPSTREAM_BODY_BYTES, readJsonCapped } from '../integrations/rest-helpers.js';
 import type { IntegrationModule } from '../integrations/types.js';
 
 export const DISCOVERY_DIRECTORY_URL = 'https://discovery.googleapis.com/discovery/v1/apis';
@@ -132,7 +133,7 @@ export function buildSafeDiscoveryUrl(
 ): string {
   let resolvedPath = entry.pathTemplate;
   for (const [key, value] of Object.entries(pathParams)) {
-    if (value.includes('..') || value.includes('?') || value.includes('#') || value.includes('\\')) {
+    if (value.includes('..') || value.includes('?') || value.includes('#') || value.includes('\\') || value.startsWith('//')) {
       throw new McpPlatformError('INVALID_ARGUMENT', `Unsafe path parameter value for "${key}".`);
     }
     // Google Discovery uses `{+name}` / `{+parent}` for resource paths that
@@ -155,7 +156,10 @@ export function buildSafeDiscoveryUrl(
     throw new McpPlatformError('INVALID_ARGUMENT', 'Missing required path parameter(s) for Discovery endpoint.');
   }
   const base = new URL(entry.rootUrl);
-  const full = new URL(resolvedPath.replace(/^\//, ''), base);
+  // BUG-12: preserve path prefixes (e.g. https://host/api) when resolving
+  // relative path templates by ensuring the base pathname ends with '/'.
+  if (!base.pathname.endsWith('/')) base.pathname = `${base.pathname}/`;
+  const full = new URL(resolvedPath.replace(/^\/+/, ''), base);
   if (full.origin !== base.origin) {
     throw new McpPlatformError('POLICY_DENIED', 'Discovery URL origin mismatch detected (SSRF blocked).');
   }
@@ -234,6 +238,17 @@ export function createDiscoveryMetaModule(options: DiscoveryMetaOptions = {}): I
     }
   };
 
+  const discoverApisSchema = z.object({
+    nameFilter: z.string().optional(),
+    preferredOnly: z.boolean().default(true),
+    limit: z.number().int().min(1).max(50).default(20),
+  });
+  const inspectApiSchema = z.object({
+    apiName: z.string().regex(DISCOVERY_API_NAME_PATTERN).max(100).describe('API name, e.g. gmail, calendar, bigquery, translate.'),
+    version: z.string().regex(DISCOVERY_VERSION_PATTERN).max(30).describe('API version, e.g. v1, v2, v1beta.'),
+    maxMethods: z.number().int().min(1).max(500).default(80),
+  });
+
   return {
     id: 'discovery',
     category: 'meta',
@@ -246,11 +261,7 @@ export function createDiscoveryMetaModule(options: DiscoveryMetaOptions = {}): I
         service: 'meta',
         title: 'Discover Google APIs',
         description: 'List publicly discoverable Google APIs from Discovery Service v1. approvedForExecution reflects the current config/discovery-approved.json manifest.',
-        inputSchema: z.object({
-          nameFilter: z.string().optional(),
-          preferredOnly: z.boolean().default(true),
-          limit: z.number().int().min(1).max(50).default(20),
-        }),
+        inputSchema: discoverApisSchema,
         requiredScopes: [],
         riskLevel: 'read',
         tier: 'core',
@@ -272,7 +283,7 @@ export function createDiscoveryMetaModule(options: DiscoveryMetaOptions = {}): I
               retryable: res.status === 429 || (res.status >= 500 && res.status !== 501),
             });
           }
-          const body = (await res.json()) as {
+          const body = await readJsonCapped<{
             items?: Array<{
               id: string;
               name: string;
@@ -282,7 +293,7 @@ export function createDiscoveryMetaModule(options: DiscoveryMetaOptions = {}): I
               preferred?: boolean;
               labels?: string[];
             }>;
-          };
+          }>(res, MAX_UPSTREAM_BODY_BYTES, 'Discovery directory response');
           const approved = await approvedApiKeys();
           const filtered = (body.items ?? [])
             .filter((item) => !(item.labels ?? []).includes('deprecated'))
@@ -306,11 +317,7 @@ export function createDiscoveryMetaModule(options: DiscoveryMetaOptions = {}): I
         title: 'Inspect a Google API',
         description:
           'Fetch (and cache) the Discovery REST document of any Google API: resources, methods, HTTP verbs, paths, scopes and OAuth scope descriptions. Read-only discovery — no execution.',
-        inputSchema: z.object({
-          apiName: z.string().regex(DISCOVERY_API_NAME_PATTERN).max(100).describe('API name, e.g. gmail, calendar, bigquery, translate.'),
-          version: z.string().regex(DISCOVERY_VERSION_PATTERN).max(30).describe('API version, e.g. v1, v2, v1beta.'),
-          maxMethods: z.number().int().min(1).max(500).default(80),
-        }),
+        inputSchema: inspectApiSchema,
         requiredScopes: [],
         riskLevel: 'read',
         tier: 'extended',
@@ -326,7 +333,7 @@ export function createDiscoveryMetaModule(options: DiscoveryMetaOptions = {}): I
                 retryable: res.status === 429 || (res.status >= 500 && res.status !== 501),
               });
             }
-            const parsed = (await res.json()) as DiscoveryDocument;
+            const parsed = await readJsonCapped<DiscoveryDocument>(res, MAX_UPSTREAM_BODY_BYTES, 'Discovery document response');
             await writeCachedDocument(cacheDir, input.apiName, input.version, parsed);
             return parsed;
           })());

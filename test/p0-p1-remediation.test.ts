@@ -21,7 +21,7 @@ import { FileOAuthStateStore } from '../src/auth/oauth-state-store.js';
 import { createHash } from 'node:crypto';
 import type { ExecutionEngine } from '../src/engine/execution-engine.js';
 import type { StoredTokenBundle, TokenStore } from '../src/auth/types.js';
-import type { ToolDefinition } from '../src/integrations/types.js';
+import type { AnyToolDefinition } from '../src/integrations/types.js';
 
 const logger = createLogger({ level: 'silent' });
 
@@ -232,7 +232,7 @@ describe('M-02 — task cancel honesty', () => {
       name: 'google_vertex_create_batch_prediction_job', service: 'vertex', title: 'x', description: 'x',
       inputSchema: z.object({}), requiredScopes: [], riskLevel: 'write', tier: 'extended',
       handler: async () => ({}),
-    } as unknown as ToolDefinition<any>;
+    } as unknown as AnyToolDefinition;
     const summary = manager.onCreateResult(fakeTool, 'acct', { job: 'projects/p/locations/l/batchPredictionJobs/1' });
     expect(summary).toBeDefined();
     const failingEngine = { execute: async () => { throw new Error('CONFIRMATION_REQUIRED upstream'); } } as unknown as ExecutionEngine;

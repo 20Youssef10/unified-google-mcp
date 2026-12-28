@@ -1,4 +1,4 @@
-import type { ExposureTier, IntegrationModule, ToolDefinition } from '../integrations/types.js';
+import type { ExposureTier, IntegrationModule, AnyToolDefinition } from '../integrations/types.js';
 import { isRiskAllowed, type PolicyConfig } from '../security/policy.js';
 
 export interface RegistryOptions {
@@ -9,13 +9,13 @@ export interface RegistryOptions {
 
 export class ToolRegistry {
   private readonly modules = new Map<string, IntegrationModule>();
-  private readonly tools = new Map<string, ToolDefinition<any>>();
+  private readonly tools = new Map<string, AnyToolDefinition>();
   private readonly moduleToolCounts = new Map<string, number>();
   private readonly policy: PolicyConfig;
   private readonly enabledModules?: ReadonlySet<string>;
   private readonly includeTiers: ReadonlySet<ExposureTier>;
   private revision = 0;
-  private sortedTools?: readonly ToolDefinition<any>[];
+  private sortedTools?: readonly AnyToolDefinition[];
 
   /** Monotonic revision used to invalidate cached per-request server blueprints (P2-1). */
   get version(): number {
@@ -32,7 +32,7 @@ export class ToolRegistry {
     if (this.enabledModules && mod.category !== 'meta' && !this.enabledModules.has(mod.id)) {
       return;
     }
-    const staged: ToolDefinition<any>[] = [];
+    const staged: AnyToolDefinition[] = [];
     for (const tool of mod.tools) {
       if (
         !this.includeTiers.has(tool.tier) ||
@@ -61,7 +61,7 @@ export class ToolRegistry {
    * filters can decline it) and throws on duplicate names — a manifest entry
    * must never silently replace a curated tool of the same name.
    */
-  registerDynamicTool(tool: ToolDefinition<any>): boolean {
+  registerDynamicTool(tool: AnyToolDefinition): boolean {
     if (!this.includeTiers.has(tool.tier)) {
       return false;
     }
@@ -80,11 +80,11 @@ export class ToolRegistry {
     return true;
   }
 
-  getTool(name: string): ToolDefinition<any> | undefined {
+  getTool(name: string): AnyToolDefinition | undefined {
     return this.tools.get(name);
   }
 
-  listTools(): readonly ToolDefinition<any>[] {
+  listTools(): readonly AnyToolDefinition[] {
     // P2-1: cached sorted order; deterministic tools/list ordering for prompt
     // caching without re-sorting on every HTTP request.
     if (!this.sortedTools) {

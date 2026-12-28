@@ -39,20 +39,23 @@ import type { IntegrationModule } from '../src/integrations/types.js';
  * asserted against the exact client/method/params it would dispatch.
  */
 const api = vi.hoisted(() => {
-  const calls: Array<{ api: string; method: string; params: any; options: any }> = [];
+  interface MockCallParams {
+    [key: string]: MockCallParams;
+  }
+  const calls: Array<{ api: string; method: string; params: MockCallParams; options: unknown }> = [];
   const responses: Record<string, unknown> = {};
-  const makeChain = (apiName: string, path: string[]): any =>
-    new Proxy(function () {} as any, {
+  const makeChain = (apiName: string, path: string[]): unknown =>
+    new Proxy(function () {} as object, {
       get(_t, prop) {
         if (typeof prop === 'symbol') return undefined;
         return makeChain(apiName, [...path, String(prop)]);
       },
       apply(_t, _this, args) {
-        calls.push({ api: apiName, method: path.join('.'), params: args[0], options: args[1] });
+        calls.push({ api: apiName, method: path.join('.'), params: args[0] as MockCallParams, options: args[1] });
         return Promise.resolve({ data: responses[path.join('.')] ?? {} });
       },
     });
-  const google: any = new Proxy({}, {
+  const google: unknown = new Proxy({}, {
     get(_t, prop) {
       if (typeof prop === 'symbol') return undefined;
       const apiName = String(prop);
@@ -346,7 +349,11 @@ describe('v0.3.0 — Firebase Integration Handlers', () => {
     const queryData = queryRes.data as { documents: Array<{ name: string }> };
     expect(queryData.documents[0]?.name).toContain('documents/orders/1');
     const queryCall = api.calls.at(-1);
-    const structuredQuery = queryCall?.params?.requestBody?.structuredQuery as Record<string, any>;
+    const structuredQuery = queryCall?.params?.requestBody?.structuredQuery as unknown as {
+      from?: Array<{ collectionId?: string }>;
+      where?: { fieldFilter?: { field?: { fieldPath?: string }; value?: { stringValue?: string } } };
+      limit?: number;
+    };
     expect(structuredQuery.from?.[0]?.collectionId).toBe('orders');
     expect(structuredQuery.where?.fieldFilter?.field?.fieldPath).toBe('status');
     expect(structuredQuery.where?.fieldFilter?.value?.stringValue).toBe('open');

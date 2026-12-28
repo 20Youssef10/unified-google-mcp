@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { McpPlatformError } from '../../engine/errors.js';
 import { consumeSseChunks, type SseChunk } from './sse.js';
+import { readTextCapped } from '../rest-helpers.js';
 import type { IntegrationModule } from '../types.js';
 
 const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta';
@@ -63,7 +64,7 @@ export function createGeminiExtraModule(fetchFn: typeof fetch = fetch, apiKeyOve
             signal: ctx.abortSignal,
           });
           if (!res.ok || !res.body) {
-            const detail = await res.text().catch(() => '');
+            const detail = await readTextCapped(res, 8 * 1024).catch(() => '');
             throw new McpPlatformError('UPSTREAM_ERROR', `Gemini stream HTTP ${res.status}: ${detail.slice(0, 300)}`, {
               retryable: res.status === 429 || (res.status >= 500 && res.status !== 501),
             });
@@ -121,7 +122,7 @@ export function createGeminiExtraModule(fetchFn: typeof fetch = fetch, apiKeyOve
             signal: ctx.abortSignal,
           });
           if (!res.ok) {
-            const detail = await res.text().catch(() => '');
+            const detail = await readTextCapped(res, 8 * 1024).catch(() => '');
             throw new McpPlatformError('UPSTREAM_ERROR', `Gemini countTokens HTTP ${res.status}: ${detail.slice(0, 300)}`);
           }
           const payload = (await res.json()) as { totalTokens?: number };
@@ -205,7 +206,7 @@ export function createGeminiExtraModule(fetchFn: typeof fetch = fetch, apiKeyOve
             signal: ctx.abortSignal,
           });
           if (!res.ok) {
-            const detail = await res.text().catch(() => '');
+            const detail = await readTextCapped(res, 8 * 1024).catch(() => '');
             throw new McpPlatformError('UPSTREAM_ERROR', `Gemini image HTTP ${res.status}: ${detail.slice(0, 300)}`, {
               retryable: res.status === 429 || (res.status >= 500 && res.status !== 501),
             });

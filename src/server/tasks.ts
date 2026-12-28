@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { McpServer } from '@modelcontextprotocol/server';
 import type { ServerContext } from '@modelcontextprotocol/server';
 import { z } from 'zod';
-import type { IntegrationModule, TaskHandleSummary, ToolDefinition } from '../integrations/types.js';
+import type { IntegrationModule, TaskHandleSummary, AnyToolDefinition } from '../integrations/types.js';
 import type { ExecutionEngine } from '../engine/execution-engine.js';
 import type { AppLogger } from '../logging/logger.js';
 import { McpPlatformError } from '../engine/errors.js';
@@ -94,7 +94,7 @@ export class McpTaskManager {
    * when the tool is a tracked LRO creation tool. Returns the handle summary
    * to embed in the tool result (or undefined).
    */
-  onCreateResult(tool: ToolDefinition<any>, accountId: string, data: unknown): TaskHandleSummary | undefined {
+  onCreateResult(tool: AnyToolDefinition, accountId: string, data: unknown): TaskHandleSummary | undefined {
     const config = LRO_TOOLS[tool.name];
     if (!config || !data || typeof data !== 'object') return undefined;
     const operation = (data as Record<string, unknown>)[config.resultKey];
@@ -252,6 +252,7 @@ export function registerMcpTasksExtension(
   server: McpServer,
   tasks: McpTaskManager,
   getEngine: () => ExecutionEngine,
+  options: { isReadOnly?: () => boolean } = {},
 ): void {
   const inner = server.server as unknown as {
     setRequestHandler: (
@@ -285,6 +286,11 @@ export function registerMcpTasksExtension(
     return view(record);
   });
   inner.setRequestHandler('tasks/cancel', taskIdSchema, async (req) => {
+    // Ops gap 4: fail fast with POLICY_DENIED in READ_ONLY mode instead of
+    // resolving a misleading cancelled:false response via a missing cancel tool.
+    if (options.isReadOnly?.()) {
+      throw new McpPlatformError('POLICY_DENIED', 'tasks/cancel is disabled when READ_ONLY=true.');
+    }
     const record = await tasks.cancel(String(req.taskId), getEngine(), account());
     if (!record) {
       throw new McpPlatformError('NOT_FOUND', `Unknown task id: ${String(req.taskId)}`);

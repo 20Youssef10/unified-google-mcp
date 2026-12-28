@@ -7,7 +7,7 @@ import { createSharedPlatform } from '../src/server/create-server.js';
 import { scopeSatisfiedBy, SCOPE_PRESETS, isWriteScope, toReadOnlyScopes } from '../src/auth/types.js';
 import { mintAccessToken, headersToRecord } from '../src/auth/access-token.js';
 import { wrapFirestoreValue } from '../src/integrations/firebase/firestore-values.js';
-import type { GoogleAuthClient, ToolDefinition } from '../src/integrations/types.js';
+import type { AnyToolDefinition, GoogleAuthClient } from '../src/integrations/types.js';
 
 const logger = createLogger({ level: 'silent' });
 
@@ -26,7 +26,7 @@ describe('T-A (C-01) — headersToRecord materialises real Headers', () => {
   });
 });
 
-function allTools(): readonly ToolDefinition<any>[] {
+function allTools(): readonly AnyToolDefinition[] {
   const { registry } = createSharedPlatform({
     config: loadConfig({ READ_ONLY: 'false', MCP_PROXY_ENABLED: 'false' }),
     logger,

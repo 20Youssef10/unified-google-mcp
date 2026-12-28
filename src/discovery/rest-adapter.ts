@@ -1,8 +1,9 @@
 import { z } from 'zod';
 import { McpPlatformError } from '../engine/errors.js';
 import { headersToRecord } from '../auth/access-token.js';
-import type { ToolDefinition } from '../integrations/types.js';
+import type { AnyToolDefinition } from '../integrations/types.js';
 import { buildSafeDiscoveryUrl, type ApprovedDiscoveryEntry } from './discovery-engine.js';
+import { MAX_UPSTREAM_BODY_BYTES, readJsonCapped, readTextCappedStrict } from '../integrations/rest-helpers.js';
 
 const NO_BODY_METHODS = new Set(['GET', 'HEAD', 'DELETE']);
 
@@ -38,17 +39,18 @@ function statusError(status: number, toolName: string): McpPlatformError {
 export function buildApprovedDiscoveryTool(
   entry: ApprovedDiscoveryEntry,
   fetchFn: typeof fetch = fetch,
-): ToolDefinition<any> {
+): AnyToolDefinition {
+  const inputSchema = z.object({
+    pathParams: z.record(z.string(), z.string()).default({}),
+    queryParams: z.record(z.string(), z.string()).default({}),
+    body: z.unknown().optional(),
+  });
   return {
     name: entry.toolName,
     service: `discovery_${entry.apiName}`,
     title: `${entry.apiName} ${entry.methodId}`,
     description: `Approved Discovery API tool (${entry.httpMethod} ${entry.pathTemplate}, ${entry.apiName} ${entry.version}).`,
-    inputSchema: z.object({
-      pathParams: z.record(z.string(), z.string()).default({}),
-      queryParams: z.record(z.string(), z.string()).default({}),
-      body: z.unknown().optional(),
-    }),
+    inputSchema,
     requiredScopes: entry.requiredScopes,
     riskLevel: entry.riskLevel,
     // C-13: a GET Discovery entry is read-only even when its only accepted
@@ -99,9 +101,9 @@ export function buildApprovedDiscoveryTool(
       }
       const contentType = res.headers?.get?.('content-type') ?? 'application/json';
       if (contentType.includes('application/json')) {
-        return await res.json();
+        return await readJsonCapped(res, MAX_UPSTREAM_BODY_BYTES, `Discovery tool "${entry.toolName}" response`);
       }
-      return { text: await res.text() };
+      return { text: await readTextCappedStrict(res, MAX_UPSTREAM_BODY_BYTES, `Discovery tool "${entry.toolName}" response`) };
     },
   };
 }

@@ -2,6 +2,9 @@ import { McpPlatformError } from '../engine/errors.js';
 import { headersToRecord, mintAccessToken } from '../auth/access-token.js';
 import type { GoogleAuthClient } from './types.js';
 
+/** Default hard cap for JSON/text tool responses from upstream Google APIs (10 MiB). */
+export const MAX_UPSTREAM_BODY_BYTES = 10 * 1024 * 1024;
+
 /**
  * Shared helpers for direct-REST adapters (P1 #4/#5).
  *
@@ -27,37 +30,99 @@ export function statusToCode(status: number): 'INVALID_ARGUMENT' | 'AUTH_REQUIRE
   return 'UPSTREAM_ERROR';
 }
 
+export interface CappedTextResult {
+  text: string;
+  /** True when the upstream body exceeded maxBytes and was cut off. */
+  truncated: boolean;
+  /** Total bytes read (at most maxBytes + one chunk). */
+  bytesRead: number;
+}
+
 /**
- * Read a response body as text with a hard byte cap (P2-11 / L-12). Stops
- * reading once the cap is exceeded so a hostile/oversized error or JSON body
- * cannot exhaust memory.
+ * Read a response body as UTF-8 text with a hard byte cap and an explicit
+ * `truncated` signal. Stops reading (and cancels the stream) as soon as the
+ * byte budget is exceeded so a hostile chunked body cannot exhaust memory.
  */
-export async function readTextCapped(res: Response, maxBytes = 64 * 1024): Promise<string> {
-  if (!res.body) {
-    const text = await res.text();
-    return text.length > maxBytes ? text.slice(0, maxBytes) : text;
+export async function readTextCappedDetailed(res: Response, maxBytes: number): Promise<CappedTextResult> {
+  const limit = Math.max(0, Math.floor(maxBytes));
+  const stream = res.body as ReadableStream<Uint8Array> | null | undefined;
+  if (!stream || typeof stream.getReader !== 'function') {
+    // Fallback for minimal test doubles that expose text() or json() only.
+    const candidate = res as unknown as { text?: () => Promise<string>; json?: () => Promise<unknown> };
+    const text = typeof candidate.text === 'function'
+      ? await candidate.text()
+      : JSON.stringify(await candidate.json?.()) ?? 'null';
+    const buf = Buffer.from(text, 'utf8');
+    return {
+      text: buf.length > limit ? buf.subarray(0, limit).toString('utf8') : text,
+      truncated: buf.length > limit,
+      bytesRead: buf.length,
+    };
   }
-  const reader = res.body.getReader();
-  const decoder = new TextDecoder();
-  let out = '';
+
+  const reader = stream.getReader();
+  const chunks: Buffer[] = [];
   let total = 0;
+  let truncated = false;
   try {
-    while (true) {
+    for (;;) {
       const { done, value } = await reader.read();
       if (done) break;
-      if (!value) continue;
-      total += value.byteLength;
-      out += decoder.decode(value, { stream: true });
-      if (total >= maxBytes) {
+      if (!value || value.byteLength === 0) continue;
+      const remaining = limit - total;
+      if (value.byteLength > remaining) {
+        chunks.push(Buffer.from(value.subarray(0, remaining)));
+        total += remaining;
+        truncated = true;
         await reader.cancel().catch(() => undefined);
         break;
       }
+      chunks.push(Buffer.from(value));
+      total += value.byteLength;
     }
-    out += decoder.decode();
   } finally {
     reader.releaseLock?.();
   }
-  return out.length > maxBytes ? out.slice(0, maxBytes) : out;
+  return { text: Buffer.concat(chunks).toString('utf8'), truncated, bytesRead: total };
+}
+
+/**
+ * Read a response body as text with a hard byte cap (P2-11 / L-12). Returns at
+ * most `maxBytes` UTF-8 bytes — intended for error-detail snippets. Callers
+ * that must reject oversized bodies use `readTextCappedStrict`.
+ */
+export async function readTextCapped(res: Response, maxBytes = 64 * 1024): Promise<string> {
+  return (await readTextCappedDetailed(res, maxBytes)).text;
+}
+
+/**
+ * Read a response body with a hard byte cap, throwing `McpPlatformError` if
+ * the body exceeds `maxBytes` (never silently parses truncated payloads).
+ */
+export async function readTextCappedStrict(res: Response, maxBytes: number, label = 'Upstream response'): Promise<string> {
+  const declared = Number(res.headers?.get?.('content-length') ?? '');
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    throw new McpPlatformError('UPSTREAM_ERROR', `${label} exceeds the ${maxBytes}-byte size cap.`, { retryable: false });
+  }
+  const result = await readTextCappedDetailed(res, maxBytes + 1);
+  if (result.truncated || result.bytesRead > maxBytes) {
+    throw new McpPlatformError('UPSTREAM_ERROR', `${label} exceeds the ${maxBytes}-byte size cap.`, { retryable: false });
+  }
+  return result.text;
+}
+
+/** Parse a JSON response under a strict byte cap. */
+export async function readJsonCapped<T = unknown>(
+  res: Response,
+  maxBytes = MAX_UPSTREAM_BODY_BYTES,
+  label = 'Upstream response',
+): Promise<T> {
+  const text = await readTextCappedStrict(res, maxBytes, label);
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    throw new McpPlatformError('UPSTREAM_ERROR', `${label} returned invalid JSON.`, { retryable: false });
+  }
 }
 
 /**
@@ -79,7 +144,7 @@ export async function restCall(
     });
   }
   if (res.status === 204) return {};
-  return await res.json();
+  return readJsonCapped(res, MAX_UPSTREAM_BODY_BYTES, `${toolName} response`);
 }
 
 /** Validate and encode a single path segment (never allow '.'/'..' or slashes). */
@@ -92,8 +157,8 @@ export function pathSegment(value: string, label: string): string {
 
 /** Validate/encode a resource path ({+name}/{+parent} params that contain '/'). */
 export function resourcePath(value: string, label: string): string {
-  if (!value || value.includes('..') || value.includes('?') || value.includes('#')) {
-    throw new McpPlatformError('INVALID_ARGUMENT', `${label} must be a valid resource path.`);
+  if (!value || value.includes('..') || value.includes('?') || value.includes('#') || value.includes('\\') || value.startsWith('/')) {
+    throw new McpPlatformError('INVALID_ARGUMENT', `${label} must be a valid relative resource path (no leading slash, backslashes, '..' or query/fragment characters).`);
   }
   return value.split('/').map((seg) => (seg ? encodeURIComponent(seg) : seg)).join('/');
 }

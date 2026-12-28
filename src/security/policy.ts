@@ -1,5 +1,5 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
-import type { RiskLevel, ToolDefinition } from '../integrations/types.js';
+import type { RiskLevel, AnyToolDefinition } from '../integrations/types.js';
 import { McpPlatformError } from '../engine/errors.js';
 
 export interface PolicyConfig {
@@ -10,7 +10,7 @@ export interface PolicyConfig {
 
 const MUTATING_RISKS: ReadonlySet<RiskLevel> = new Set(['write', 'destructive', 'external_send']);
 const CONFIRMATION_RISKS: ReadonlySet<RiskLevel> = new Set(['destructive', 'external_send']);
-const SENSITIVE_PREVIEW_KEYS = /token|secret|password|key|authorization|cookie/i;
+const SENSITIVE_PREVIEW_KEYS = /token|secret|password|passphrase|key|credential|authorization|bearer|cookie|session|code_?verifier/i;
 
 const MAX_REDACTION_DEPTH = 6;
 
@@ -54,7 +54,7 @@ export function requiresConfirmation(riskLevel: RiskLevel, policy: PolicyConfig,
 }
 
 export function enforceToolPolicy(
-  tool: ToolDefinition<any>,
+  tool: AnyToolDefinition,
   args: Record<string, unknown>,
   policy: PolicyConfig,
   confirmed: boolean,

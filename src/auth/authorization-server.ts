@@ -33,14 +33,14 @@ export {
   MAX_CLIENTS, MAX_CODES, MAX_ACCESS_TOKENS, MAX_REFRESH_TOKENS, MAX_PENDING, MAX_ROTATED,
   ALIAS_PURGE_TIMEOUT_MS,
   base64url, constantTimeEquals, htmlPage, errorJson,
-  isValidRedirectUri, aliasForClient, sha256Hex, verifySoftwareStatement, isSha256Hex,
+  isValidRedirectUri, aliasForClient, legacyAliasForClient, sha256Hex, verifySoftwareStatement, isSha256Hex,
 } from './as-common.js';
 import {
   AUTH_CODE_TTL_SECONDS, REFRESH_TOKEN_TTL_SECONDS, DEFAULT_SCOPE, CLIENT_NAME_MAX,
   PENDING_TTL_MS, ROTATION_REPLAY_WINDOW_MS, SWEEP_INTERVAL_MS, MAX_CLIENTS, MAX_CODES,
   MAX_ACCESS_TOKENS, MAX_REFRESH_TOKENS, MAX_PENDING, MAX_ROTATED, ALIAS_PURGE_TIMEOUT_MS,
   base64url, constantTimeEquals, htmlPage, errorJson,
-  isValidRedirectUri, aliasForClient, sha256Hex, verifySoftwareStatement, isSha256Hex,
+  isValidRedirectUri, aliasForClient, legacyAliasForClient, sha256Hex, verifySoftwareStatement, isSha256Hex,
 } from './as-common.js';
 export type {
   PendingAuthorization, AuthorizationCodeRecord, RefreshTokenRecord, RotatedTokenEntry,
@@ -53,7 +53,8 @@ import type {
   GoogleRelay, AuthorizationServerOptions,
 } from './as-common.js';
 import { authorizationServerMetadata } from './as-metadata.js';
-import { isCimdUrl, fetchCimdDocument } from './as-cimd.js';
+import { isCimdUrl, fetchCimdDocument, MAX_CIMD_CACHE, type LookupAllFn } from './as-cimd.js';
+export { MAX_CIMD_CACHE } from './as-cimd.js';
 import { parseDcrRegistration } from './as-dcr.js';
 import { parseClientUpdate } from './as-manage.js';
 import { verifyPkceS256, validateResourceIndicator } from './as-token.js';
@@ -74,7 +75,8 @@ export class OAuthAuthorizationServer {
   private readonly mcpResourceUrl?: string;
   private readonly allowedRedirectHosts: readonly string[];
   private readonly requireSignedStatements: boolean;
-  private readonly cimdFetch: typeof fetch;
+  private readonly cimdFetch?: typeof fetch;
+  private readonly cimdLookup?: LookupAllFn;
   private readonly cimdCache = new Map<string, { doc: Record<string, unknown>; expiresAt: number }>();
   private readonly onTokensRevoked?: (accountAlias: string) => void;
   private persistTimer?: ReturnType<typeof setTimeout>;
@@ -106,7 +108,8 @@ export class OAuthAuthorizationServer {
     this.mcpResourceUrl = options.mcpResourceUrl;
     this.allowedRedirectHosts = options.allowedRedirectHosts ?? [];
     this.requireSignedStatements = options.requireSignedStatements ?? false;
-    this.cimdFetch = options.cimdFetch ?? ((input, init) => globalThis.fetch(input, init));
+    this.cimdFetch = options.cimdFetch;
+    this.cimdLookup = options.cimdLookup;
     this.onTokensRevoked = options.onTokensRevoked;
     this.startSweep();
   }
@@ -156,6 +159,11 @@ export class OAuthAuthorizationServer {
       refreshTokens: [...this.refreshTokens.entries()].map(([hash, record]) => [hash, { ...record }]) as unknown as Array<
         [string, Record<string, unknown>]
       >,
+      // BUG-5: persist unexpired rotation-replay markers so a restart cannot
+      // erase family-revocation protection for the replay window.
+      rotated: [...this.rotated.entries()]
+        .filter(([, entry]) => entry.until > this.clock())
+        .map(([hash, entry]) => [hash, { ...entry }]),
     };
   }
 
@@ -199,6 +207,19 @@ export class OAuthAuthorizationServer {
     for (const [token, raw] of snapshot.codes ?? []) {
       const record = raw as unknown as AuthorizationCodeRecord;
       if (!record.used && record.expiresAt > now) this.codes.set(isSha256Hex(token) ? token : sha256Hex(token), record);
+    }
+    for (const [hash, raw] of snapshot.rotated ?? []) {
+      const entry = raw as unknown as RotatedTokenEntry | undefined;
+      if (
+        entry &&
+        typeof entry.until === 'number' &&
+        entry.until > now &&
+        typeof entry.clientId === 'string' &&
+        typeof entry.accountAlias === 'string' &&
+        isSha256Hex(hash)
+      ) {
+        this.rotated.set(hash, { clientId: entry.clientId, accountAlias: entry.accountAlias, until: entry.until });
+      }
     }
   }
 
@@ -287,6 +308,10 @@ export class OAuthAuthorizationServer {
     this.capMap(this.refreshTokens, MAX_REFRESH_TOKENS, 'refreshTokens');
     this.capMap(this.pending, MAX_PENDING, 'pending');
     this.capMap(this.rotated, MAX_ROTATED, 'rotated');
+    for (const [url, entry] of this.cimdCache) {
+      if (entry.expiresAt <= now) this.cimdCache.delete(url);
+    }
+    this.capMap(this.cimdCache, MAX_CIMD_CACHE, 'cimdCache');
     if (mutated) this.schedulePersist();
   }
 
@@ -325,8 +350,118 @@ export class OAuthAuthorizationServer {
   }
 
   private async fetchCimdDocument(clientId: string): Promise<{ doc: Record<string, unknown> } | { error: string }> {
-    return fetchCimdDocument(clientId, { cimdFetch: this.cimdFetch, clock: this.clock, cache: this.cimdCache });
+    return fetchCimdDocument(clientId, {
+      ...(this.cimdFetch ? { cimdFetch: this.cimdFetch } : {}),
+      clock: this.clock,
+      cache: this.cimdCache,
+      ...(this.cimdLookup ? { lookupAll: this.cimdLookup } : {}),
+    });
   }
+
+  /**
+   * Shared software_statement verification and claim-overlay helper (HIGH-2).
+   * Used by BOTH registerClientMetadata() and authorize-time CIMD onboarding
+   * so verified signed claims always override the outer metadata document.
+   */
+  private verifyAndOverlayStatement(
+    doc: Record<string, unknown>,
+    expectedClientId: string,
+  ):
+    | { ok: true; merged: Record<string, unknown>; statementPayload?: Record<string, unknown> }
+    | { ok: false; code: string; error: string } {
+    const softwareStatement = typeof doc.software_statement === 'string' ? doc.software_statement : undefined;
+    if (!softwareStatement) {
+      if (this.requireSignedStatements) {
+        return {
+          ok: false,
+          code: 'invalid_software_statement',
+          error:
+            'This authorization server requires a signed software_statement for client onboarding (MCP_HTTP_OAUTH_REQUIRE_SIGNED_STATEMENTS=true).',
+        };
+      }
+      return { ok: true, merged: doc };
+    }
+    if (!this.softwareStatementJwks) {
+      return {
+        ok: false,
+        code: 'invalid_software_statement',
+        error:
+          'Signed software statements are not accepted: no trusted software-publisher JWKS is configured on this server. Onboard with an unsigned metadata document instead (PKCE still protects the flow).',
+      };
+    }
+    const verified = verifySoftwareStatement(softwareStatement, this.softwareStatementJwks, () => this.clock());
+    if (!verified.ok) {
+      return { ok: false, code: 'invalid_software_statement', error: verified.error };
+    }
+    const payload = verified.payload;
+    if (payload.client_id !== undefined && payload.client_id !== expectedClientId) {
+      return {
+        ok: false,
+        code: 'invalid_client_metadata',
+        error: 'The software_statement client_id does not match the outer client_id.',
+      };
+    }
+    const merged: Record<string, unknown> = { ...doc };
+    if (payload.redirect_uris !== undefined) merged.redirect_uris = payload.redirect_uris;
+    if (payload.client_name !== undefined) merged.client_name = payload.client_name;
+    if (payload.grant_types !== undefined) merged.grant_types = payload.grant_types;
+    return { ok: true, merged, statementPayload: payload };
+  }
+
+  /** Shared metadata field validation for CIMD clients (POST and authorize paths). */
+  private validateCimdFields(doc: Record<string, unknown>):
+    | { ok: true; redirectUris: string[]; grantTypes: string[]; clientName?: string }
+    | { ok: false; code: string; error: string } {
+    const authMethodRaw = doc.token_endpoint_auth_method ?? 'none';
+    if (authMethodRaw !== 'none') {
+      return {
+        ok: false,
+        code: 'invalid_client_metadata',
+        error:
+          'CIMD onboarding supports token_endpoint_auth_method "none" (PKCE public clients); confidential clients should use dynamic registration.',
+      };
+    }
+    const redirectUrisRaw = doc.redirect_uris;
+    if (!Array.isArray(redirectUrisRaw) || redirectUrisRaw.length === 0 || redirectUrisRaw.length > 8) {
+      return { ok: false, code: 'invalid_redirect_uri', error: 'redirect_uris must be a non-empty array (max 8 entries).' };
+    }
+    const redirectUris: string[] = [];
+    for (const raw of redirectUrisRaw) {
+      if (typeof raw !== 'string' || !this.isAllowedRedirect(raw)) {
+        return {
+          ok: false,
+          code: 'invalid_redirect_uri',
+          error: 'redirect_uris must be https or loopback http URLs (and match any configured host allowlist).',
+        };
+      }
+      redirectUris.push(raw);
+    }
+    const grantTypesRaw = doc.grant_types ?? ['authorization_code', 'refresh_token'];
+    if (
+      !Array.isArray(grantTypesRaw) ||
+      grantTypesRaw.length === 0 ||
+      grantTypesRaw.some((g) => g !== 'authorization_code' && g !== 'refresh_token')
+    ) {
+      return {
+        ok: false,
+        code: 'invalid_client_metadata',
+        error: 'Only the authorization_code and refresh_token grant types are supported.',
+      };
+    }
+    const clientNameRaw = doc.client_name;
+    const clientName =
+      clientNameRaw === undefined ? undefined : typeof clientNameRaw === 'string' ? clientNameRaw.slice(0, CLIENT_NAME_MAX) : null;
+    if (clientName === null) {
+      return { ok: false, code: 'invalid_client_metadata', error: 'client_name must be a string.' };
+    }
+    return {
+      ok: true,
+      redirectUris,
+      grantTypes: [...new Set(grantTypesRaw as string[])],
+      ...(clientName !== undefined ? { clientName } : {}),
+    };
+  }
+
   /** Resolve a client for /oauth/authorize, fetching a CIMD document for a URL-shaped client_id (P1-1). */
   private async resolveClientForAuthorize(clientId: string): Promise<RegisteredClient | undefined> {
     const existing = this.clients.get(clientId);
@@ -337,19 +472,17 @@ export class OAuthAuthorizationServer {
       this.logger.warn({ event: 'oauth_as', clientId, error: fetched.error }, 'CIMD document fetch failed at authorize');
       return undefined;
     }
-    const doc = fetched.doc;
-    const softwareStatement = typeof doc.software_statement === 'string' ? doc.software_statement : undefined;
-    if (this.requireSignedStatements) {
-      if (!softwareStatement || !this.softwareStatementJwks) return undefined;
-      const verified = verifySoftwareStatement(softwareStatement, this.softwareStatementJwks, () => this.clock());
-      if (!verified.ok) return undefined;
+    // HIGH-2: always verify a present software_statement (even when
+    // requireSignedStatements=false) and apply its signed claims.
+    const overlay = this.verifyAndOverlayStatement(fetched.doc, clientId);
+    if (!overlay.ok) {
+      this.logger.warn({ event: 'oauth_as', clientId, error: overlay.error }, 'CIMD software_statement validation failed at authorize');
+      return undefined;
     }
-    const redirectUrisRaw = doc.redirect_uris;
-    if (!Array.isArray(redirectUrisRaw) || redirectUrisRaw.length === 0 || redirectUrisRaw.length > 8) return undefined;
-    const redirectUris: string[] = [];
-    for (const raw of redirectUrisRaw) {
-      if (typeof raw !== 'string' || !this.isAllowedRedirect(raw)) return undefined;
-      redirectUris.push(raw);
+    const fields = this.validateCimdFields(overlay.merged);
+    if (!fields.ok) {
+      this.logger.warn({ event: 'oauth_as', clientId, error: fields.error }, 'CIMD metadata rejected at authorize');
+      return undefined;
     }
     if (this.clients.size >= MAX_CLIENTS) {
       this.logger.warn({ event: 'oauth_as', clientId }, 'CIMD onboarding rejected: client capacity reached');
@@ -357,18 +490,18 @@ export class OAuthAuthorizationServer {
     }
     const client: RegisteredClient = {
       clientId,
-      clientName: typeof doc.client_name === 'string' ? doc.client_name.slice(0, CLIENT_NAME_MAX) : undefined,
-      redirectUris,
-      grantTypes: ['authorization_code', 'refresh_token'],
+      ...(fields.clientName !== undefined ? { clientName: fields.clientName } : {}),
+      redirectUris: fields.redirectUris,
+      grantTypes: fields.grantTypes,
       tokenEndpointAuthMethod: 'none',
       registrationAccessToken: '',
       registrationAccessTokenHash: sha256Hex(base64url(randomBytes(32))),
       createdAt: this.clock(),
       origin: 'cimd',
-      softwareStatementBound: Boolean(softwareStatement),
+      softwareStatementBound: Boolean(overlay.statementPayload),
     };
     this.clients.set(clientId, client);
-    this.logger.info({ event: 'oauth_as', clientId, cimd: true, signed: Boolean(softwareStatement) }, 'OAuth client onboarded from CIMD document at authorize');
+    this.logger.info({ event: 'oauth_as', clientId, cimd: true, signed: Boolean(overlay.statementPayload) }, 'OAuth client onboarded from CIMD document at authorize');
     this.schedulePersist();
     return client;
   }
@@ -397,94 +530,52 @@ export class OAuthAuthorizationServer {
     // P1-1: URL-shaped client_id → fetch the document at that URL and treat it
     // as authoritative (the POST body is only kept for a software_statement).
     const rawUrlClientId = doc.client_id;
-    if (typeof rawUrlClientId === 'string' && this.isCimdUrl(rawUrlClientId)) {
-      const fetched = await this.fetchCimdDocument(rawUrlClientId);
+    const urlClientId = typeof rawUrlClientId === 'string' && this.isCimdUrl(rawUrlClientId) ? rawUrlClientId : undefined;
+    if (urlClientId) {
+      const fetched = await this.fetchCimdDocument(urlClientId);
       if ('error' in fetched) {
         return errorJson(400, 'invalid_client_metadata', fetched.error);
       }
       doc = { ...fetched.doc, ...(typeof doc.software_statement === 'string' ? { software_statement: doc.software_statement } : {}) };
     }
 
-    // Optional signed software statement — verified against the SERVER's
-    // trusted publisher JWKS (never the client-supplied jwks document, which
-    // would let any caller forge a statement with their own key pair). Its
-    // verified claims override the outer document.
+    // Verify optional software_statement and fold its signed claims in
+    // (client_id agreement checked against the effective URL or opaque ID).
+    const expectedClientId = urlClientId ?? (typeof doc.client_id === 'string' ? doc.client_id : '');
+    const overlay = this.verifyAndOverlayStatement(doc, expectedClientId);
+    if (!overlay.ok) {
+      return errorJson(400, overlay.code, overlay.error);
+    }
+    doc = overlay.merged;
+    const statementPayload = overlay.statementPayload;
     const softwareStatement = typeof doc.software_statement === 'string' ? doc.software_statement : undefined;
-    let statementPayload: Record<string, unknown> | undefined;
-    if (softwareStatement) {
-      if (!this.softwareStatementJwks) {
-        return errorJson(
-          400,
-          'invalid_software_statement',
-          'Signed software statements are not accepted: no trusted software-publisher JWKS is configured on this server. Onboard with an unsigned metadata document instead (PKCE still protects the flow).',
-        );
-      }
-      const verified = verifySoftwareStatement(softwareStatement, this.softwareStatementJwks, () => this.clock());
-      if (!verified.ok) {
-        return errorJson(400, 'invalid_software_statement', verified.error ?? 'The software statement could not be verified.');
-      }
-      statementPayload = verified.payload;
-      if (statementPayload.redirect_uris) doc.redirect_uris = statementPayload.redirect_uris;
-      if (statementPayload.client_name) doc.client_name = statementPayload.client_name;
-      if (statementPayload.grant_types) doc.grant_types = statementPayload.grant_types;
-    }
-    if (this.requireSignedStatements && !softwareStatement) {
-      return errorJson(
-        400,
-        'invalid_software_statement',
-        'This authorization server requires a signed software_statement for client onboarding (MCP_HTTP_OAUTH_REQUIRE_SIGNED_STATEMENTS=true).',
-      );
-    }
 
+    // BUG-1: URL-shaped CIMD client_ids are validated by isCimdUrl(), not the
+    // opaque-slug regex (which rejected ':' and '/' in every URL). For URL
+    // onboarding, the final client_id must equal the fetched URL.
     const clientIdRaw = doc.client_id;
-    if (typeof clientIdRaw !== 'string' || !/^[A-Za-z0-9._-]{8,100}$/.test(clientIdRaw)) {
-      return errorJson(400, 'invalid_client_metadata', 'client_id must be 8-100 characters of [A-Za-z0-9._-].');
+    const isUrlId = typeof clientIdRaw === 'string' && this.isCimdUrl(clientIdRaw);
+    if (
+      typeof clientIdRaw !== 'string' ||
+      (urlClientId !== undefined
+        ? !isUrlId || clientIdRaw !== urlClientId
+        : !/^[A-Za-z0-9._-]{8,100}$/.test(clientIdRaw))
+    ) {
+      return errorJson(400, 'invalid_client_metadata', 'client_id must be 8-100 characters of [A-Za-z0-9._-] (or a valid HTTPS CIMD URL).');
     }
     // RES-001: linearise against a concurrent/in-flight DELETE of the same
     // client_id — a CIMD re-registration must not observe the deleted
     // client's Google token-store alias while its purge is still running.
-    await this.awaitAliasPurge(aliasForClient(clientIdRaw));
-    // A verified software statement must agree with the client_id it binds.
-    if (statementPayload && typeof statementPayload.client_id === 'string' && statementPayload.client_id !== clientIdRaw) {
-      return errorJson(400, 'invalid_client_metadata', 'The software_statement client_id does not match the outer client_id.');
-    }
+    await Promise.all([
+      this.awaitAliasPurge(aliasForClient(clientIdRaw)),
+      this.awaitAliasPurge(legacyAliasForClient(clientIdRaw)),
+    ]);
 
-    const authMethodRaw = doc.token_endpoint_auth_method ?? 'none';
-    if (authMethodRaw !== 'none') {
-      return errorJson(
-        400,
-        'invalid_client_metadata',
-        'CIMD onboarding supports token_endpoint_auth_method "none" (PKCE public clients); confidential clients should use dynamic registration.',
-      );
+    const fields = this.validateCimdFields(doc);
+    if (!fields.ok) {
+      return errorJson(400, fields.code, fields.error);
     }
-
-    const redirectUrisRaw = doc.redirect_uris;
-    if (!Array.isArray(redirectUrisRaw) || redirectUrisRaw.length === 0 || redirectUrisRaw.length > 8) {
-      return errorJson(400, 'invalid_redirect_uri', 'redirect_uris must be a non-empty array (max 8 entries).');
-    }
-    const redirectUris: string[] = [];
-    for (const raw of redirectUrisRaw) {
-      if (typeof raw !== 'string' || !this.isAllowedRedirect(raw)) {
-        return errorJson(400, 'invalid_redirect_uri', 'redirect_uris must be https or loopback http URLs (and match any configured host allowlist).');
-      }
-      redirectUris.push(raw);
-    }
-
-    const grantTypesRaw = doc.grant_types ?? ['authorization_code', 'refresh_token'];
-    if (
-      !Array.isArray(grantTypesRaw) ||
-      grantTypesRaw.length === 0 ||
-      grantTypesRaw.some((g) => g !== 'authorization_code' && g !== 'refresh_token')
-    ) {
-      return errorJson(400, 'invalid_client_metadata', 'Only the authorization_code and refresh_token grant types are supported.');
-    }
-
-    const clientNameRaw = doc.client_name;
-    const clientName =
-      clientNameRaw === undefined ? undefined : typeof clientNameRaw === 'string' ? clientNameRaw.slice(0, CLIENT_NAME_MAX) : null;
-    if (clientName === null) {
-      return errorJson(400, 'invalid_client_metadata', 'client_name must be a string.');
-    }
+    const { redirectUris, grantTypes, clientName } = fields;
 
     const existing = this.clients.get(clientIdRaw);
     if (existing && existing.origin !== 'cimd') {
@@ -516,19 +607,19 @@ export class OAuthAuthorizationServer {
     }
     const client: RegisteredClient = {
       clientId: clientIdRaw,
-      clientName,
+      ...(clientName !== undefined ? { clientName } : {}),
       redirectUris,
-      grantTypes: [...new Set(grantTypesRaw as string[])],
+      grantTypes,
       tokenEndpointAuthMethod: 'none',
       registrationAccessToken,
       registrationAccessTokenHash: sha256Hex(registrationAccessToken),
       createdAt: existing?.createdAt ?? this.clock(),
       origin: 'cimd',
-      softwareStatementBound: Boolean(softwareStatement),
+      softwareStatementBound: Boolean(statementPayload),
     };
     this.clients.set(client.clientId, client);
     this.logger.info(
-      { event: 'oauth_as', clientId: client.clientId, cimd: true, signed: Boolean(softwareStatement) },
+      { event: 'oauth_as', clientId: client.clientId, cimd: true, signed: Boolean(statementPayload) },
       'OAuth client onboarded via client metadata document (CIMD)',
     );
     this.schedulePersist();
@@ -540,7 +631,7 @@ export class OAuthAuthorizationServer {
       token_endpoint_auth_method: client.tokenEndpointAuthMethod,
       client_metadata_uri: `${this.baseUrl}/oauth/client-metadata/${encodeURIComponent(client.clientId)}`,
       onboarding: 'cimd',
-      ...(softwareStatement ? { software_statement_verified: true } : {}),
+      ...(statementPayload ? { software_statement_verified: true } : {}),
     };
     if (client.clientName !== undefined) response.client_name = client.clientName;
     return { status: existing ? 200 : 201, json: response, headers: { 'cache-control': 'no-store' } };
@@ -732,7 +823,18 @@ export class OAuthAuthorizationServer {
       // client_id can no longer race the async token-store file deletion.
       const alias = aliasForClient(clientId);
       revokedAliases.add(alias);
-      const purged = this.trackAliasPurge(alias, clientId);
+      const purgeAliases = [alias];
+      // LOW-1 migration: if a pre-v1.0.4 token bundle exists under the legacy
+      // 12-hex alias, purge it too so stored Google tokens are never orphaned.
+      const legacyAlias = legacyAliasForClient(clientId);
+      if (legacyAlias !== alias && this.googleRelay.hasAccount) {
+        const hasLegacy = await this.googleRelay.hasAccount(legacyAlias).catch(() => false);
+        if (hasLegacy) {
+          purgeAliases.push(legacyAlias);
+          revokedAliases.add(legacyAlias);
+        }
+      }
+      const purged = Promise.all(purgeAliases.map((a) => this.trackAliasPurge(a, clientId)));
       this.logger.info({ event: 'oauth_as', clientId }, 'OAuth client deleted');
       this.schedulePersist();
       for (const a of revokedAliases) this.onTokensRevoked?.(a);

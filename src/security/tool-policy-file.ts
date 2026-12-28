@@ -1,4 +1,5 @@
 import { readFileSync, watch, type FSWatcher } from 'node:fs';
+import { basename, dirname, resolve } from 'node:path';
 import { z } from 'zod';
 import { McpPlatformError } from '../engine/errors.js';
 
@@ -51,12 +52,23 @@ export class ToolPolicyFile {
   constructor(private readonly filePath: string) {
     this.reload();
     try {
-      this.watcher = watch(this.filePath, { persistent: false }, () => this.reload());
+      // BUG-3: watch the parent directory, not the file inode — atomic
+      // replacements (mv tmp policy.json, editors, ConfigMap symlink swaps)
+      // replace the inode and would silently stop a file watcher.
+      const resolved = resolve(this.filePath);
+      const dir = dirname(resolved);
+      const target = basename(resolved);
+      this.watcher = watch(dir, { persistent: false }, (_event, filename) => {
+        const name = filename === null ? null : String(filename);
+        if (name === null || name === target || name === '..data' || name.startsWith('..')) {
+          this.reload();
+        }
+      });
       this.watcher.on('error', () => undefined);
       this.watcher.unref?.();
     } catch {
-      // Watching is best-effort (the file may not exist yet); reload errors
-      // still fail closed on the next call.
+      // Watching is best-effort (the parent directory may not exist yet);
+      // reload errors still fail closed on the next call.
     }
   }
 

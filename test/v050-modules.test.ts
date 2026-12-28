@@ -15,6 +15,7 @@ import { cloudTraceModule } from '../src/integrations/cloud/cloud-trace.js';
 import { classroomModule } from '../src/integrations/workspace/admin-suite.js';
 import { createGeminiExtraModule } from '../src/integrations/ai/gemini-extra.js';
 import { buildApprovedDiscoveryTool } from '../src/discovery/rest-adapter.js';
+import type { ApprovedDiscoveryEntry } from '../src/discovery/discovery-engine.js';
 import type { IntegrationModule } from '../src/integrations/types.js';
 
 /**
@@ -26,20 +27,23 @@ import type { IntegrationModule } from '../src/integrations/types.js';
  * manifest expansion pack.
  */
 const api = vi.hoisted(() => {
-  const calls: Array<{ api: string; method: string; params: any; options: any }> = [];
+  interface MockCallParams {
+    [key: string]: MockCallParams;
+  }
+  const calls: Array<{ api: string; method: string; params: MockCallParams; options: unknown }> = [];
   const responses: Record<string, unknown> = {};
-  const makeChain = (apiName: string, path: string[]): any =>
-    new Proxy(function () {} as any, {
+  const makeChain = (apiName: string, path: string[]): unknown =>
+    new Proxy(function () {} as object, {
       get(_t, prop) {
         if (typeof prop === 'symbol') return undefined;
         return makeChain(apiName, [...path, String(prop)]);
       },
       apply(_t, _this, args) {
-        calls.push({ api: apiName, method: path.join('.'), params: args[0], options: args[1] });
+        calls.push({ api: apiName, method: path.join('.'), params: args[0] as MockCallParams, options: args[1] });
         return Promise.resolve({ data: responses[path.join('.')] ?? {} });
       },
     });
-  const google: any = new Proxy({}, {
+  const google: unknown = new Proxy({}, {
     get(_t, prop) {
       if (typeof prop === 'symbol') return undefined;
       const apiName = String(prop);
@@ -160,7 +164,7 @@ describe('v0.5.0 — Document AI handlers', () => {
     expect(api.calls.at(-1)?.method).toBe('projects.locations.processors.process');
     expect(api.calls.at(-1)?.params.name).toBe('projects/p/locations/us/processors/ocr');
     expect(api.calls.at(-1)?.params.requestBody.inlineDocument.content).toBe('ZmFrZQ==');
-    expect((result.data as any).document.text).toBe('extracted');
+    expect((result.data as { document: { text: string } }).document.text).toBe('extracted');
   });
 
   it('starts a batch job with a GCS prefix input and output config', async () => {
@@ -192,7 +196,7 @@ describe('v0.5.0 — Document AI handlers', () => {
       },
       { readOnly: false },
     );
-    const params = api.calls.at(-1)?.params;
+    const params = api.calls.at(-1)!.params;
     // H-06: individual documents live under inputDocuments.gcsDocuments.documents
     expect(params.requestBody.inputDocuments.gcsDocuments.documents[0].gcsUri).toBe('gs://bucket/a.pdf');
     expect(params.requestBody.inputDocuments.gcsDocuments.documents[0].mimeType).toBe('application/pdf');
@@ -307,8 +311,8 @@ describe('v0.5.0 — Cloud Trace handlers', () => {
     expect(sent).not.toHaveProperty('latencyOption');
     expect(sent).not.toHaveProperty('minStartTime');
     expect(sent).not.toHaveProperty('maxStartTime');
-    expect((result.data as any).traces).toHaveLength(1);
-    expect((result.data as any).note).toContain('v1 read surface');
+    expect((result.data as { traces: unknown[] }).traces).toHaveLength(1);
+    expect((result.data as { note: string }).note).toContain('v1 read surface');
   });
 
   it('gets one trace with the full span tree', async () => {
@@ -334,7 +338,7 @@ describe('v0.5.0 — Cloud Trace handlers', () => {
     expect(call?.method).toBe('projects.traces.batchWrite');
     expect(call?.api).toBe('cloudtrace');
     expect(call?.params.name).toBe('projects/proj-1');
-    const span = call?.params.requestBody.spans[0];
+    const span = call!.params.requestBody.spans[0];
     expect(span.name).toBe(`projects/proj-1/traces/${'a'.repeat(32)}/spans/${'b'.repeat(16)}`);
     expect(span.displayName.value).toBe('/checkout');
     expect(span.attributes.attributeMap.env.stringValue.value).toBe('prod');
@@ -367,7 +371,7 @@ describe('v0.5.0 — Classroom coursework/submission handlers', () => {
     expect(call?.params.requestBody.maxPoints).toBe(20);
     expect(call?.params.requestBody.dueDate).toEqual({ year: 2026, month: 12, day: 25 });
     expect(call?.params.requestBody.dueTime).toEqual({ hours: 9, minutes: 0 });
-    expect((result.data as any).id).toBe('cw-1');
+    expect((result.data as { id: string }).id).toBe('cw-1');
   });
 
   it('updates course work with an explicit update mask', async () => {
@@ -487,8 +491,7 @@ describe('v0.5.0 — Streaming tool results (_stream channel)', () => {
   });
 
   it('emits notifications/message stream events to the MCP client over an InMemory transport', async () => {
-    const keep = globalThis.fetch;
-    (globalThis as any).fetch = vi.fn().mockResolvedValue(sseResponse(GEMINI_SSE));
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(sseResponse(GEMINI_SSE)));
     try {
       const config = loadConfig({ READ_ONLY: 'false', GOOGLE_GEMINI_API_KEY: 'test-key' });
       const shared = createSharedPlatform({ config, logger: createLogger({ level: 'silent' }) });
@@ -500,9 +503,12 @@ describe('v0.5.0 — Streaming tool results (_stream channel)', () => {
       const client = new Client({ name: 'stream-client', version: '1.0.0' }, {});
       await client.connect(clientTransport);
 
-      const notifications: Array<{ method: string; params: any }> = [];
-      client.setNotificationHandler('notifications/message', (notification: any) => {
-        notifications.push({ method: 'notifications/message', params: notification.params });
+      const notifications: Array<{ method: string; params?: { logger?: string; data?: Record<string, unknown> } }> = [];
+      client.setNotificationHandler('notifications/message', (notification) => {
+        notifications.push({
+          method: 'notifications/message',
+          params: notification.params as unknown as { logger?: string; data?: Record<string, unknown> },
+        });
       });
 
       const result = await client.callTool({
@@ -516,19 +522,18 @@ describe('v0.5.0 — Streaming tool results (_stream channel)', () => {
 
       const streamEvents = notifications.filter((n) => n.method === 'notifications/message');
       expect(streamEvents.length).toBeGreaterThanOrEqual(3);
-      expect(streamEvents[0].params.logger).toBe('tool-stream');
-      expect(streamEvents[0].params.data).toMatchObject({ streamEvent: 'tool_chunk', tool: 'google_gemini_generate_stream', index: 1, delta: 'Hello ' });
-      expect(streamEvents[2].params.data).toMatchObject({ index: 3, delta: '!', cumulativeChars: 12 });
+      expect(streamEvents[0]!.params?.logger).toBe('tool-stream');
+      expect(streamEvents[0]!.params?.data).toMatchObject({ streamEvent: 'tool_chunk', tool: 'google_gemini_generate_stream', index: 1, delta: 'Hello ' });
+      expect(streamEvents[2]!.params?.data).toMatchObject({ index: 3, delta: '!', cumulativeChars: 12 });
       await client.close();
       await server.close();
     } finally {
-      (globalThis as any).fetch = keep;
+      vi.unstubAllGlobals();
     }
   });
 
   it('does not emit stream chunks when _stream is not set', async () => {
-    const keep = globalThis.fetch;
-    (globalThis as any).fetch = vi.fn().mockResolvedValue(sseResponse(GEMINI_SSE));
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(sseResponse(GEMINI_SSE)));
     try {
       const config = loadConfig({ READ_ONLY: 'false', GOOGLE_GEMINI_API_KEY: 'test-key' });
       const shared = createSharedPlatform({ config, logger: createLogger({ level: 'silent' }) });
@@ -540,9 +545,12 @@ describe('v0.5.0 — Streaming tool results (_stream channel)', () => {
       const client = new Client({ name: 'quiet-client', version: '1.0.0' }, {});
       await client.connect(clientTransport);
 
-      const notifications: Array<{ method: string; params: any }> = [];
-      client.setNotificationHandler('notifications/message', (notification: any) => {
-        notifications.push({ method: 'notifications/message', params: notification.params });
+      const notifications: Array<{ method: string; params?: { logger?: string; data?: Record<string, unknown> } }> = [];
+      client.setNotificationHandler('notifications/message', (notification) => {
+        notifications.push({
+          method: 'notifications/message',
+          params: notification.params as unknown as { logger?: string; data?: Record<string, unknown> },
+        });
       });
 
       const result = await client.callTool({ name: 'google_gemini_generate_stream', arguments: { prompt: 'hi' } });
@@ -553,7 +561,7 @@ describe('v0.5.0 — Streaming tool results (_stream channel)', () => {
       await client.close();
       await server.close();
     } finally {
-      (globalThis as any).fetch = keep;
+      vi.unstubAllGlobals();
     }
   });
 });
@@ -740,7 +748,7 @@ describe('v0.5.0 — OAuth 2.1 authorization server (RFC 8414 / 7591 / 6749 + PK
     // v0.7.0: the Google token-store alias is derived from the unique
     // client_id (never the shared client_name), so distinct clients can never
     // clobber each other's stored Google tokens.
-    expect(exchanged).toHaveBeenCalledWith(expect.stringMatching(/^oauth-[0-9a-f]{12}$/), 'google-code-1');
+    expect(exchanged).toHaveBeenCalledWith(expect.stringMatching(/^oauth-[0-9a-f]{32}$/), 'google-code-1');
 
     const token = server.token(
       {
@@ -759,7 +767,7 @@ describe('v0.5.0 — OAuth 2.1 authorization server (RFC 8414 / 7591 / 6749 + PK
     expect(json.refresh_token).toBeTruthy();
 
     const resolved = server.authenticate(String(json.access_token));
-    expect(resolved).toMatchObject({ accountAlias: expect.stringMatching(/^oauth-[0-9a-f]{12}$/), clientId });
+    expect(resolved).toMatchObject({ accountAlias: expect.stringMatching(/^oauth-[0-9a-f]{32}$/), clientId });
   });
 
   it('rejects a wrong PKCE verifier', async () => {
@@ -820,7 +828,7 @@ describe('v0.5.0 — OAuth 2.1 authorization server (RFC 8414 / 7591 / 6749 + PK
     // OAuth 2.1: every use issues a NEW refresh token — the presented one dies.
     const rotatedRefreshToken = refreshed.json.refresh_token as string;
     expect(rotatedRefreshToken).not.toBe(initialRefreshToken);
-    expect(server.authenticate(newAccess)?.accountAlias).toMatch(/^oauth-[0-9a-f]{12}$/);
+    expect(server.authenticate(newAccess)?.accountAlias).toMatch(/^oauth-[0-9a-f]{32}$/);
 
     // Replaying the rotated-away token revokes the whole token family.
     const replay = server.token(
@@ -1005,8 +1013,8 @@ describe('v0.5.0 — Discovery manifest expansion pack', () => {
 
   it('executes an OAuth-scoped expansion entry with auth headers', async () => {
     const manifestPath = join(process.cwd(), 'config/discovery-approved.json');
-    const manifest = JSON.parse(await readFile(manifestPath, 'utf8')) as { entries: any[] };
-    const entry = manifest.entries.find((e) => e.toolName === 'google_discovery_calendar_list_calendars');
+    const manifest = JSON.parse(await readFile(manifestPath, 'utf8')) as { entries: ApprovedDiscoveryEntry[] };
+    const entry = manifest.entries.find((e) => e.toolName === 'google_discovery_calendar_list_calendars')!;
     const fetchFn = vi.fn().mockResolvedValue({
       ok: true,
       status: 200,
@@ -1022,7 +1030,7 @@ describe('v0.5.0 — Discovery manifest expansion pack', () => {
       getAuthClient: async () => authClient as never,
     }).execute({ toolName: tool.name, rawArgs: {} });
     expect(fetchFn).toHaveBeenCalledOnce();
-    const call = (fetchFn as any).mock.calls[0] as [URL, RequestInit];
+    const call = fetchFn.mock.calls[0] as [URL, RequestInit];
     expect(call[0].toString()).toBe('https://www.googleapis.com/calendar/v3/users/me/calendarList');
     expect((call[1].headers as Record<string, string>).authorization).toBe('Bearer test-token');
     expect(result.data).toMatchObject({ items: [{ id: 'cal-1' }] });
@@ -1030,8 +1038,8 @@ describe('v0.5.0 — Discovery manifest expansion pack', () => {
 
   it('substitutes path parameters safely on expansion entries', async () => {
     const manifestPath = join(process.cwd(), 'config/discovery-approved.json');
-    const manifest = JSON.parse(await readFile(manifestPath, 'utf8')) as { entries: any[] };
-    const entry = manifest.entries.find((e) => e.toolName === 'google_discovery_sheets_get_spreadsheet');
+    const manifest = JSON.parse(await readFile(manifestPath, 'utf8')) as { entries: ApprovedDiscoveryEntry[] };
+    const entry = manifest.entries.find((e) => e.toolName === 'google_discovery_sheets_get_spreadsheet')!;
     const fetchFn = vi.fn().mockResolvedValue({
       ok: true,
       status: 200,
@@ -1046,7 +1054,7 @@ describe('v0.5.0 — Discovery manifest expansion pack', () => {
       logger: createLogger({ level: 'silent' }),
       getAuthClient: async () => authClient as never,
     }).execute({ toolName: tool.name, rawArgs: { pathParams: { spreadsheetId: 'abc123' } } });
-    const call = (fetchFn as any).mock.calls[0] as [URL, RequestInit];
+    const call = fetchFn.mock.calls[0] as [URL, RequestInit];
     expect(call[0].toString()).toBe('https://sheets.googleapis.com/v4/spreadsheets/abc123');
   });
 });

@@ -58,6 +58,9 @@ export async function runAuthCli(argv: readonly string[]): Promise<void> {
         // LOW-003: the preset list is derived from SCOPE_PRESETS so newly added
         // presets (firebase-read, firebase-admin, ...) can never go missing here.
         `Presets: ${Object.keys(SCOPE_PRESETS).join(', ')} (default: workspace-read)`,
+        'Note: local `auth login` defaults to workspace-read (least privilege), while the HTTP',
+        'OAuth server default MCP_HTTP_OAUTH_GOOGLE_PRESET is everything-ro — pass --preset',
+        'explicitly for cloud/other APIs or set MCP_HTTP_OAUTH_GOOGLE_PRESET to align them.',
         '',
       ].join('\n'),
     );

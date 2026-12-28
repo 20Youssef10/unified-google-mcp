@@ -18,7 +18,7 @@ import { createMetaModule } from '../src/server/meta-module.js';
 import { McpTaskManager } from '../src/server/tasks.js';
 import { registerMcpResources } from '../src/server/resources.js';
 import { McpServer } from '@modelcontextprotocol/server';
-import type { IntegrationModule, ToolDefinition } from '../src/integrations/types.js';
+import type { AnyToolDefinition, IntegrationModule } from '../src/integrations/types.js';
 
 /**
  * v0.6.0 test suite: scoped meta-parameter schemas, idempotentHint accuracy,
@@ -68,7 +68,7 @@ async function connectClient(server: McpServer) {
 
 /** Fake LRO module that reuses the real Vertex batch-prediction tool names so the
  *  Tasks wiring (LRO_TOOLS) can be exercised without any Google API call. */
-function makeFakeLroModule(getHandler: () => any): IntegrationModule {
+function makeFakeLroModule(getHandler: () => () => Promise<unknown>): IntegrationModule {
   return {
     id: 'test:fake-lro',
     category: 'cloud',
@@ -259,7 +259,7 @@ describe('v0.6.0 — ResponseCache scoping & Workspace 2027 hooks', () => {
 // ---------------------------------------------------------------------------
 
 describe('v0.6.0 — deferred tool discovery facade', () => {
-  const flakyTool: ToolDefinition<any> = {
+  const flakyTool: AnyToolDefinition = {
     name: 'google_test_flaky',
     service: 'test',
     title: 'Flaky',
@@ -270,7 +270,7 @@ describe('v0.6.0 — deferred tool discovery facade', () => {
     tier: 'core',
     handler: async (input: { value: string }) => ({ echoed: input.value }),
   };
-  const destructiveTool: ToolDefinition<any> = {
+  const destructiveTool: AnyToolDefinition = {
     name: 'google_test_delete_everything',
     service: 'test',
     title: 'Boom',
@@ -595,16 +595,18 @@ describe('v0.6.0 — cache metadata & non-deprecated stream channel', () => {
   });
 
   it('delivers stream chunks on the legacy notifications/message channel AND google/tool_chunk', async () => {
-    const keep = globalThis.fetch;
-    (globalThis as any).fetch = vi.fn().mockResolvedValue(sseResponse(GEMINI_SSE));
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(sseResponse(GEMINI_SSE)));
     try {
       const config = loadConfig({ READ_ONLY: 'false', GOOGLE_GEMINI_API_KEY: 'test-key', ENABLED_MODULES: 'ai:gemini-extras' });
       const shared = createSharedPlatform({ config, logger });
       const server = buildMcpServer(shared);
       const { client, close } = await connectClient(server);
 
-      const notifications: Array<{ method: string; params: any }> = [];
-      (client as any).fallbackNotificationHandler = (notification: any) => {
+      const notifications: Array<{ method: string; params?: { data?: Record<string, unknown> } }> = [];
+      const clientWithFallback = client as unknown as {
+        fallbackNotificationHandler: (notification: { method: string; params?: { data?: Record<string, unknown> } }) => void;
+      };
+      clientWithFallback.fallbackNotificationHandler = (notification) => {
         notifications.push({ method: notification.method, params: notification.params });
       };
 
@@ -621,7 +623,7 @@ describe('v0.6.0 — cache metadata & non-deprecated stream channel', () => {
       expect(modern[0].params).toMatchObject({ tool: 'google_gemini_generate_stream', index: 1, delta: 'Hello ' });
       await close();
     } finally {
-      (globalThis as any).fetch = keep;
+      vi.unstubAllGlobals();
     }
   });
 });
@@ -710,7 +712,7 @@ describe('v0.6.0 — OAuth AS state persistence (FileOAuthStateStore)', () => {
       const resolved = second.server.authenticate(accessToken);
       // v0.7.0: aliases derive from the unique client_id (hash-prefixed), and
       // persisted token maps are keyed by SHA-256 digests of the raw tokens.
-      expect(resolved).toMatchObject({ accountAlias: expect.stringMatching(/^oauth-[0-9a-f]{12}$/), clientId });
+      expect(resolved).toMatchObject({ accountAlias: expect.stringMatching(/^oauth-[0-9a-f]{32}$/), clientId });
 
       // Authorizing again on the restored client works without re-registration.
       const code2 = await driveToCode(second.server, clientId);
@@ -727,7 +729,12 @@ describe('v0.6.0 — OAuth AS state persistence (FileOAuthStateStore)', () => {
     try {
       const first = makeAS({ stateStore: new FileOAuthStateStore(statePath, 'a-very-strong-master-key-1234', logger) });
       registerDcrClient(first.server);
-      await new Promise((resolve) => setTimeout(resolve, 400));
+      // Wait for the debounced encrypted save to land (scrypt v2 N=32768 is
+      // slower than the old fixed 400 ms assumption).
+      for (let i = 0; i < 50 && !existsSync(statePath); i += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      expect(existsSync(statePath)).toBe(true);
 
       // Fail closed: a wrong master key must abort startup, never silently
       // continue with an empty state.
@@ -877,10 +884,10 @@ describe('v0.6.0 — revocation purges cached account data', () => {
     const tokenResponse = exchangeCode(server, clientId, code);
     const accessToken = (tokenResponse.json as Record<string, string>).access_token;
 
-    expect(server.authenticate(accessToken)).toMatchObject({ accountAlias: expect.stringMatching(/^oauth-[0-9a-f]{12}$/) });
+    expect(server.authenticate(accessToken)).toMatchObject({ accountAlias: expect.stringMatching(/^oauth-[0-9a-f]{32}$/) });
     const revoked = server.revoke({ token: accessToken }, { clientId, clientSecret: undefined });
     expect(revoked.status).toBe(200);
-    expect(purged).toEqual([expect.stringMatching(/^oauth-[0-9a-f]{12}$/)]);
+    expect(purged).toEqual([expect.stringMatching(/^oauth-[0-9a-f]{32}$/)]);
     expect(server.authenticate(accessToken)).toBeUndefined();
   });
 
@@ -895,6 +902,6 @@ describe('v0.6.0 — revocation purges cached account data', () => {
     const replay = exchangeCode(server, clientId, code);
     expect((replay.json as Record<string, string>).error).toBe('invalid_grant');
     // v0.7.0: the code-replay revocation path now also purges cached data.
-    expect(purged).toEqual([expect.stringMatching(/^oauth-[0-9a-f]{12}$/)]);
+    expect(purged).toEqual([expect.stringMatching(/^oauth-[0-9a-f]{32}$/)]);
   });
 });

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { McpPlatformError } from '../../../engine/errors.js';
 import { headersToRecord } from '../../../auth/access-token.js';
-import type { ToolDefinition } from '../../types.js';
+import type { AnyToolDefinition } from '../../types.js';
 import { cachedGoogleClient } from '../../google-clients.js';
 
 const fetchFn: typeof fetch = globalThis.fetch;
@@ -11,7 +11,7 @@ const KEEP_RW = 'https://www.googleapis.com/auth/keep';
 const MEET_READ = 'https://www.googleapis.com/auth/meetings.space.readonly';
 
 /** Service-specific slice of workspace:extras (split for maintainability). */
-export const formsKeepMeetTools: ToolDefinition<any>[] = [
+export const formsKeepMeetTools: AnyToolDefinition[] = [
     // --- Forms -------------------------------------------------------------------
     {
       name: 'google_forms_batch_update',

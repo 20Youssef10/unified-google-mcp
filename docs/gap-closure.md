@@ -14,7 +14,7 @@ Regional templated endpoints (`*.REGION.rep.googleapis.com`) are deliberately no
 
 - `riskLevel: 'read'` only for `GET` methods, or for explicitly reviewed read-only POST compute/query methods listed in `READ_ONLY_NON_GET_METHODS` (`src/discovery/discovery-engine.ts`).
 - Read tools never require a write-capable OAuth scope; every read scope is covered by `SCOPE_PRESETS['everything-ro']`. GET endpoints whose Discovery document lists only `cloud-platform` are mapped to `cloud-platform.read-only`, matching existing curated Cloud tools. Methods whose only scopes grant write authority are classified `write` and excluded from `READ_ONLY`.
-- `buildSafeDiscoveryUrl` now supports Discovery's `{+name}` / `{+parent}` resource paths, encoding each segment individually and rejecting `..`, `?`, `#` and `\`, with an origin assertion.
+- `buildSafeDiscoveryUrl` now supports Discovery's `{+name}` / `{+parent}` resource paths, encoding each segment individually and rejecting `..`, `?`, `#`, `\` and leading `//`, preserving base path prefixes, with an origin assertion.
 - **5 upstream-unavailable Discovery APIs** (`mybusinessqanda`, `contentwarehouse`, `datalabeling`, `rapidmigrationassessment`, `poly`) returned 404/502 from Google's Discovery service and are not fabricated.
 
 ## 3. Non-Discovery Google platforms (`platforms:google`)
@@ -26,11 +26,11 @@ Regional templated endpoints (`*.REGION.rep.googleapis.com`) are deliberately no
 | Google Photos Picker | `create_session`, `get_session`, `delete_session`, `list_media_items` | User OAuth `photospicker.mediaitems.readonly`; service accounts unsupported |
 | Google Photos Library | `upload_bytes`, `create_media_items`, `create_album`, `list_albums`, `get_media_item` | Post-2025 scopes `photoslibrary.appendonly` / `photoslibrary.readonly.appcreateddata` (app-created content only) |
 | Google Ad Manager REST v1 | `list_networks`, `list_orders`, `list_line_items`, `run_report` (+50 Discovery entries) | GA 2026-12-08; `admanager.readonly` scope; SOAP deprecated |
-| Route Optimization | `optimize_tours` | Billable POST, `write` + `billable: true` |
-| Aerial View | `lookup_video_metadata`, `render_video` | Billable render is `write` |
-| Map Tiles | `create_session` | Session token for 2D/Street View tiles; billable POST |
-| Static Maps | `static_map`, `street_view_static` | Base64 image with 512 KB cap |
-| Isochrones | `isochrones_generate` | Billable POST, `write` + `billable: true` |
+| Route Optimization | `optimize_tours` | Billable POST, `write` + `billable: true`; OAuth scope `cloud-platform` (API keys rejected upstream) |
+| Aerial View | `lookup_video_metadata`, `render_video` | Billable render is `write`; API key sent in `X-Goog-Api-Key` header |
+| Map Tiles | `create_session` | Session token for 2D/Street View tiles; billable POST; API key in `X-Goog-Api-Key` header |
+| Static Maps | `static_map`, `street_view_static` | Base64 image with 512 KB cap; legacy endpoints require `key` query parameter (`X-Goog-Api-Key` ignored upstream) |
+| Isochrones | `isochrones_generate` | Billable POST, `write` + `billable: true`; API key in `X-Goog-Api-Key` header |
 | Model Armor | `list_templates`, `sanitize_user_prompt`, `sanitize_model_response` | Safety screening via regional `modelarmor.<location>.rep.googleapis.com` (global host unsupported upstream; `global` location rejected) |
 | Cloud Quotas | `list_quota_infos`, `list_quota_preferences` | `cloud-platform.read-only` |
 | Google Ads v26 | `ads_search` | GAQL reporting; optional `loginCustomerId`; developer tokens sunset 2026-09-09 |

@@ -15,21 +15,31 @@ export async function startStdioServer(config: AppConfig, logger: AppLogger): Pr
     onerror: (err: unknown) => logger.error({ err }, 'STDIO transport error'),
   });
 
-  const shutdown = () => {
+  let closing = false;
+  async function close(): Promise<void> {
+    if (closing) return;
+    closing = true;
+    process.removeListener('SIGTERM', shutdown);
+    process.removeListener('SIGINT', shutdown);
+    // BUG-4: flush audit records, close policy watcher, clear caches/tasks.
+    await shared.close();
+    await handle.close();
+  }
+  function shutdown(): void {
     logger.info('Shutting down STDIO server');
     const forceTimer = setTimeout(() => {
       logger.flush();
       process.exit(1);
     }, 5_000);
     forceTimer.unref();
-    void handle.close().finally(() => {
+    void close().finally(() => {
       clearTimeout(forceTimer);
       logger.flush();
       process.exit(0);
     });
-  };
+  }
   process.once('SIGTERM', shutdown);
   process.once('SIGINT', shutdown);
 
-  return handle;
+  return { close };
 }

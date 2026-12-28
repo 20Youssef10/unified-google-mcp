@@ -23,6 +23,7 @@
 
 ## 3. Scope Recommendations
 - Start with `READ_ONLY=true` and non-sensitive scopes such as `drive.file` wherever per-file access suffices.
+- **Preset defaults differ intentionally:** local `npm run auth -- login` defaults to `workspace-read` (least privilege), whereas the HTTP OAuth authorization server defaults `MCP_HTTP_OAUTH_GOOGLE_PRESET` to `everything-ro`. Pass `--preset` or set the env var explicitly to align them.
 - Treat `gmail.readonly`, `gmail.modify`, `gmail.send (the Gmail settings scope is gmail.settings.basic)`, `drive`, and `drive.readonly` as **restricted scopes**.
 
 ## 4. Multi-user HTTP tokens (optional)
@@ -44,7 +45,7 @@ Notes for specific families:
 
 
 ## 6. API Keys (optional but recommended)
-Set `GOOGLE_API_KEY` to power the API-key-authenticated families: Maps Platform, YouTube public search, Translate, Books, Developer Knowledge MCP, and Gemini (or a dedicated `GOOGLE_GEMINI_API_KEY`). For Programmable Search, also set `GOOGLE_CSE_CX` (your engine id) and optionally `GOOGLE_CSE_KEY`.
+Set `GOOGLE_API_KEY` to power the API-key-authenticated families: Maps Platform, YouTube public search, Translate, Books, Developer Knowledge MCP, and Gemini (or a dedicated `GOOGLE_GEMINI_API_KEY`). For Programmable Search, also set `GOOGLE_CSE_CX` (your engine id) and optionally `GOOGLE_CSE_KEY`. Aerial View, Map Tiles and Isochrones send the key in the `X-Goog-Api-Key` header; legacy Static Maps and Street View Static require the `key` query parameter upstream. **`google_maps_optimize_tours` is OAuth-only** (`https://www.googleapis.com/auth/cloud-platform`) because the Route Optimization API rejects API keys — log in with a preset that includes `cloud-platform` (e.g. `everything-ro` for read-only or an explicit `--scopes` list) before calling it.
 
 ## 7. Service-account / headless mode
 Set `GOOGLE_APPLICATION_CREDENTIALS` to a service-account key file and (optionally) `GOOGLE_CLOUD_PROJECT`. When no interactive OAuth account is stored for the requested alias, the execution engine falls back to Application Default Credentials — ideal for Cloud tooling, the Firebase admin surfaces (Management, Firestore, RTDB, Remote Config, FCM, Hosting, Rules, App Distribution), and CI. OAuth accounts are always preferred when present.

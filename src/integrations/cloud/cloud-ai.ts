@@ -4,6 +4,7 @@ import { mintAccessToken } from '../../auth/access-token.js';
 import { consumeSseChunks, type SseChunk } from '../ai/sse.js';
 import type { GoogleAuthClient, IntegrationModule } from '../types.js';
 import { cachedGoogleClient } from '../google-clients.js';
+import { readTextCapped } from '../rest-helpers.js';
 
 const CLOUD_PLATFORM_RO = 'https://www.googleapis.com/auth/cloud-platform.read-only';
 const CLOUD_PLATFORM = 'https://www.googleapis.com/auth/cloud-platform';
@@ -99,7 +100,7 @@ export function createCloudAiModule(fetchFn: typeof fetch = fetch): IntegrationM
           signal: ctx.abortSignal,
         });
         if (!res.ok || !res.body) {
-          const detail = await res.text().catch(() => '');
+          const detail = await readTextCapped(res, 8 * 1024).catch(() => '');
           throw new McpPlatformError('UPSTREAM_ERROR', `Vertex stream HTTP ${res.status}: ${detail.slice(0, 300)}`, {
             retryable: res.status === 429 || (res.status >= 500 && res.status !== 501),
           });

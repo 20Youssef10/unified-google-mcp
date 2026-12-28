@@ -2,6 +2,31 @@
 
 All notable changes to this project are documented in this file. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.0.4] — 2026-12-28
+
+Security, correctness, and hardening remediation for the v1.0.3 codebase audit.
+
+### Security
+- **CIMD SSRF / memory DoS (HIGH-1):** CIMD `client_id` URLs now reject localhost and private/loopback/link-local/CGNAT/multicast/reserved IPv4/IPv6 literals (including IPv4-mapped IPv6), validate every DNS answer for public addresses, and pin the default HTTPS transport to the validated address via a custom DNS `lookup` (no DNS-rebinding TOCTOU, redirects refused). Document bodies are streamed with a strict 64 kB byte cap (rejecting overflow before full buffering) and the CIMD cache is capped at 1,000 entries with expired-entry sweeping.
+- **Authorize-time `software_statement` claims (HIGH-2):** signed software statements are always verified when present (even when optional) and their `redirect_uris`, `client_name`, `grant_types`, and `client_id` agreement are enforced identically at `GET /oauth/authorize` CIMD onboarding and `POST /oauth/client-metadata`.
+- **JWS verification (MEDIUM-3):** ES256 requires `crv: "P-256"`, JWKS candidates are filtered by `kid` when the JWS header carries one, and verification short-circuits on the first valid key.
+- **API key placement (MEDIUM-1):** Aerial View, Map Tiles, and Isochrones now send `GOOGLE_API_KEY` in the `X-Goog-Api-Key` header. **Breaking behaviour change:** `google_maps_optimize_tours` now authenticates with OAuth scope `https://www.googleapis.com/auth/cloud-platform` because the Route Optimization API rejects API keys upstream (`401 UNAUTHENTICATED`). Static Maps and Street View Static retain the `key` query parameter because those legacy endpoints ignore `X-Goog-Api-Key` (verified upstream). **Migration:** re-authorise with a preset containing `cloud-platform` before calling `google_maps_optimize_tours`.
+- **Log redaction (MEDIUM-2):** corrected Pino `REDACT_PATHS` bracket-quoting for `x-api-key` / `x-goog-api-key` and added wildcard paths for registration access tokens.
+- **File store locking & durability (LOW-2):** cross-process advisory lockfile (`O_EXCL` with PID/mtime stale recovery and ownership tokens) now wraps `EncryptedFileTokenStore` read-modify-write transactions and `FileOAuthStateStore` saves; `atomicWritePrivateFile` best-effort fsyncs the parent directory after rename.
+- **Envelope KDF upgrade (LOW-3):** new writes use envelope `v: 2` with scrypt `N=32768` (explicit `maxmem`); `v: 1` (`N=16384`) remains decryptable. Derived-key LRU includes `N` and zeroes evicted buffers.
+- **Path & preview hardening (LOW-4 / INFO-1 / INFO-2):** `resourcePath()` rejects backslashes and leading slashes; confirmation previews redact additional credential-like keys; Discovery/REST/SSE error bodies use byte-accurate capped reads (10 MiB cap for Discovery/REST JSON, rejecting oversized responses instead of silently truncating).
+- **Token alias strength (LOW-1):** `aliasForClient()` now uses 128 bits (32 hex chars). Legacy 12-hex aliases are still cleaned up on client deletion when a stored token bundle exists under the old alias. **Migration:** existing stored Google tokens remain usable via persisted token records; re-authorisation creates a new 32-hex alias.
+
+### Bug fixes
+- **URL CIMD client IDs (BUG-1):** `POST /oauth/client-metadata` with an `https://...` `client_id` now succeeds instead of failing the opaque-slug regex.
+- **Circuit breaker (BUG-2):** circuit-open rejections no longer count as new failures or extend the cooldown.
+- **Policy hot-reload (BUG-3):** `ToolPolicyFile` watches the parent directory and reloads on atomic rename/ConfigMap symlink swaps.
+- **Graceful shutdown (BUG-4):** shared cleanup flushes `AuditSink`, closes the policy watcher, and clears caches/tasks on HTTP and STDIO shutdown (including programmatic `server.close()`).
+- **Rotated refresh-token replay persistence (BUG-5):** unexpired rotation-replay markers are persisted in OAuth state snapshots and restored across restarts.
+- **SSE parser (BUG-6):** flushes decoder state and trailing frames at EOF, releases reader locks on all paths, cancels the stream on error, and caps unterminated frame buffering.
+- **Other fixes:** removed duplicate policy preflight on non-cacheable calls (BUG-7); OTLP export now includes duration metrics, `startTimeUnixNano`, and precision-safe nanosecond timestamps (BUG-8); idempotency eviction purges expired entries before active ones and preserves overwritten keys (BUG-9); corrupt token-store payloads fail closed (BUG-10); Docker `HEALTHCHECK` honours runtime `PORT` (BUG-11); Discovery URL resolution preserves base path prefixes (BUG-12); non-ASCII mail subjects use RFC 2047 UTF-8 base64 encoding (BUG-13).
+- **Operational hardening:** `AuditSink` buffer is bounded with drop accounting and coalesced drain; `tasks/cancel` fails fast with `POLICY_DENIED` under `READ_ONLY=true`; CI now builds the container image and verifies `/healthz` + `HEALTHCHECK` on a non-default `PORT`; OAuth preset default difference is documented in CLI help.
+
 ## [1.0.3] — 2026-12-26
 
 - **Release automation:** `release.yml` OIDC publish step now supports both direct `npm publish` and stage-only trusted publishers (`npm stage publish` fallback when direct publish is denied, plus a `stage_only` manual dispatch input), enabling npm trusted-publisher validation before the deadline.

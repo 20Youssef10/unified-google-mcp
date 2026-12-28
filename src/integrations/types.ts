@@ -96,13 +96,22 @@ export interface ToolDefinition<TInput extends z.ZodTypeAny = z.ZodTypeAny> {
   handler: (input: z.infer<TInput>, ctx: ExecutionContext) => Promise<unknown>;
 }
 
+/**
+ * Erased tool definition used at module/registry boundaries where the concrete
+ * Zod input schema is not statically known. Handlers remain runtime-validated
+ * by ExecutionEngine before invocation; this alias is the single documented
+ * erasure point so individual tool modules need no explicit `any`.
+ */
+// oxlint-disable-next-line typescript/no-explicit-any
+export type AnyToolDefinition = ToolDefinition<any>;
+
 export interface IntegrationModule {
   id: string;
   category: 'workspace' | 'cloud' | 'firebase' | 'maps' | 'media' | 'developer' | 'meta' | 'workflow' | 'ai' | 'services' | 'platforms';
   displayName: string;
   mode: IntegrationMode;
   requiredScopes: readonly string[];
-  tools: readonly ToolDefinition<any>[];
+  tools: readonly AnyToolDefinition[];
   healthCheck?: () => Promise<{ ok: boolean; detail?: string }>;
 }
 

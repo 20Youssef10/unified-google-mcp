@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { McpPlatformError } from '../../../engine/errors.js';
-import type { ToolDefinition } from '../../types.js';
+import type { AnyToolDefinition } from '../../types.js';
 import { cachedGoogleClient } from '../../google-clients.js';
 
 const SCRIPT_DEPLOY = 'https://www.googleapis.com/auth/script.deployments';
@@ -8,7 +8,7 @@ const SCRIPT_PROJECTS = 'https://www.googleapis.com/auth/script.projects';
 const CLOUD_IDENTITY = 'https://www.googleapis.com/auth/cloud-identity.groups';
 
 /** Service-specific slice of workspace:extras (split for maintainability). */
-export const scriptGroupsTools: ToolDefinition<any>[] = [
+export const scriptGroupsTools: AnyToolDefinition[] = [
     // --- Apps Script ---------------------------------------------------------------
     {
       name: 'google_script_run_function',
