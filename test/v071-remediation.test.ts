@@ -8,7 +8,7 @@ import { loadConfig } from '../src/config/env.js';
 import { createLogger } from '../src/logging/logger.js';
 import { McpPlatformError } from '../src/engine/errors.js';
 import { ResourceSubscriptionTracker } from '../src/server/resources.js';
-import { OAuthAuthorizationServer } from '../src/auth/authorization-server.js';
+import { OAuthAuthorizationServer, aliasForClient } from '../src/auth/authorization-server.js';
 import { FileOAuthStateStore } from '../src/auth/oauth-state-store.js';
 import { scopeSatisfiedBy, SCOPE_PRESETS } from '../src/auth/types.js';
 import { startHttpServer } from '../src/transport/http.js';
@@ -16,7 +16,7 @@ import { runDiscoveryCli } from '../src/cli/discovery.js';
 import { createMapsModule } from '../src/integrations/maps/maps.js';
 import { McpTaskManager } from '../src/server/tasks.js';
 import { SERVER_VERSION } from '../src/server/create-server.js';
-import type { ExecutionContext, ToolDefinition } from '../src/integrations/types.js';
+import type { AnyToolDefinition, ExecutionContext } from '../src/integrations/types.js';
 
 /**
  * v0.7.1 remediation regression suite — one test per audit finding from the
@@ -206,7 +206,7 @@ describe('T-003 (HIGH-002) — client deletion leaves nothing claimable', () => 
     const deleted = await server.manageClient(clientId, 'DELETE', registrationToken, undefined);
     expect(deleted.status).toBe(204);
     expect(deletedAliases).toHaveLength(1);
-    expect(deletedAliases[0]).toMatch(/^oauth-[0-9a-f]{12}$/);
+    expect(deletedAliases[0]).toMatch(/^oauth-[0-9a-f]{32}$/);
 
     // The pending flow is gone: a late Google callback hits the error page.
     const lateCallback = await server.googleCallback(new URLSearchParams({ state: pendingId, code: 'google-code-1' }));
@@ -272,7 +272,7 @@ describe('T-003 (HIGH-002) — client deletion leaves nothing claimable', () => 
       },
     });
     const { clientId, registrationToken } = registerDcrClient(server);
-    const alias = `oauth-${createHash('sha256').update(clientId).digest('hex').slice(0, 12)}`;
+    const alias = aliasForClient(clientId);
 
     // The DELETE starts the token-store purge, which is deliberately stalled.
     const deletion = server.manageClient(clientId, 'DELETE', registrationToken, undefined);
@@ -509,7 +509,7 @@ describe('T-007 (MED-007) — version parity', () => {
   it('SERVER_VERSION equals the package.json version', () => {
     const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string };
     expect(SERVER_VERSION).toBe(pkg.version);
-    expect(SERVER_VERSION).toBe('1.0.3');
+    expect(SERVER_VERSION).toBe('1.0.4');
   });
 });
 
@@ -570,7 +570,7 @@ describe('LOW-002 — upstream 501 is not retryable', () => {
 describe('LOW-006 — McpTaskManager stays bounded', () => {
   it('caps tracked task handles at 5 000 and clear() empties the map', () => {
     const tasks = new McpTaskManager(logger);
-    const lroTool = { name: 'google_vertex_create_batch_prediction_job' } as unknown as ToolDefinition<any>;
+    const lroTool = { name: 'google_vertex_create_batch_prediction_job' } as unknown as AnyToolDefinition;
     for (let i = 0; i < 5_001; i += 1) {
       tasks.onCreateResult(lroTool, 'default', { job: `projects/p/locations/l/batchPredictionJobs/${i}` });
     }

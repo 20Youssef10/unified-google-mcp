@@ -17,7 +17,7 @@ import { getRequestAccount, getRequestTraceContext } from './request-context.js'
 import { registerMcpResources, ResourceSubscriptionTracker } from './resources.js';
 import { registerMcpPrompts } from './prompts.js';
 import { registerUiResources, uiResultExtras } from './ui-resources.js';
-import type { StreamChunkEvent, GoogleAuthClient, ToolDefinition } from '../integrations/types.js';
+import type { StreamChunkEvent, GoogleAuthClient, AnyToolDefinition } from '../integrations/types.js';
 import { gmailModule } from '../integrations/workspace/gmail.js';
 import { driveModule } from '../integrations/workspace/drive.js';
 import { calendarModule, docsModule, sheetsModule } from '../integrations/workspace/docs-sheets-calendar.js';
@@ -120,6 +120,8 @@ export interface SharedPlatform {
   setChangeNotifier(notifier: PlatformChangeNotifier | undefined): void;
   getChangeNotifier(): PlatformChangeNotifier | undefined;
   notifyToolsChanged(): void;
+  /** Graceful-shutdown cleanup shared by HTTP and STDIO transports (BUG-4). Idempotent. */
+  close(): Promise<void>;
 }
 
 export interface PlatformRuntime extends SharedPlatform {
@@ -290,6 +292,8 @@ export function createSharedPlatform(options: CreatePlatformOptions): SharedPlat
     return adcManager.getAuthClient(requiredScopes);
   };
 
+  const policyFile = config.MCP_POLICY_FILE ? new ToolPolicyFile(config.MCP_POLICY_FILE) : undefined;
+  const auditSink = config.MCP_AUDIT_SINK_PATH ? new AuditSink(config.MCP_AUDIT_SINK_PATH) : undefined;
   let engineRef!: ExecutionEngine;
   engineRef = new ExecutionEngine({
     registry,
@@ -298,12 +302,12 @@ export function createSharedPlatform(options: CreatePlatformOptions): SharedPlat
     apiKey: config.GOOGLE_API_KEY,
     cseCx: config.GOOGLE_CSE_CX,
     timeoutMs: config.MCP_TOOL_TIMEOUT_MS,
-    policyFile: config.MCP_POLICY_FILE ? new ToolPolicyFile(config.MCP_POLICY_FILE) : undefined,
+    policyFile,
     dryRun: config.MCP_DRY_RUN,
     circuitBreaker: new CircuitBreaker({ failureThreshold: config.MCP_CIRCUIT_BREAKER_FAILURES, cooldownMs: config.MCP_CIRCUIT_BREAKER_COOLDOWN_MS }),
     idempotencyStore: new IdempotencyStore(config.MCP_IDEMPOTENCY_TTL_MS),
     metrics: new MetricsCollector(),
-    auditSink: config.MCP_AUDIT_SINK_PATH ? new AuditSink(config.MCP_AUDIT_SINK_PATH) : undefined,
+    auditSink,
   });
 
   const taskManager = new McpTaskManager(logger);
@@ -425,16 +429,18 @@ export function createSharedPlatform(options: CreatePlatformOptions): SharedPlat
   }
 
   let changeNotifier: PlatformChangeNotifier | undefined;
+  const responseCache = new ResponseCache({
+    ttlMs: config.MCP_READ_CACHE_TTL_MS,
+    maxEntries: config.MCP_READ_CACHE_MAX_ENTRIES,
+  });
+  let closed = false;
 
   const shared: SharedPlatform = {
     registry,
     engine: engineRef,
     oauthManager,
     adcManager,
-    responseCache: new ResponseCache({
-      ttlMs: config.MCP_READ_CACHE_TTL_MS,
-      maxEntries: config.MCP_READ_CACHE_MAX_ENTRIES,
-    }),
+    responseCache,
     tasks: taskManager,
     subscriptionTracker,
     setChangeNotifier(notifier) {
@@ -445,6 +451,14 @@ export function createSharedPlatform(options: CreatePlatformOptions): SharedPlat
     },
     notifyToolsChanged() {
       changeNotifier?.toolsChanged();
+    },
+    async close() {
+      if (closed) return;
+      closed = true;
+      policyFile?.close();
+      await auditSink?.flush().catch(() => undefined);
+      responseCache.clear();
+      taskManager.clear();
     },
   };
   return shared;
@@ -572,10 +586,10 @@ function toolResultEnvelope(toolName: string, structured: unknown) {
  * definition, so they are computed once and reused across the per-request
  * McpServer builds of the HTTP transport.
  */
-const wrappedSchemaCache = new WeakMap<ToolDefinition<any>, unknown>();
-const annotationsCache = new WeakMap<ToolDefinition<any>, ReturnType<typeof toolAnnotations>>();
+const wrappedSchemaCache = new WeakMap<AnyToolDefinition, unknown>();
+const annotationsCache = new WeakMap<AnyToolDefinition, ReturnType<typeof toolAnnotations>>();
 
-function wrappedSchemaFor(tool: ToolDefinition<any>): unknown {
+function wrappedSchemaFor(tool: AnyToolDefinition): unknown {
   const cached = wrappedSchemaCache.get(tool);
   if (cached !== undefined) return cached;
   const wrapped =
@@ -605,7 +619,7 @@ function wrappedSchemaFor(tool: ToolDefinition<any>): unknown {
 }
 
 interface ToolBlueprint {
-  tool: ToolDefinition<any>;
+  tool: AnyToolDefinition;
   wrappedSchema: unknown;
   description: string;
   annotations: ReturnType<typeof toolAnnotations>;
@@ -691,7 +705,9 @@ export function buildMcpServer(shared: SharedPlatform, options: BuildServerOptio
   );
   registerMcpPrompts(server, { oauthManager: shared.oauthManager });
   registerUiResources(server);
-  registerMcpTasksExtension(server, shared.tasks, () => shared.engine);
+  registerMcpTasksExtension(server, shared.tasks, () => shared.engine, {
+    isReadOnly: () => shared.registry.getPolicy().readOnly,
+  });
 
   // P0 #3: deterministic tools/list order for prompt-cache stability (P2-1: precomputed).
   const toolsToRegister = (options.deferredTools ? blueprintFor(shared.registry).deferred : blueprintFor(shared.registry).full);
@@ -758,13 +774,14 @@ export function buildMcpServer(shared: SharedPlatform, options: BuildServerOptio
 
         try {
           // S-09: policy pre-flight BEFORE the response cache so a hot-reloaded
-          // deny rule cannot be bypassed by a cached read.
-          shared.engine.preflightPolicy(effectiveTool.name, effectiveArgs, args._confirm === true);
+          // deny rule cannot be bypassed by a cached read. BUG-7: skip it for
+          // non-cacheable calls — execute() runs the identical checks itself.
           const cacheable =
             effectiveTool.riskLevel === 'read' &&
             !effectiveTool.name.startsWith('google_task_') &&
             shared.responseCache.enabled;
           if (cacheable) {
+            shared.engine.preflightPolicy(effectiveTool.name, effectiveArgs, args._confirm === true);
             const cached = shared.responseCache.get(effectiveTool.name, accountId, effectiveArgs);
             if (cached !== undefined) {
               const cachedResult = cached as { ok: true; service: string; tool: string; data: unknown };

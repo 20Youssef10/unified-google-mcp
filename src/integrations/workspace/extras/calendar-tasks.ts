@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { McpPlatformError } from '../../../engine/errors.js';
-import type { ToolDefinition } from '../../types.js';
+import type { AnyToolDefinition } from '../../types.js';
 import { cachedGoogleClient } from '../../google-clients.js';
 
 const CAL_EVENTS = 'https://www.googleapis.com/auth/calendar.events';
@@ -9,7 +9,7 @@ const CAL_READ = 'https://www.googleapis.com/auth/calendar.readonly';
 const TASKS_RW = 'https://www.googleapis.com/auth/tasks';
 
 /** Service-specific slice of workspace:extras (split for maintainability). */
-export const calendarTasksTools: ToolDefinition<any>[] = [
+export const calendarTasksTools: AnyToolDefinition[] = [
     // --- Calendar ------------------------------------------------------------
     {
       name: 'google_calendar_respond_invitation',

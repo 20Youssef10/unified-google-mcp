@@ -42,8 +42,13 @@ export class CircuitBreaker {
     const state = this.states.get(service);
     if (!state) return;
     if (state.openUntil > Date.now()) {
-      const err = new Error(`Circuit breaker open for service "${service}" until ${new Date(state.openUntil).toISOString()}.`);
-      (err as Error & { code?: string }).code = 'UPSTREAM_ERROR';
+      const err = new Error(`Circuit breaker open for service "${service}" until ${new Date(state.openUntil).toISOString()}.`) as Error & {
+        code?: string;
+        circuitOpen?: boolean;
+      };
+      err.code = 'UPSTREAM_ERROR';
+      // BUG-2: mark rejections so callers do not count them as new failures.
+      err.circuitOpen = true;
       throw err;
     }
   }
@@ -55,10 +60,14 @@ export class CircuitBreaker {
 
   onFailure(service: string): void {
     if (!this.enabled) return;
+    const now = Date.now();
     const state = this.states.get(service) ?? { failures: 0, openUntil: 0 };
+    // BUG-2 defense-in-depth: failures reported while the breaker is open
+    // (or in its cooldown) must never extend the outage window.
+    if (state.openUntil > now) return;
     state.failures += 1;
     if (state.failures >= this.options.failureThreshold) {
-      state.openUntil = Date.now() + this.options.cooldownMs;
+      state.openUntil = now + this.options.cooldownMs;
       state.failures = 0;
     }
     this.states.set(service, state);
@@ -91,18 +100,48 @@ export class IdempotencyStore {
   }
 
   set(key: string, value: unknown): void {
-    if (this.entries.size >= this.maxEntries) {
-      const oldest = this.entries.keys().next().value;
-      if (oldest !== undefined) this.entries.delete(oldest);
+    const now = Date.now();
+    const expiresAt = now + this.ttlMs;
+    // Overwriting an existing key must not evict an unrelated active entry.
+    if (this.entries.has(key)) {
+      this.entries.delete(key);
+      this.entries.set(key, { value, expiresAt });
+      return;
     }
-    this.entries.set(key, { value, expiresAt: Date.now() + this.ttlMs });
+    if (this.maxEntries <= 0) return;
+    if (this.entries.size >= this.maxEntries) {
+      // BUG-9: purge expired entries before evicting any still-active entry.
+      for (const [k, entry] of this.entries) {
+        if (entry.expiresAt <= now) this.entries.delete(k);
+      }
+    }
+    while (this.entries.size >= this.maxEntries) {
+      const oldest = this.entries.keys().next().value;
+      if (oldest === undefined) break;
+      this.entries.delete(oldest);
+    }
+    this.entries.set(key, { value, expiresAt });
   }
+}
+
+export interface MetricSnapshotRow {
+  tool: string;
+  status: string;
+  count: number;
+  durationSumMs: number;
+}
+
+export interface MetricsSnapshot {
+  startedAtMs: number;
+  startedAtUnixNano: string;
+  rows: MetricSnapshotRow[];
 }
 
 /** Minimal Prometheus-compatible metrics collector. */
 export class MetricsCollector {
   private readonly counts = new Map<string, number>();
   private readonly durations = new Map<string, number>();
+  private readonly startedAtMs = Date.now();
 
   private key(tool: string, status: string): string {
     return `${tool}|${status}`;
@@ -114,20 +153,41 @@ export class MetricsCollector {
     this.durations.set(k, (this.durations.get(k) ?? 0) + durationMs);
   }
 
+  /** Structured snapshot shared by Prometheus and OTLP exports (BUG-8). */
+  snapshot(): MetricsSnapshot {
+    const keys = new Set<string>([...this.counts.keys(), ...this.durations.keys()]);
+    const rows: MetricSnapshotRow[] = [...keys].sort().map((k) => {
+      const sep = k.lastIndexOf('|');
+      const tool = sep >= 0 ? k.slice(0, sep) : k;
+      const status = sep >= 0 ? k.slice(sep + 1) : '';
+      return {
+        tool,
+        status,
+        count: this.counts.get(k) ?? 0,
+        durationSumMs: this.durations.get(k) ?? 0,
+      };
+    });
+    return {
+      startedAtMs: this.startedAtMs,
+      // BigInt avoids Number precision loss beyond MAX_SAFE_INTEGER nanoseconds.
+      startedAtUnixNano: (BigInt(this.startedAtMs) * 1_000_000n).toString(),
+      rows,
+    };
+  }
+
   /** Prometheus text exposition format (content type text/plain; version=0.0.4). */
   render(): string {
+    const { rows } = this.snapshot();
     const lines: string[] = [
       '# HELP mcp_tool_calls_total Total tool calls by tool and status.',
       '# TYPE mcp_tool_calls_total counter',
     ];
-    for (const [k, count] of [...this.counts.entries()].sort()) {
-      const [tool, status] = k.split('|');
-      lines.push(`mcp_tool_calls_total{tool="${tool}",status="${status}"} ${count}`);
+    for (const row of rows) {
+      lines.push(`mcp_tool_calls_total{tool="${row.tool}",status="${row.status}"} ${row.count}`);
     }
     lines.push('# HELP mcp_tool_duration_ms_sum Total tool call duration in ms.', '# TYPE mcp_tool_duration_ms_sum counter');
-    for (const [k, total] of [...this.durations.entries()].sort()) {
-      const [tool, status] = k.split('|');
-      lines.push(`mcp_tool_duration_ms_sum{tool="${tool}",status="${status}"} ${total}`);
+    for (const row of rows) {
+      lines.push(`mcp_tool_duration_ms_sum{tool="${row.tool}",status="${row.status}"} ${row.durationSumMs}`);
     }
     return lines.join('\n') + '\n';
   }
@@ -139,23 +199,43 @@ export class MetricsCollector {
  * path), with `0600` file permissions. Never throws — audit retention failure
  * must not break tool execution (the Pino audit log still carries the record).
  *
+ * The buffer is capped (`maxBufferLines`, oldest records dropped and counted
+ * in `droppedCount`). `flush()` runs a single coalesced drain loop so a hung
+ * disk write cannot accumulate unbounded queued batches in memory.
+ *
  * Rotation is the operator's responsibility: point MCP_AUDIT_SINK_PATH at a
  * log-rotated location (e.g. logrotate copytruncate) or an external agent.
  */
+export const DEFAULT_AUDIT_BUFFER_LINES = 10_000;
+
 export class AuditSink {
   private readonly filePath: string;
+  private readonly maxBufferLines: number;
   private buffer: string[] = [];
   private flushTimer?: ReturnType<typeof setTimeout>;
   private flushing: Promise<void> = Promise.resolve();
+  private draining = false;
+  private droppedRecords = 0;
 
-  constructor(filePath: string) {
+  constructor(filePath: string, maxBufferLines = DEFAULT_AUDIT_BUFFER_LINES) {
     this.filePath = filePath;
+    this.maxBufferLines = Math.max(1, Math.floor(maxBufferLines));
+  }
+
+  /** Number of records dropped because the bounded buffer overflowed. */
+  get droppedCount(): number {
+    return this.droppedRecords;
   }
 
   write(record: Record<string, unknown>): void {
     try {
       this.buffer.push(JSON.stringify(record) + '\n');
-      if (this.flushTimer === undefined) {
+      if (this.buffer.length > this.maxBufferLines) {
+        const overflow = this.buffer.length - this.maxBufferLines;
+        this.buffer.splice(0, overflow);
+        this.droppedRecords += overflow;
+      }
+      if (this.flushTimer === undefined && !this.draining) {
         this.flushTimer = setTimeout(() => {
           this.flushTimer = undefined;
           void this.flush();
@@ -173,42 +253,54 @@ export class AuditSink {
       clearTimeout(this.flushTimer);
       this.flushTimer = undefined;
     }
-    const lines = this.buffer.splice(0);
-    if (lines.length === 0) return this.flushing;
-    this.flushing = this.flushing.then(async () => {
+    if (!this.draining) {
+      this.draining = true;
+      this.flushing = this.drain().finally(() => {
+        this.draining = false;
+      });
+    }
+    return this.flushing;
+  }
+
+  private async drain(): Promise<void> {
+    while (this.buffer.length > 0) {
+      const lines = this.buffer.splice(0);
       try {
         await mkdir(dirname(this.filePath), { recursive: true });
         await appendFile(this.filePath, lines.join(''), { encoding: 'utf8', mode: 0o600 });
       } catch {
         // best-effort only
       }
-    });
-    return this.flushing;
+    }
   }
 }
 
 /**
- * Minimal OTLP/HTTP JSON metrics exporter (P3 #18). Converts the in-process
- * counters into a single `otlp` metrics push. Best-effort: never throws.
+ * Minimal OTLP/HTTP JSON metrics exporter (P3 #18). Builds cumulative sums
+ * for tool call counts and duration totals directly from MetricsCollector's
+ * structured snapshot (BUG-8: includes duration metrics and startTimeUnixNano).
+ * Best-effort: never throws.
  */
 export async function exportMetricsOtlp(endpoint: string, metrics: MetricsCollector): Promise<boolean> {
   try {
-    const nowNano = String(Date.now() * 1_000_000);
-    // Parse back the rendered Prometheus lines into OTLP data points.
-    const points = [];
-    for (const line of metrics.render().split('\n')) {
-      const match = line.match(/^mcp_tool_calls_total\{tool="([^"]+)",status="([^"]+)"\} (\d+)$/);
-      if (match) {
-        points.push({
-          timeUnixNano: nowNano,
-          asInt: match[3],
-          attributes: [
-            { key: 'tool', value: { stringValue: match[1] } },
-            { key: 'status', value: { stringValue: match[2] } },
-          ],
-        });
-      }
-    }
+    const snap = metrics.snapshot();
+    const nowNano = (BigInt(Date.now()) * 1_000_000n).toString();
+    const attrs = (row: MetricSnapshotRow) => [
+      { key: 'tool', value: { stringValue: row.tool } },
+      { key: 'status', value: { stringValue: row.status } },
+    ];
+    const callPoints = snap.rows.map((row) => ({
+      timeUnixNano: nowNano,
+      startTimeUnixNano: snap.startedAtUnixNano,
+      asInt: String(row.count),
+      attributes: attrs(row),
+    }));
+    const durationPoints = snap.rows.map((row) => ({
+      timeUnixNano: nowNano,
+      startTimeUnixNano: snap.startedAtUnixNano,
+      asDouble: row.durationSumMs,
+      attributes: attrs(row),
+    }));
     const payload = {
       resourceMetrics: [
         {
@@ -217,7 +309,15 @@ export async function exportMetricsOtlp(endpoint: string, metrics: MetricsCollec
             {
               scope: { name: 'unified-google-mcp', version: '1' },
               metrics: [
-                { name: 'mcp_tool_calls_total', sum: { aggregationTemporality: 2, isMonotonic: true, dataPoints: points } },
+                {
+                  name: 'mcp_tool_calls_total',
+                  sum: { aggregationTemporality: 2, isMonotonic: true, dataPoints: callPoints },
+                },
+                {
+                  name: 'mcp_tool_duration_ms_sum',
+                  unit: 'ms',
+                  sum: { aggregationTemporality: 2, isMonotonic: true, dataPoints: durationPoints },
+                },
               ],
             },
           ],

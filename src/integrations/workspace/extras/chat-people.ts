@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { McpPlatformError } from '../../../engine/errors.js';
-import type { ToolDefinition } from '../../types.js';
+import type { AnyToolDefinition } from '../../types.js';
 import { cachedGoogleClient } from '../../google-clients.js';
 
 const CHAT_SPACES = 'https://www.googleapis.com/auth/chat.spaces';
@@ -9,7 +9,7 @@ const CONTACTS = 'https://www.googleapis.com/auth/contacts';
 const CONTACTS_GROUPS = 'https://www.googleapis.com/auth/contactsgroups.readonly';
 
 /** Service-specific slice of workspace:extras (split for maintainability). */
-export const chatPeopleTools: ToolDefinition<any>[] = [
+export const chatPeopleTools: AnyToolDefinition[] = [
     // --- Chat ------------------------------------------------------------------
     {
       name: 'google_chat_create_space',

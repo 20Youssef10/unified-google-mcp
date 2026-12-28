@@ -65,3 +65,43 @@ jobs:
         run: node scripts/smoke-stdio.mjs
       - name: HTTP smoke (asserting)
         run: node scripts/smoke-http.mjs
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Build container image
+        run: docker build -t unified-google-mcp:ci .
+      - name: Container /healthz smoke with non-default PORT and HEALTHCHECK
+        run: |
+          set -euo pipefail
+          docker run -d --name ugm-ci \
+            -e MCP_TRANSPORT=http \
+            -e HOST=0.0.0.0 \
+            -e PORT=18080 \
+            -e LOG_LEVEL=error \
+            -e READ_ONLY=true \
+            -e GOOGLE_MCP_MASTER_KEY=ci-master-key-0123456789abcdef \
+            -e GOOGLE_MCP_TOKEN_STORE_PATH=/app/.data/ci-tokens.enc.json \
+            -e MCP_HTTP_BEARER_TOKENS=ci:ci-bearer-token-0123456789 \
+            -p 18080:18080 \
+            unified-google-mcp:ci
+          ready=0
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:18080/healthz >/tmp/healthz.json; then ready=1; break; fi
+            sleep 1
+          done
+          if [ "$ready" -ne 1 ]; then docker logs ugm-ci; exit 1; fi
+          cat /tmp/healthz.json
+          grep -q '"status":"ok"' /tmp/healthz.json
+          # Verify the HEALTHCHECK command honours a non-default PORT.
+          docker exec ugm-ci sh -c 'wget -qO- "http://127.0.0.1:${PORT:-8080}/healthz"' | grep -q '"status":"ok"'
+          healthy=0
+          for i in $(seq 1 45); do
+            status=$(docker inspect --format '{{.State.Health.Status}}' ugm-ci)
+            if [ "$status" = "healthy" ]; then healthy=1; break; fi
+            if [ "$status" = "unhealthy" ]; then docker logs ugm-ci; exit 1; fi
+            sleep 2
+          done
+          if [ "$healthy" -ne 1 ]; then docker inspect ugm-ci; docker logs ugm-ci; exit 1; fi
+          docker rm -f ugm-ci

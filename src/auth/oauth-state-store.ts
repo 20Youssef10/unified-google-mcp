@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import type { AppLogger } from '../logging/logger.js';
 import { atomicWritePrivateFile, decryptEnvelopeToJson, encryptJsonToEnvelope, type EncryptedEnvelope } from './crypto-envelope.js';
+import { withAdvisoryFileLock } from './file-lock.js';
 
 /**
  * Persistence for the OAuth 2.1 authorization-server state (registered
@@ -25,6 +26,8 @@ export interface OAuthStateSnapshot {
   codes: Array<[string, Record<string, unknown>]>;
   accessTokens: Array<[string, Record<string, unknown>]>;
   refreshTokens: Array<[string, Record<string, unknown>]>;
+  /** Non-expired rotated refresh-token hashes for replay/family-revocation detection (optional for v1 snapshot compatibility). */
+  rotated?: Array<[string, Record<string, unknown>]>;
 }
 
 /** Persistence backend contract (implement Redis/Firestore/Secret-Manager-backed variants on top of this). */
@@ -89,11 +92,13 @@ export class FileOAuthStateStore implements OAuthStateStore {
    * write errors would leave restarts silently losing OAuth state.
    */
   async save(snapshot: OAuthStateSnapshot): Promise<void> {
-    await this.withLock(async () => {
-      const envelope = await encryptJsonToEnvelope(this.masterKey, AAD, snapshot);
-      await atomicWritePrivateFile(this.filePath, JSON.stringify(envelope));
-      this.logger?.debug({ event: 'oauth_state', path: this.filePath }, 'OAuth AS state snapshot persisted');
-    });
+    await this.withLock(() =>
+      withAdvisoryFileLock(this.filePath, async () => {
+        const envelope = await encryptJsonToEnvelope(this.masterKey, AAD, snapshot);
+        await atomicWritePrivateFile(this.filePath, JSON.stringify(envelope));
+        this.logger?.debug({ event: 'oauth_state', path: this.filePath }, 'OAuth AS state snapshot persisted');
+      }),
+    );
   }
 }
 

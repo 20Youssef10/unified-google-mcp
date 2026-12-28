@@ -100,7 +100,7 @@ export class ResourceSubscriptionTracker {
     // Keys are composite (account\u0000session): drop every account's entry
     // whose session part matches, never just one tenant's.
     const suffix = `\u0000${sessionKey}`;
-    for (const key of [...this.subscriptions.keys()]) {
+    for (const key of this.subscriptions.keys()) {
       if (key.endsWith(suffix)) this.subscriptions.delete(key);
     }
   }

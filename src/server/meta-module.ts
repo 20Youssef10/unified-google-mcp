@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { McpPlatformError } from '../engine/errors.js';
-import type { IntegrationModule, ToolDefinition } from '../integrations/types.js';
+import type { IntegrationModule, AnyToolDefinition } from '../integrations/types.js';
 import type { ExecutionEngine } from '../engine/execution-engine.js';
 import type { ToolRegistry } from '../registry/tool-registry.js';
 
@@ -21,7 +21,7 @@ export const STREAMING_TOOLS: ReadonlySet<string> = new Set([
 ]);
 
 export interface FacadeTarget {
-  tool: ToolDefinition<any>;
+  tool: AnyToolDefinition;
   /** Sanitised target arguments (meta-parameters stripped from the nested record). */
   args: Record<string, unknown>;
   nestedStreamRequested: boolean;
@@ -82,7 +82,7 @@ export interface MetaModuleOptions {
   getEngine?: () => ExecutionEngine;
 }
 
-function jsonSchemaOf(tool: ToolDefinition<any>): unknown {
+function jsonSchemaOf(tool: AnyToolDefinition): unknown {
   try {
     return z.toJSONSchema(tool.inputSchema);
   } catch {
@@ -90,7 +90,7 @@ function jsonSchemaOf(tool: ToolDefinition<any>): unknown {
   }
 }
 
-function compactToolView(tool: ToolDefinition<any>) {
+function compactToolView(tool: AnyToolDefinition) {
   return {
     name: tool.name,
     service: tool.service,
@@ -276,7 +276,7 @@ export function createMetaModule(registry: ToolRegistry, options: MetaModuleOpti
           // Confirmation flows through: when the caller re-invokes with
           // _confirm: true (or answers the elicitation form), ctx.confirmed
           // reaches the target tool's policy gate.
-          const rawArgs = { ...(input.args ?? {}) };
+          const rawArgs = { ...input.args };
           // Meta-parameters must ride on the facade call itself — a nested
           // _confirm/_account inside the target arguments must never bypass
           // the confirmation or account gates.

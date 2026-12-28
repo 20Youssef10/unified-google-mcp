@@ -327,6 +327,7 @@ export async function startHttpServer(config: AppConfig, logger: AppLogger) {
         // client deletion — a re-registered client_id starts from a clean slate.
         deleteAccount: (accountId) => shared.oauthManager.deleteAccount(accountId),
         revokeUpstream: (accountId) => shared.oauthManager.revokeUpstream(accountId),
+        hasAccount: (accountId) => shared.oauthManager.hasAccount(accountId),
       },
       ...(config.MCP_HTTP_DOCUMENTATION_URL ? { serviceDocumentationUrl: config.MCP_HTTP_DOCUMENTATION_URL } : {}),
       // P1-2: canonical MCP resource URI for RFC 8707 resource indicators.
@@ -710,18 +711,32 @@ export async function startHttpServer(config: AppConfig, logger: AppLogger) {
     'Unified Google Ecosystem MCP Server listening',
   );
 
-  const shutdown = async () => {
-    logger.info('Shutting down HTTP server');
+  let cleanedUp = false;
+  let shuttingDown = false;
+  const cleanup = async (): Promise<void> => {
+    if (cleanedUp) return;
+    cleanedUp = true;
+    process.removeListener('SIGTERM', onSignal);
+    process.removeListener('SIGINT', onSignal);
     // Flush any debounced OAuth AS state so the last 250ms of registrations/
     // token issuances survive the restart (BUG-002), then stop the sweep
-    // timer (LOW-005: oauthServer.close() was never called, leaving the
-    // 60s interval dangling through shutdown).
+    // timer (LOW-005).
     await oauthServer?.flush().catch((err) => logger.warn({ err }, 'OAuth state flush failed'));
     oauthServer?.close();
-    // Workspace 2027 disconnect rule: purge every cached Google read on
-    // disconnect, and drop tracked LRO task handles (LOW-006).
-    shared.responseCache.clear();
-    shared.tasks.clear();
+    if (otlpTimer) clearInterval(otlpTimer);
+    // BUG-4: flush buffered audit records, close the policy watcher, and clear
+    // account caches/task handles through the shared platform cleanup hook.
+    await shared.close();
+  };
+  // Programmatic server.close() also cleans up shared resources (not just signals).
+  server.once('close', () => {
+    void cleanup();
+  });
+  const shutdown = async () => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    logger.info('Shutting down HTTP server');
+    await cleanup();
     const forceTimer = setTimeout(() => {
       logger.flush();
       process.exit(1);
@@ -731,7 +746,6 @@ export async function startHttpServer(config: AppConfig, logger: AppLogger) {
       .close()
       .catch((err) => logger.warn({ err }, 'Error closing MCP handler'))
       .then(() => {
-        if (otlpTimer) clearInterval(otlpTimer);
         server.closeIdleConnections?.();
         server.close(() => {
           clearTimeout(forceTimer);
@@ -740,8 +754,11 @@ export async function startHttpServer(config: AppConfig, logger: AppLogger) {
         });
       });
   };
-  process.once('SIGTERM', () => void shutdown());
-  process.once('SIGINT', () => void shutdown());
+  function onSignal(): void {
+    void shutdown();
+  }
+  process.once('SIGTERM', onSignal);
+  process.once('SIGINT', onSignal);
 
   return server;
 }

@@ -17,7 +17,7 @@ import { createGeminiExtraModule } from '../src/integrations/ai/gemini-extra.js'
 import { OAuthAuthorizationServer } from '../src/auth/authorization-server.js';
 import { scopeSatisfiedBy, SCOPE_PRESETS } from '../src/auth/types.js';
 import { startHttpServer } from '../src/transport/http.js';
-import type { ExecutionContext, ToolDefinition } from '../src/integrations/types.js';
+import type { AnyToolDefinition, ExecutionContext } from '../src/integrations/types.js';
 
 const logger = createLogger({ level: 'silent' });
 
@@ -104,7 +104,7 @@ describe('SEC-006 — Discovery apiName/version validation', () => {
 // P0-4 (SEC-004) — McpTaskManager account isolation
 // ---------------------------------------------------------------------------
 describe('SEC-004 — MCP task account isolation', () => {
-  const lroTool: ToolDefinition<any> = {
+  const lroTool: AnyToolDefinition = {
     name: 'google_vertex_create_batch_prediction_job',
     service: 'cloud_vertex',
     title: 'Create Batch Prediction Job',
@@ -334,7 +334,7 @@ describe('SEC-003 — OAuth AS client/token isolation', () => {
     await driveToCode(server, secondId);
     const aliases = exchanges.map((e) => e.alias);
     expect(aliases[0]).not.toBe(aliases[1]);
-    expect(aliases.every((a) => /^oauth-[0-9a-f]{12}$/.test(a))).toBe(true);
+    expect(aliases.every((a) => /^oauth-[0-9a-f]{32}$/.test(a))).toBe(true);
   });
 
   it('rejects unauthenticated overwrites of an existing unsigned CIMD client', async () => {
@@ -399,7 +399,7 @@ describe('SEC-003 — OAuth AS client/token isolation', () => {
 
     server.token({ grant_type: 'authorization_code', code, redirect_uri: 'https://client.example/callback', code_verifier: CODE_VERIFIER }, creds);
     expect(purged).toHaveLength(1);
-    expect(purged[0]).toMatch(/^oauth-[0-9a-f]{12}$/);
+    expect(purged[0]).toMatch(/^oauth-[0-9a-f]{32}$/);
   });
 
   it('refresh tokens rotate: the old one dies and its replay revokes the family', async () => {

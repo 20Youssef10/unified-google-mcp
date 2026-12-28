@@ -159,7 +159,7 @@ export function createCloudWriteModule(options: CloudWriteOptions = {}): Integra
         const pool: Record<string, unknown> = {
           name: input.name,
           initialNodeCount: input.initialNodeCount,
-          config: { ...(input.machineType ? { machineType: input.machineType } : {}) },
+          config: input.machineType ? { machineType: input.machineType } : {},
         };
         const parent = `projects/${input.project}/zones/${input.zone}/clusters/${input.cluster}`;
         return await restCall(

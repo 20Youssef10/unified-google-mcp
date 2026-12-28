@@ -10,13 +10,13 @@ import { ExecutionEngine } from '../src/engine/execution-engine.js';
 import { AuditSink, CircuitBreaker, IdempotencyStore, MetricsCollector } from '../src/engine/reliability.js';
 import { ToolPolicyFile } from '../src/security/tool-policy-file.js';
 import { startHttpServer } from '../src/transport/http.js';
-import type { ToolDefinition } from '../src/integrations/types.js';
+import type { AnyToolDefinition } from '../src/integrations/types.js';
 
 const logger = createLogger({ level: 'silent' });
 
-function writeTool(name: string, risk: 'read' | 'write'): { tool: ToolDefinition<any>; calls: { count: number } } {
+function writeTool(name: string, risk: 'read' | 'write'): { tool: AnyToolDefinition; calls: { count: number } } {
   const calls = { count: 0 };
-  const tool: ToolDefinition<any> = {
+  const tool: AnyToolDefinition = {
     name, service: 'test', title: name, description: name,
     inputSchema: z.object({ value: z.string().optional() }),
     requiredScopes: [], riskLevel: risk, tier: 'core',
@@ -28,7 +28,7 @@ function writeTool(name: string, risk: 'read' | 'write'): { tool: ToolDefinition
   return { tool, calls };
 }
 
-function engineWith(tool: ToolDefinition<any>, extra: ConstructorParameters<typeof ExecutionEngine>[0] extends infer O ? Partial<O> : never = {}): ExecutionEngine {
+function engineWith(tool: AnyToolDefinition, extra: ConstructorParameters<typeof ExecutionEngine>[0] extends infer O ? Partial<O> : never = {}): ExecutionEngine {
   const registry = new ToolRegistry({ policy: { readOnly: false, requireConfirmation: false } });
   registry.registerDynamicTool(tool);
   return new ExecutionEngine({

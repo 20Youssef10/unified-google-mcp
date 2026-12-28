@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { AppLogger } from '../logging/logger.js';
-import type { NormalisedToolResult, GoogleAuthClient, StreamChunkEvent, ToolDefinition } from '../integrations/types.js';
+import type { NormalisedToolResult, GoogleAuthClient, StreamChunkEvent, AnyToolDefinition } from '../integrations/types.js';
 import { enforceToolPolicy } from '../security/policy.js';
 import { AuditSink, CircuitBreaker, IdempotencyStore, MetricsCollector } from './reliability.js';
 import { enforceToolPolicyRule, type ToolPolicyFile } from '../security/tool-policy-file.js';
@@ -119,6 +119,12 @@ export class ExecutionEngine {
   /** Exposed for the HTTP /metrics endpoint (P3 #18). */
   get metricsCollector(): MetricsCollector {
     return this.metrics;
+  }
+
+  /** Graceful-shutdown cleanup (BUG-4): close policy watcher, flush buffered audit records. */
+  async close(): Promise<void> {
+    this.policyFile?.close();
+    await this.auditSink?.flush().catch(() => undefined);
   }
 
   /**
@@ -271,8 +277,10 @@ export class ExecutionEngine {
       };
     } catch (error) {
       const normalised = normaliseError(error);
-      // Only count genuine upstream failures toward the circuit breaker.
-      if (normalised.code === 'UPSTREAM_ERROR' || normalised.code === 'RATE_LIMITED' || normalised.code === 'TIMEOUT') {
+      // BUG-2: circuit-open rejections are not new upstream failures — counting
+      // them would re-open/extend the breaker indefinitely under traffic.
+      const circuitOpen = (error as { circuitOpen?: boolean } | null)?.circuitOpen === true;
+      if (!circuitOpen && (normalised.code === 'UPSTREAM_ERROR' || normalised.code === 'RATE_LIMITED' || normalised.code === 'TIMEOUT')) {
         this.circuitBreaker.onFailure(tool.service);
       }
       const durationMs = Date.now() - startedAt;
@@ -296,7 +304,7 @@ export class ExecutionEngine {
     }
   }
 
-  private validateArgs(tool: ToolDefinition<any>, args: Record<string, unknown>): unknown {
+  private validateArgs(tool: AnyToolDefinition, args: Record<string, unknown>): unknown {
     const result = tool.inputSchema.safeParse(args);
     if (!result.success) {
       throw new McpPlatformError('INVALID_ARGUMENT', `Invalid arguments for "${tool.name}"`, {
@@ -307,7 +315,7 @@ export class ExecutionEngine {
   }
 
   private async runWithRetry(
-    tool: ToolDefinition<any>,
+    tool: AnyToolDefinition,
     parsedArgs: unknown,
     ctxBase: {
       accountId: string;

@@ -258,24 +258,23 @@ export function createGooglePlatformsModule(fetchImpl: typeof fetch = fetch): In
         name: 'google_maps_optimize_tours',
         service: 'maps_route_optimization',
         title: 'Optimise Vehicle Tours (Route Optimization API)',
-        description: '[write] Solve a multi-vehicle routing problem via routeoptimization.googleapis.com/v1/projects/{project}:optimizeTours. Billable Maps Platform call (requires GOOGLE_API_KEY and the Route Optimization API enabled); excluded from READ_ONLY to prevent spend.',
+        description: '[write] Solve a multi-vehicle routing problem via routeoptimization.googleapis.com/v1/projects/{project}:optimizeTours. Billable Maps Platform call using OAuth scope cloud-platform (the Route Optimization API rejects API keys); excluded from READ_ONLY to prevent spend.',
         inputSchema: z.object({
           project: z.string().min(1),
           model: z.record(z.string(), z.unknown()).describe('OptimizeToursRequest model (vehicles, shipments, shipmentModel).'),
           timeout: z.string().optional().describe('Solve timeout as a proto duration, e.g. "30s".'),
         }),
-        requiredScopes: [],
+        requiredScopes: [CLOUD_PLATFORM],
         riskLevel: 'write',
         billable: true,
         readOnlyHint: true,
         tier: 'extended',
         async handler(input, ctx) {
-          const apiKey = requireApiKey(ctx, 'google_maps_optimize_tours');
           const url = new URL(`https://routeoptimization.googleapis.com/v1/projects/${encodeURIComponent(projectId(input.project))}:optimizeTours`);
-          url.searchParams.set('key', apiKey);
+          const headers = await oauthHeaders(ctx, [CLOUD_PLATFORM], 'google_maps_optimize_tours');
           return requestJson(
             url,
-            { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: input.model, ...(input.timeout ? { timeout: input.timeout } : {}) }) },
+            { method: 'POST', headers, body: JSON.stringify({ model: input.model, ...(input.timeout ? { timeout: input.timeout } : {}) }) },
             ctx,
             'google_maps_optimize_tours',
             f,
@@ -300,10 +299,9 @@ export function createGooglePlatformsModule(fetchImpl: typeof fetch = fetch): In
         async handler(input, ctx) {
           const apiKey = requireApiKey(ctx, 'google_maps_aerial_lookup_video_metadata');
           const url = new URL('https://aerialview.googleapis.com/v1/videos:lookupVideoMetadata');
-          url.searchParams.set('key', apiKey);
           if (input.address) url.searchParams.set('address', input.address);
           if (input.videoId) url.searchParams.set('videoId', input.videoId);
-          return requestJson(url, { method: 'GET' }, ctx, 'google_maps_aerial_lookup_video_metadata', f);
+          return requestJson(url, { method: 'GET', headers: { 'X-Goog-Api-Key': apiKey } }, ctx, 'google_maps_aerial_lookup_video_metadata', f);
         },
       }), fetchImpl),
       tool((f) => ({
@@ -319,10 +317,9 @@ export function createGooglePlatformsModule(fetchImpl: typeof fetch = fetch): In
         async handler(input, ctx) {
           const apiKey = requireApiKey(ctx, 'google_maps_aerial_render_video');
           const url = new URL('https://aerialview.googleapis.com/v1/videos:renderVideo');
-          url.searchParams.set('key', apiKey);
           return requestJson(
             url,
-            { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ address: input.address }) },
+            { method: 'POST', headers: { 'content-type': 'application/json', 'X-Goog-Api-Key': apiKey }, body: JSON.stringify({ address: input.address }) },
             ctx,
             'google_maps_aerial_render_video',
             f,
@@ -350,10 +347,9 @@ export function createGooglePlatformsModule(fetchImpl: typeof fetch = fetch): In
         async handler(input, ctx) {
           const apiKey = requireApiKey(ctx, 'google_maps_tiles_create_session');
           const url = new URL('https://tile.googleapis.com/v1/createSession');
-          url.searchParams.set('key', apiKey);
           return requestJson(
             url,
-            { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) },
+            { method: 'POST', headers: { 'content-type': 'application/json', 'X-Goog-Api-Key': apiKey }, body: JSON.stringify(input) },
             ctx,
             'google_maps_tiles_create_session',
             f,
@@ -386,6 +382,8 @@ export function createGooglePlatformsModule(fetchImpl: typeof fetch = fetch): In
           url.searchParams.set('size', input.size);
           url.searchParams.set('scale', String(input.scale));
           url.searchParams.set('maptype', input.maptype);
+          // Upstream-verified (2026-12-26): the legacy Static Maps endpoint
+          // ignores X-Goog-Api-Key and requires the `key` query parameter.
           url.searchParams.set('key', apiKey);
           return requestImage(url, ctx, 'google_maps_static_map', f);
         },
@@ -411,6 +409,8 @@ export function createGooglePlatformsModule(fetchImpl: typeof fetch = fetch): In
           const apiKey = requireApiKey(ctx, 'google_maps_street_view_static');
           const url = new URL('https://maps.googleapis.com/maps/api/streetview');
           url.searchParams.set('size', input.size);
+          // Upstream-verified (2026-12-26): the legacy Street View Static
+          // endpoint ignores X-Goog-Api-Key and requires the `key` query parameter.
           url.searchParams.set('key', apiKey);
           if (input.location) url.searchParams.set('location', input.location);
           if (input.pano) url.searchParams.set('pano', input.pano);
@@ -441,10 +441,9 @@ export function createGooglePlatformsModule(fetchImpl: typeof fetch = fetch): In
         async handler(input, ctx) {
           const apiKey = requireApiKey(ctx, 'google_maps_isochrones_generate');
           const url = new URL('https://isochrones.googleapis.com/v1/isochrones:generate');
-          url.searchParams.set('key', apiKey);
           return requestJson(
             url,
-            { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) },
+            { method: 'POST', headers: { 'content-type': 'application/json', 'X-Goog-Api-Key': apiKey }, body: JSON.stringify(input) },
             ctx,
             'google_maps_isochrones_generate',
             f,
