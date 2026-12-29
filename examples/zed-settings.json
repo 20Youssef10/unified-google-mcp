@@ -1,0 +1,19 @@
+{
+  "context_servers": {
+    "google-ecosystem": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "unified-google-mcp@latest"
+      ],
+      "env": {
+        "GOOGLE_MCP_MASTER_KEY": "<GOOGLE_MCP_MASTER_KEY>",
+        "GOOGLE_OAUTH_CLIENT_ID": "<GOOGLE_OAUTH_CLIENT_ID>",
+        "GOOGLE_OAUTH_CLIENT_SECRET": "<GOOGLE_OAUTH_CLIENT_SECRET>",
+        "GOOGLE_API_KEY": "<GOOGLE_API_KEY>",
+        "READ_ONLY": "true",
+        "REQUIRE_CONFIRMATION": "true"
+      }
+    }
+  }
+}

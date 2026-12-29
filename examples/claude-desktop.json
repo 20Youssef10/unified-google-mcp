@@ -1,14 +1,16 @@
 {
-  "comment": "Claude Desktop — local STDIO configuration (macOS: ~/Library/Application Support/Claude/claude_desktop_config.json)",
   "mcpServers": {
     "google-ecosystem": {
-      "command": "node",
-      "args": ["/absolute/path/to/unified-google-mcp/dist/index.js"],
+      "command": "npx",
+      "args": [
+        "-y",
+        "unified-google-mcp@latest"
+      ],
       "env": {
-        "GOOGLE_MCP_MASTER_KEY": "<32-byte-base64>",
-        "GOOGLE_OAUTH_CLIENT_ID": "<client-id>",
-        "GOOGLE_OAUTH_CLIENT_SECRET": "<client-secret>",
-        "GOOGLE_API_KEY": "<api-key>",
+        "GOOGLE_MCP_MASTER_KEY": "<GOOGLE_MCP_MASTER_KEY>",
+        "GOOGLE_OAUTH_CLIENT_ID": "<GOOGLE_OAUTH_CLIENT_ID>",
+        "GOOGLE_OAUTH_CLIENT_SECRET": "<GOOGLE_OAUTH_CLIENT_SECRET>",
+        "GOOGLE_API_KEY": "<GOOGLE_API_KEY>",
         "READ_ONLY": "true",
         "REQUIRE_CONFIRMATION": "true"
       }

@@ -38,6 +38,40 @@ export interface OAuthStateStore {
 
 const AAD = Buffer.from('google-ecosystem-mcp-oauth-as-state-v1', 'utf8');
 
+/** Validate the inner snapshot version/shape shared by every OAuthStateStore backend. */
+export function assertOAuthStateSnapshot(snapshot: OAuthStateSnapshot): OAuthStateSnapshot {
+  if (!snapshot || snapshot.v !== 1) {
+    throw new Error(`Unsupported OAuth AS state snapshot version "${String((snapshot as { v?: unknown } | null)?.v)}"; refusing to start with an unknown format.`);
+  }
+  if (
+    !Array.isArray(snapshot.clients) ||
+    !Array.isArray(snapshot.codes) ||
+    !Array.isArray(snapshot.accessTokens) ||
+    !Array.isArray(snapshot.refreshTokens)
+  ) {
+    throw new Error('Corrupt OAuth AS state snapshot: clients/codes/accessTokens/refreshTokens must be arrays.');
+  }
+  return snapshot;
+}
+
+/** Encrypt a snapshot into a JSON string (shared by File/Redis/Firestore adapters). */
+export async function encodeOAuthStateSnapshot(masterKey: string, snapshot: OAuthStateSnapshot): Promise<string> {
+  const envelope = await encryptJsonToEnvelope(masterKey, AAD, snapshot);
+  return JSON.stringify(envelope);
+}
+
+/** Decrypt and validate a snapshot JSON string; fails closed on wrong key/corrupt data. */
+export async function decodeOAuthStateSnapshot(masterKey: string, raw: string): Promise<OAuthStateSnapshot> {
+  let envelope: EncryptedEnvelope;
+  try {
+    envelope = JSON.parse(raw) as EncryptedEnvelope;
+  } catch {
+    throw new Error('Corrupt OAuth AS state snapshot: payload is not valid JSON.');
+  }
+  const snapshot = await decryptEnvelopeToJson<OAuthStateSnapshot>(masterKey, AAD, envelope);
+  return assertOAuthStateSnapshot(snapshot);
+}
+
 export class FileOAuthStateStore implements OAuthStateStore {
   private readonly filePath: string;
   private readonly masterKey: string;
@@ -74,12 +108,7 @@ export class FileOAuthStateStore implements OAuthStateStore {
     // Fail closed: decryption / master-key / envelope-version errors propagate
     // instead of silently starting from empty state (a wrong master key or a
     // corrupted file must be a loud, visible failure at startup).
-    const snapshot = await decryptEnvelopeToJson<OAuthStateSnapshot>(this.masterKey, AAD, JSON.parse(raw) as EncryptedEnvelope);
-    // M-14: fail closed on an unknown snapshot version instead of silently
-    // dropping every registered client and token.
-    if (snapshot.v !== 1) {
-      throw new Error(`Unsupported OAuth AS state snapshot version "${String((snapshot as { v?: unknown }).v)}"; refusing to start with an unknown format.`);
-    }
+    const snapshot = await decodeOAuthStateSnapshot(this.masterKey, raw);
     // INFO-002: the injected logger is actually used — state loads/saves are
     // observable in debug-level transport logs.
     this.logger?.debug({ event: 'oauth_state', path: this.filePath }, 'OAuth AS state snapshot loaded');
@@ -94,8 +123,7 @@ export class FileOAuthStateStore implements OAuthStateStore {
   async save(snapshot: OAuthStateSnapshot): Promise<void> {
     await this.withLock(() =>
       withAdvisoryFileLock(this.filePath, async () => {
-        const envelope = await encryptJsonToEnvelope(this.masterKey, AAD, snapshot);
-        await atomicWritePrivateFile(this.filePath, JSON.stringify(envelope));
+        await atomicWritePrivateFile(this.filePath, await encodeOAuthStateSnapshot(this.masterKey, snapshot));
         this.logger?.debug({ event: 'oauth_state', path: this.filePath }, 'OAuth AS state snapshot persisted');
       }),
     );

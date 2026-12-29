@@ -1,0 +1,14 @@
+extensions:
+  google-ecosystem:
+    type: stdio
+    name: "google-ecosystem"
+    enabled: true
+    cmd: npx
+    args: ["-y", "unified-google-mcp@latest"]
+    envs:
+      GOOGLE_MCP_MASTER_KEY: "<GOOGLE_MCP_MASTER_KEY>"
+      GOOGLE_OAUTH_CLIENT_ID: "<GOOGLE_OAUTH_CLIENT_ID>"
+      GOOGLE_OAUTH_CLIENT_SECRET: "<GOOGLE_OAUTH_CLIENT_SECRET>"
+      GOOGLE_API_KEY: "<GOOGLE_API_KEY>"
+      READ_ONLY: "true"
+      REQUIRE_CONFIRMATION: "true"

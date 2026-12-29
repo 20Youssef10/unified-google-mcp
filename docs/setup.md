@@ -1,5 +1,7 @@
 # Setup Guide
 
+> **Fastest path:** see [Quick Start](quickstart.md) for `npx -y unified-google-mcp@latest setup --client <id> --write` and `doctor`, and [Client Configuration](clients.md) for every supported coding agent / MCP client.
+
 ## 1. Prerequisites
 - **Node.js `26.15.1` LTS recommended** (or any `>=24` LTS; Node 24 is unaffected by CVE-2026-143945). If using `nvm`:
   ```bash
@@ -54,7 +56,7 @@ Set `GOOGLE_APPLICATION_CREDENTIALS` to a service-account key file and (optional
 ```bash
 npm run build && npm test && node scripts/smoke-stdio.mjs
 ```
-The smoke script boots the built server over STDIO, lists tools (**706 default with write enabled, 715 with all opt-ins / 332 read-only including the 69 read-only approved discovery tools**), asserts the full protocol surface (capabilities, resources + templates, prompts incl. the v0.5.0 log-alerting and audit-digest recipes, completions) and fail-closed behaviour (no credentials => AUTH_REQUIRED; destructive tool without `_confirm` => CONFIRMATION_REQUIRED, with interactive elicitation attempted first). `node scripts/smoke-http.mjs` additionally validates multi-user bearer tokens, the RFC 9728 resource-metadata endpoint, the v0.5.0 OAuth 2.1 authorization-server endpoints (RFC 8414 metadata, dynamic client registration, the authorize relay to Google and token error handling) and resources/prompts over HTTP. The `discovery` CLI (`npm run discovery -- help`) manages the approval manifest.
+The smoke script boots the built server over STDIO, lists tools (**661 curated tools across 81 modules; 1,120 exposed in default READ_ONLY (including 843 read-only Discovery entries); 2,124 default write-enabled; 2,133 total registered with all opt-ins; 1,472 approval-gated Discovery entries**), asserts the full protocol surface (capabilities, resources + templates, prompts, completions, tasks, structured output) and fail-closed behaviour (no credentials => AUTH_REQUIRED; destructive tool without `_confirm` => CONFIRMATION_REQUIRED, with interactive elicitation attempted first). `node scripts/smoke-http.mjs` additionally validates multi-user bearer tokens, the RFC 9728 resource-metadata endpoint, the OAuth 2.1 authorization-server endpoints (RFC 8414 metadata, CIMD/DCR, authorize relay to Google, token error handling) and resources/prompts over HTTP. The `discovery` CLI (`npm run discovery -- help`) manages the approval manifest. For package/CLI verification run `node scripts/verify-package.mjs`; CI also builds the Docker image and checks `/healthz` + `HEALTHCHECK` on a non-default port.
 
 
 ### Operator reliability & governance controls (P3 #18)
@@ -71,3 +73,14 @@ The smoke script boots the built server over STDIO, lists tools (**706 default w
 | `MCP_MAX_BODY_BYTES` | `1048576` | Request body size limit on `/mcp` (413 before JSON parse). |
 
 `/healthz` is liveness only; `/readyz` checks token-store accessibility for readiness probes.
+
+### Distributed rate limiting & OAuth state backends
+
+| Variable | Default | Effect |
+| --- | --- | --- |
+| `MCP_RATE_LIMIT_BACKEND` | `memory` | `upstash` uses a shared atomic sliding-window Redis script via Upstash REST. |
+| `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` | unset | Upstash Redis REST endpoint and token (required for `upstash` rate limiting and `MCP_HTTP_OAUTH_STATE_BACKEND=upstash`). |
+| `MCP_HTTP_OAUTH_STATE_BACKEND` | unset (file if path set) | `file`, `upstash` or `firestore` OAuth state persistence (AES-256-GCM encrypted snapshot). |
+| `MCP_HTTP_OAUTH_FIRESTORE_PROJECT` / `_DATABASE` / `_COLLECTION` / `_DOCUMENT` | unset / `(default)` / `unified-google-mcp` / `oauth-as-state` | Firestore REST document location for OAuth state; uses ADC (`roles/datastore.user` or equivalent). |
+
+`OAuthAuthorizationServer` still keeps live clients/tokens in process memory; shared backends persist snapshots and shared rate limiting works across replicas, while active-active OAuth authorization-server deployments should use sticky sessions or external coordination.

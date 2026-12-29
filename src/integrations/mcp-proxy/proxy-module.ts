@@ -3,7 +3,12 @@ import { McpPlatformError } from '../../engine/errors.js';
 import { mintAccessToken } from '../../auth/access-token.js';
 import type { GoogleAuthClient, IntegrationModule } from '../types.js';
 import { OfficialGoogleMcpConnector } from './remote-mcp-client.js';
-import { OFFICIAL_GOOGLE_MCP_ENDPOINTS, PROXYABLE_CLOUD_ENDPOINTS } from './official-endpoints.js';
+import {
+  OFFICIAL_GOOGLE_MCP_ENDPOINTS,
+  PROXYABLE_CLOUD_ENDPOINTS,
+  REGIONAL_GOOGLE_MCP_ENDPOINTS,
+  resolveRegionalMcpEndpoint,
+} from './official-endpoints.js';
 
 const CLOUD_PLATFORM = 'https://www.googleapis.com/auth/cloud-platform';
 const CLOUD_PLATFORM_RO = 'https://www.googleapis.com/auth/cloud-platform.read-only';
@@ -27,6 +32,8 @@ const ENDPOINT_DEFAULT_SCOPES: Partial<Record<keyof typeof OFFICIAL_GOOGLE_MCP_E
     'https://www.googleapis.com/auth/chat.spaces.readonly',
     'https://www.googleapis.com/auth/contacts.readonly',
   ],
+  // Regional CX Agent Studio uses its product scope rather than cloud-platform.
+  cxAgentStudio: ['https://www.googleapis.com/auth/ces'],
 };
 
 /** Endpoints that authenticate with an API key instead of OAuth. */
@@ -35,6 +42,7 @@ const API_KEY_ENDPOINTS = new Set<string>(['mapsTools', 'mapsCodeAssist', 'devel
 const PROXY_SERVER_KEYS = [
   ...PROXYABLE_CLOUD_ENDPOINTS.map((e) => e.key),
   ...Object.keys(ENDPOINT_DEFAULT_SCOPES),
+  ...Object.keys(REGIONAL_GOOGLE_MCP_ENDPOINTS),
   'agentRegistry',
   'apiKeys',
   'cloudBilling',
@@ -45,13 +53,29 @@ const PROXY_SERVER_KEYS = [
 
 const ServerKeySchema = z.enum(PROXY_SERVER_KEYS as unknown as [string, ...string[]]);
 
-function endpointFor(key: string): string {
+/**
+ * Resolve a global endpoint URL, or an allowlisted regional endpoint when a
+ * region is supplied. Regional-only services (Dataflow, Composer, Chronicle,
+ * Secure Source Manager) require a region; global-only services reject one.
+ */
+function endpointFor(key: string, region?: string): string {
+  const regional = REGIONAL_GOOGLE_MCP_ENDPOINTS[key];
+  if (region) {
+    if (!regional) {
+      throw new McpPlatformError('INVALID_ARGUMENT', `Official MCP endpoint "${key}" does not support regional endpoints.`);
+    }
+    return resolveRegionalMcpEndpoint(key, region);
+  }
   const endpoints = OFFICIAL_GOOGLE_MCP_ENDPOINTS as Record<string, string>;
   const url = endpoints[key];
-  if (!url) {
-    throw new McpPlatformError('INVALID_ARGUMENT', `Unknown official MCP endpoint key "${key}".`);
+  if (url) return url;
+  if (regional) {
+    throw new McpPlatformError(
+      'INVALID_ARGUMENT',
+      `Official MCP endpoint "${key}" is regional-only; pass region (e.g. "us-central1" or "us").`,
+    );
   }
-  return url;
+  throw new McpPlatformError('INVALID_ARGUMENT', `Unknown official MCP endpoint key "${key}".`);
 }
 
 async function buildHeaders(
@@ -104,7 +128,7 @@ export function createProxyModule(): IntegrationModule {
         name: 'google_proxy_list_servers',
         service: 'mcp_proxy',
         title: 'List Official Google MCP Servers',
-        description: 'List the catalogue of Google-managed remote MCP servers this platform can bridge to.',
+        description: 'List the catalogue of Google-managed remote MCP servers this platform can bridge to, including allowlisted regional endpoint templates.',
         inputSchema: z.object({}),
         requiredScopes: [],
         riskLevel: 'read',
@@ -116,6 +140,15 @@ export function createProxyModule(): IntegrationModule {
               url,
               auth: API_KEY_ENDPOINTS.has(key) ? 'api-key' : 'oauth2',
             })),
+            regionalServers: Object.values(REGIONAL_GOOGLE_MCP_ENDPOINTS).map((spec) => ({
+              key: spec.key,
+              label: spec.label,
+              template: spec.template,
+              allowedLocations: spec.allowedLocations,
+              auth: spec.auth,
+              ...(spec.toolset ? { toolset: spec.toolset } : {}),
+              ...(spec.note ? { note: spec.note } : {}),
+            })),
           };
         },
       },
@@ -123,9 +156,10 @@ export function createProxyModule(): IntegrationModule {
         name: 'google_proxy_list_tools',
         service: 'mcp_proxy',
         title: 'List Tools on an Official MCP Server',
-        description: 'Connect to one official Google remote MCP server and list the tools it exposes (connection uses the endpoint\'s fixed default OAuth scope).',
+        description: 'Connect to one official Google remote MCP server and list the tools it exposes (connection uses the endpoint\'s fixed default OAuth scope). Pass region for allowlisted regional Cloud endpoints (e.g. Cloud SQL, AlloyDB, Agent Registry, Vertex AI toolsets, CX Agent Studio us/eu).',
         inputSchema: z.object({
           server: ServerKeySchema,
+          region: z.string().min(1).max(32).optional().describe('Optional GCP region or multi-region (us/eu) for allowlisted regional endpoints.'),
         }),
         requiredScopes: [],
         riskLevel: 'read',
@@ -134,7 +168,7 @@ export function createProxyModule(): IntegrationModule {
           const key = input.server;
           const connector = new OfficialGoogleMcpConnector({
             name: key,
-            endpointUrl: endpointFor(key),
+            endpointUrl: endpointFor(key, input.region),
             getHeaders: () => buildHeaders(key, ctx, true),
           });
           return await connector.withClient(async (client) => {
@@ -156,9 +190,10 @@ export function createProxyModule(): IntegrationModule {
         service: 'mcp_proxy',
         title: 'Call a Tool on an Official MCP Server',
         description:
-          'Invoke one tool on a Google-managed remote MCP server, passing arguments straight through. Upstream tools may read, write, delete or send external messages — the connection therefore requires explicit confirmation (_confirm: true) like other external_send tools, and is blocked in READ_ONLY mode. The connection uses the endpoint\'s fixed default OAuth scope (no caller-selectable scopes).',
+          'Invoke one tool on a Google-managed remote MCP server, passing arguments straight through. Upstream tools may read, write, delete or send external messages — the connection therefore requires explicit confirmation (_confirm: true) like other external_send tools, and is blocked in READ_ONLY mode. The connection uses the endpoint\'s fixed default OAuth scope (no caller-selectable scopes). Pass region for allowlisted regional Cloud endpoints.',
         inputSchema: z.object({
           server: ServerKeySchema,
+          region: z.string().min(1).max(32).optional().describe('Optional GCP region or multi-region (us/eu) for allowlisted regional endpoints.'),
           tool: z.string().min(1).max(200).describe('Upstream tool name from google_proxy_list_tools.'),
           arguments: z.record(z.string(), z.unknown()).default({}).describe('JSON arguments for the upstream tool.'),
         }),
@@ -169,7 +204,7 @@ export function createProxyModule(): IntegrationModule {
           const key = input.server;
           const connector = new OfficialGoogleMcpConnector({
             name: key,
-            endpointUrl: endpointFor(key),
+            endpointUrl: endpointFor(key, input.region),
             getHeaders: () => buildHeaders(key, ctx),
           });
           return await connector.withClient(async (client) => {

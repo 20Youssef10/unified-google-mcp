@@ -150,6 +150,17 @@ export const EnvConfigSchema = z.object({
    * backend for that).
    */
   MCP_HTTP_OAUTH_STATE_PATH: z.string().min(1).optional(),
+  /**
+   * OAuth state backend: `file` (MCP_HTTP_OAUTH_STATE_PATH), `upstash`
+   * (UPSTASH_REDIS_REST_URL/TOKEN) or `firestore` (ADC + project env below).
+   * When unset, a configured state path implies `file`; otherwise in-memory.
+   */
+  MCP_HTTP_OAUTH_STATE_BACKEND: z.enum(['file', 'upstash', 'firestore']).optional(),
+  /** Firestore REST OAuth state settings (MCP_HTTP_OAUTH_STATE_BACKEND=firestore). */
+  MCP_HTTP_OAUTH_FIRESTORE_PROJECT: z.string().min(1).optional(),
+  MCP_HTTP_OAUTH_FIRESTORE_DATABASE: z.string().min(1).default('(default)'),
+  MCP_HTTP_OAUTH_FIRESTORE_COLLECTION: z.string().min(1).default('unified-google-mcp'),
+  MCP_HTTP_OAUTH_FIRESTORE_DOCUMENT: z.string().min(1).default('oauth-as-state'),
   /** Google scope preset requested during the relayed Google authorization (validated against SCOPE_PRESETS at startup). */
   MCP_HTTP_OAUTH_GOOGLE_PRESET: z.string().default('everything-ro'),
   /** Optional comma-separated Google scope list that overrides MCP_HTTP_OAUTH_GOOGLE_PRESET. */
@@ -186,6 +197,11 @@ export const EnvConfigSchema = z.object({
   MCP_OTLP_ENDPOINT: z.string().url().optional(),
   /** Per-client request budget (requests per minute) on the HTTP transport. 0 disables rate limiting. */
   MCP_RATE_LIMIT_RPM: z.coerce.number().int().min(0).max(100_000).default(0),
+  /** Rate-limit backend: in-memory (default) or shared Upstash Redis REST. */
+  MCP_RATE_LIMIT_BACKEND: z.enum(['memory', 'upstash']).default('memory'),
+  /** Upstash Redis REST credentials for shared rate limiting and/or OAuth state. */
+  UPSTASH_REDIS_REST_URL: z.string().url().optional(),
+  UPSTASH_REDIS_REST_TOKEN: z.string().min(1).optional(),
   /**
    * Trusted reverse-proxy hops in front of this server (MED-003). When > 0,
    * X-Forwarded-For is parsed that many hops from the right to derive the

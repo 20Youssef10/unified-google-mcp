@@ -8,7 +8,7 @@ A modular, zero-framework TypeScript platform exposing **Google Workspace (20 se
 - **Zero HTTP Framework:** Node.js built-in `node:http` + `@modelcontextprotocol/node` (`2.1.3`).
 - **Node.js 24 LTS or 26 LTS (`>=24` enforced in `package.json`):** CI and Docker pin 26.15.1 (includes the CVE-2026-143945 security patch).
 - **Full-stack Google coverage:** Workspace (Gmail + filters/vacation/send-as, Drive + permissions/comments/revisions, Docs/Sheets/Slides batchUpdate editing, Calendar RSVP/ACL/calendar CRUD, Tasks full CRUD, Chat spaces/messages, People contact CRUD, Forms batchUpdate/watches, Keep updates, Meet transcript detail, Apps Script execution & project editing, Groups CRUD, Admin SDK Directory/Reports, Vault, Classroom + coursework/submission grading), Cloud (Storage bucket CRUD, BigQuery dataset/table/job management, Logging sinks/metrics, Monitoring time-series + alert policies, IAM policy read/set, Compute start/stop, Cloud Run scaling, Scheduler triggering, Cloud Tasks enqueue, Cloud Build, GKE node pools, Cloud DNS record changes, Vertex AI streaming/embeddings/batch prediction/tuning, Cloud Trace span queries + ingestion, Document AI processing + batch pipelines, Vision, Speech, Text-to-Speech, Natural Language, Error Reporting, Profiler, AlloyDB, Memorystore, VPC/firewall/LB/Armor inventory, Dataflow, Dataproc, Composer), and **Firebase** (Firestore update/batchWrite/aggregation/indexes, Rules publishing, Hosting channels, FCM multicast, project linking).
-- **Official remote MCP proxy:** a generic bridge to Google's managed MCP servers — the 9 Workspace GA product servers plus BigQuery, Storage, Run, Compute, Firestore, Bigtable, Cloud SQL, Trace, Error Reporting, AlloyDB and more (`google_proxy_list_servers` / `google_proxy_list_tools` / `google_proxy_call_tool`).
+- **Official remote MCP proxy:** a generic bridge to Google's managed MCP servers — 95 global endpoints (Workspace GA product servers plus BigQuery, Storage, Run, Compute, Firestore, Bigtable, Cloud SQL, Trace, Error Reporting, AlloyDB and more) plus allowlisted regional endpoint templates resolved with an explicit `region` (`google_proxy_list_servers` / `google_proxy_list_tools` / `google_proxy_call_tool`).
 - **Hybrid Integration Layer:** official remote MCP servers + curated direct REST adapters (`googleapis@191.0.0`) + approval-gated Discovery API `v1` tool generation with an inspection/caching engine and CLI.
 - **Security First:** multi-account OAuth 2.0 + PKCE, AES-256-GCM encrypted token storage, ADC/service-account fallback, **per-user multi-token HTTP auth with RFC 9728 resource metadata discovery**, **a full OAuth 2.1 authorization server for HTTP deployments** (RFC 8414 metadata, **CIMD client-metadata onboarding incl. signed RS256/ES256 software statements** + RFC 7591/7592 dynamic registration as the deprecated legacy path, authorization-code + PKCE relayed to Google, refresh tokens, RFC 7009 revocation, and **persistable state via `MCP_HTTP_OAUTH_STATE_PATH`** — `MCP_HTTP_OAUTH_SERVER_ENABLED`), per-client rate limiting, **scoped read-response caching with 30-day Workspace data clamp and revocation/disconnect purge hooks** (Workspace 2027 external-agent rules), `ENABLED_MODULES` **and `ENABLED_TOOLS` allowlists**, strict read/write separation, confirmation gates (elicitation or `_confirm`, including a `confirm` tier for high-blast-radius writes), untrusted-content marking, redacted Pino audit logs.
 
@@ -24,24 +24,36 @@ A modular, zero-framework TypeScript platform exposing **Google Workspace (20 se
 | AI | Gemini API + Vertex AI | + **server-streamed generation (SSE aggregated, live `_stream` chunk events), token counting, Files API inventory, image generation**; Vertex streaming + embeddings + **batch prediction + tuning** |
 | Analytics | GA4 Data + Admin, Search Console | run_report (dimensions/metrics/filters), account/property inventory; sites list, search analytics query |
 | Services | Translate (v2 + v3 glossaries), Programmable Search, Books | + glossary create/list/get/delete |
-| Developer | Developer Knowledge MCP + **official remote MCP proxy (27 endpoints incl. AlloyDB, Agent Registry, API Keys, Cloud Billing)** | search_documents/get_documents/answer_query; generic proxy discovery/invocation |
+| Developer | Developer Knowledge MCP + **official remote MCP proxy (95 global endpoints + allowlisted regional templates incl. AlloyDB, Agent Registry, API Keys, Cloud Billing, Cloud SQL, Vertex toolsets)** | search_documents/get_documents/answer_query; generic proxy discovery/invocation with optional `region` |
 | Meta/Workflow | health, module/tool listing, **tool search/schema/invoke facade, MCP tasks**, Discovery inspection, Workflow | workspace digest, meeting brief, cloud inventory sweeps; **`google_task_get`/`google_task_list`/`google_task_cancel`** |
 
 An **approval-gated Discovery engine** generates tools for any of Google's ~300 REST APIs from `config/discovery-approved.json` — **1472 approved entries ship by default** (843 read-only, 513 write, 116 destructive confirmation-gated; the read-only 843 are registered in `READ_ONLY=true`), managed through the `discovery` CLI with on-disk document caching.
 
 ## Quick Start
 
-### From npm (once published)
+### From npm (recommended, no clone required)
 ```bash
-npx -y unified-google-mcp --help
-npx -y unified-google-mcp --version
-# Authenticate (bin aliases: unified-google-mcp, google-ecosystem-mcp)
+# Inspect the CLI, version and supported coding agents / MCP clients
+npx -y unified-google-mcp@latest --version
+npx -y unified-google-mcp@latest --help
+npx -y unified-google-mcp@latest clients
+
+# Generate/write config for your client (reads .env + process env; --write uses mode 0600)
+npx -y unified-google-mcp@latest setup --client cursor --write
+npx -y unified-google-mcp@latest setup --client claude-code --transport http --print
+
+# Authenticate (Google OAuth Desktop client; or use ADC / GOOGLE_API_KEY instead)
 GOOGLE_MCP_MASTER_KEY="..." GOOGLE_OAUTH_CLIENT_ID="..." GOOGLE_OAUTH_CLIENT_SECRET="..." \
-  npx -y unified-google-mcp auth login --preset discovery-read --account default
-# Run over STDIO (default) or HTTP (MCP_TRANSPORT=http)
-npx -y unified-google-mcp
+  npx -y unified-google-mcp@latest auth login --preset workspace-read --account default
+
+# Diagnose Node, config, credentials, token store and optional HTTP health
+npx -y unified-google-mcp@latest doctor
+
+# Run over STDIO (default; what MCP clients launch) or Streamable HTTP
+npx -y unified-google-mcp@latest
+npx -y unified-google-mcp@latest --transport http --host 127.0.0.1 --port 8080
 ```
-The npm package ships `config/discovery-approved.json` inside `dist` deployment and falls back to the bundled manifest when run outside a source checkout (e.g. `npx` or global install), so `npx` works without cloning the repository.
+The npm package ships `config/discovery-approved.json` inside the package and falls back to the bundled manifest when run outside a source checkout (e.g. `npx` or global install), so `npx` works without cloning the repository. `setup` supports Claude Desktop/Code, Cursor, VS Code, Copilot CLI, Windsurf, Cline, Codex, Gemini CLI, Qwen, OpenCode, Zed, Continue, Junie, Kiro, Roo, Kilo Code, Goose, Crush, Warp, Factory Droid, Amazon Q, Amp, Trae, JetBrains and a generic MCP client — see [Client Configuration](docs/clients.md) and [Quick Start](docs/quickstart.md).
 
 ### From source
 ```bash
@@ -63,14 +75,14 @@ npm run start:http
 
 ### Authenticating
 ```bash
-npm run auth -- presets                     # list scope presets
-npm run auth -- login --account work --preset everything-ro
-npm run auth -- login --account gcp --preset gcp-platform-read
-npm run auth -- login --account firebase --preset firebase-read
-npm run auth -- list
-npm run auth -- revoke --account work
+npx -y unified-google-mcp@latest auth presets                     # list scope presets
+npx -y unified-google-mcp@latest auth login --account work --preset everything-ro
+npx -y unified-google-mcp@latest auth login --account gcp --preset gcp-platform-read
+npx -y unified-google-mcp@latest auth login --account firebase --preset firebase-read
+npx -y unified-google-mcp@latest auth list
+npx -y unified-google-mcp@latest auth revoke --account work
 ```
-Headless/service deployments can instead set `GOOGLE_APPLICATION_CREDENTIALS` to a service-account key (ADC fallback) — OAuth account resolution is tried first, ADC second. The ADC fallback only applies to the `default` account alias (single-user local / headless deployments): on authenticated multi-user deployments the request-bound account always wins over `_account`, and explicitly naming an unknown stored alias fails closed with `AUTH_REQUIRED`.
+Headless/service deployments can instead set `GOOGLE_APPLICATION_CREDENTIALS` to a service-account key (ADC fallback) — OAuth account resolution is tried first, ADC second. The ADC fallback only applies to the `default` account alias (single-user local / headless deployments): on authenticated multi-user deployments the request-bound account always wins over `_account`, and explicitly naming an unknown stored alias fails closed with `AUTH_REQUIRED`. API-key families (Maps, YouTube public search, Gemini, Translate, Books, Programmable Search) use `GOOGLE_API_KEY` and optional dedicated keys.
 
 ### Multi-user HTTP deployments
 ```bash
@@ -97,7 +109,7 @@ GOOGLE_MCP_MASTER_KEY=<key> \
 GOOGLE_OAUTH_REDIRECT_URI=https://your-host/oauth/callback/google \
 npm run start:http
 ```
-MCP clients then perform standard OAuth-capable discovery and login: `/.well-known/oauth-authorization-server` (RFC 8414) advertises spec-compliant **CIMD onboarding** (`client_id` is an HTTPS URL; the authorization server fetches and validates the metadata document at that URL, and `POST /oauth/client-metadata` remains a vendor extension for opaque ids) with optional RS256/ES256-signed software statements verified against the server's TRUSTED publisher JWKS (`MCP_HTTP_OAUTH_SOFTWARE_STATEMENT_JWKS`; client-supplied `jwks` documents are never trusted), plus the legacy `POST /oauth/register` (RFC 7591 DCR) → `GET /oauth/authorize` (authorization-code + PKCE, relayed to Google consent) → Google callback at `/oauth/callback/google` → `POST /oauth/token` (PKCE-verified). Issued bearer tokens are accepted on `/mcp` and bind each request to the Google account the user authorized; refresh grants and `POST /oauth/revoke` (RFC 7009, which also revokes the upstream Google grant and purges that account's cached reads) are supported; `authorize` and `token` require an RFC 8707 `resource` matching the canonical MCP resource URI and issued tokens are audience-bound, and RFC 7592 client management is available on `/oauth/register/{client_id}`. Google scopes requested during consent come from `MCP_HTTP_OAUTH_GOOGLE_PRESET` (default `everything-ro`) or `MCP_HTTP_OAUTH_GOOGLE_SCOPES`; token lifetime is `MCP_HTTP_OAUTH_TOKEN_TTL_SECONDS` (default 3600). For restart-safe deployments of a single instance, set `MCP_HTTP_OAUTH_STATE_PATH=<file>` — authorization-server state (clients, codes, issued tokens) is persisted AES-256-GCM-encrypted under the master key and restored on boot (the bundled file store is single-instance only; for multi-replica deployments implement the exported `OAuthStateStore` interface on Redis/Firestore/Secret-Manager backends).
+MCP clients then perform standard OAuth-capable discovery and login: `/.well-known/oauth-authorization-server` (RFC 8414) advertises spec-compliant **CIMD onboarding** (`client_id` is an HTTPS URL; the authorization server fetches and validates the metadata document at that URL, and `POST /oauth/client-metadata` remains a vendor extension for opaque ids) with optional RS256/ES256-signed software statements verified against the server's TRUSTED publisher JWKS (`MCP_HTTP_OAUTH_SOFTWARE_STATEMENT_JWKS`; client-supplied `jwks` documents are never trusted), plus the legacy `POST /oauth/register` (RFC 7591 DCR) → `GET /oauth/authorize` (authorization-code + PKCE, relayed to Google consent) → Google callback at `/oauth/callback/google` → `POST /oauth/token` (PKCE-verified). Issued bearer tokens are accepted on `/mcp` and bind each request to the Google account the user authorized; refresh grants and `POST /oauth/revoke` (RFC 7009, which also revokes the upstream Google grant and purges that account's cached reads) are supported; `authorize` and `token` require an RFC 8707 `resource` matching the canonical MCP resource URI and issued tokens are audience-bound, and RFC 7592 client management is available on `/oauth/register/{client_id}`. Google scopes requested during consent come from `MCP_HTTP_OAUTH_GOOGLE_PRESET` (default `everything-ro`) or `MCP_HTTP_OAUTH_GOOGLE_SCOPES`; token lifetime is `MCP_HTTP_OAUTH_TOKEN_TTL_SECONDS` (default 3600). For restart-safe deployments, set `MCP_HTTP_OAUTH_STATE_PATH=<file>` — authorization-server state (clients, codes, issued tokens) is persisted AES-256-GCM-encrypted under the master key and restored on boot; set `MCP_HTTP_OAUTH_STATE_BACKEND=upstash` (with `UPSTASH_REDIS_REST_URL`/`UPSTASH_REDIS_REST_TOKEN`) or `firestore` (with `MCP_HTTP_OAUTH_FIRESTORE_PROJECT`) for encrypted shared persistence. `MCP_RATE_LIMIT_BACKEND=upstash` enables shared sliding-window rate limiting across replicas.
 
 ### Discovery CLI
 ```bash
@@ -110,9 +122,12 @@ npm run discovery -- manifest add --tool-name google_x --api books --version v1 
 ```
 
 ## Client configuration
-See `examples/` for Claude Desktop, VS Code and Cursor snippets (STDIO and Streamable HTTP). Clients with prompts/resources/completions support light up the full protocol surface; every client gets the tool set either way.
+Use `npx -y unified-google-mcp@latest setup --client <id> --write` (or `--print`) to generate a correct config for your coding agent / MCP client, and `npx -y unified-google-mcp@latest clients` to list targets and paths. See [docs/clients.md](docs/clients.md) for the full client matrix (formats, paths, remote key differences, env interpolation and caveats), [examples/](examples/README.md) for copy-ready configs, and [docs/quickstart.md](docs/quickstart.md) / [docs/troubleshooting.md](docs/troubleshooting.md) for setup and diagnostics. Clients with prompts/resources/completions support light up the full protocol surface; every client gets the tool set either way. Coding agents can load [skills/unified-google-mcp/SKILL.md](skills/unified-google-mcp/SKILL.md) or read [llms.txt](llms.txt).
 
 ## Documentation
+- [Quick Start](docs/quickstart.md)
+- [Client Configuration](docs/clients.md)
+- [Troubleshooting](docs/troubleshooting.md)
 - [Requirements](docs/requirements.md)
 - [Architecture & Diagrams](docs/architecture.md)
 - [System Design & Contracts](docs/system-design.md)
@@ -125,6 +140,7 @@ See `examples/` for Claude Desktop, VS Code and Cursor snippets (STDIO and Strea
 - [Deployment Guide](docs/deployment.md)
 - [npm Publishing & Release](docs/npm-publishing.md)
 - [Coverage Gap Closure](docs/gap-closure.md)
+- [Agent Summary (llms.txt)](llms.txt)
 - [Changelog](CHANGELOG.md)
 - [Contributing](CONTRIBUTING.md)
 

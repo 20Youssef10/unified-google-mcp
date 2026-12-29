@@ -8,11 +8,14 @@ import { accessSync, constants, existsSync, statSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { exportMetricsOtlp } from '../engine/reliability.js';
 import { isOriginAllowed, verifyBearerTokenConstantTime } from '../security/policy.js';
-import { RateLimiter } from '../security/rate-limiter.js';
+import { RateLimiter, type RateLimiterLike } from '../security/rate-limiter.js';
+import { DistributedRateLimiter, UpstashRateLimitStore } from '../security/distributed-rate-limiter.js';
 import { runWithAccountScope } from '../server/request-context.js';
 import { buildMcpServer, createSharedPlatform, registerApprovedDiscoveryTools } from '../server/create-server.js';
 import { OAuthAuthorizationServer, type OAuthRouteResponse } from '../auth/authorization-server.js';
 import { FileOAuthStateStore } from '../auth/oauth-state-store.js';
+import { FirestoreOAuthStateStore, UpstashOAuthStateStore } from '../auth/distributed-oauth-state-store.js';
+import { GoogleAuth } from 'google-auth-library';
 import { SCOPE_PRESETS, toReadOnlyScopes } from '../auth/types.js';
 
 function sendJson(res: ServerResponse, statusCode: number, body: unknown, extraHeaders: Record<string, string> = {}): void {
@@ -248,6 +251,49 @@ async function readJsonBody(req: IncomingMessage, limitBytes: number): Promise<u
   }
 }
 
+function buildOAuthStateStore(config: AppConfig, logger: AppLogger) {
+  const backend = config.MCP_HTTP_OAUTH_STATE_BACKEND ?? (config.MCP_HTTP_OAUTH_STATE_PATH ? 'file' : undefined);
+  if (!backend) return undefined;
+  if (!config.GOOGLE_MCP_MASTER_KEY) {
+    throw new Error('GOOGLE_MCP_MASTER_KEY is required when an OAuth state backend is configured.');
+  }
+  if (backend === 'file') {
+    if (!config.MCP_HTTP_OAUTH_STATE_PATH) {
+      throw new Error('MCP_HTTP_OAUTH_STATE_PATH is required when MCP_HTTP_OAUTH_STATE_BACKEND=file.');
+    }
+    return new FileOAuthStateStore(config.MCP_HTTP_OAUTH_STATE_PATH, config.GOOGLE_MCP_MASTER_KEY, logger);
+  }
+  if (backend === 'upstash') {
+    if (!config.UPSTASH_REDIS_REST_URL || !config.UPSTASH_REDIS_REST_TOKEN) {
+      throw new Error('UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN are required when MCP_HTTP_OAUTH_STATE_BACKEND=upstash.');
+    }
+    return new UpstashOAuthStateStore({
+      restUrl: config.UPSTASH_REDIS_REST_URL,
+      token: config.UPSTASH_REDIS_REST_TOKEN,
+      masterKey: config.GOOGLE_MCP_MASTER_KEY,
+      logger,
+    });
+  }
+  if (!config.MCP_HTTP_OAUTH_FIRESTORE_PROJECT) {
+    throw new Error('MCP_HTTP_OAUTH_FIRESTORE_PROJECT is required when MCP_HTTP_OAUTH_STATE_BACKEND=firestore.');
+  }
+  const auth = new GoogleAuth({ scopes: ['https://www.googleapis.com/auth/datastore'] });
+  return new FirestoreOAuthStateStore({
+    projectId: config.MCP_HTTP_OAUTH_FIRESTORE_PROJECT,
+    databaseId: config.MCP_HTTP_OAUTH_FIRESTORE_DATABASE,
+    collection: config.MCP_HTTP_OAUTH_FIRESTORE_COLLECTION,
+    documentId: config.MCP_HTTP_OAUTH_FIRESTORE_DOCUMENT,
+    masterKey: config.GOOGLE_MCP_MASTER_KEY,
+    logger,
+    getAccessToken: async () => {
+      const client = await auth.getClient();
+      const token = await client.getAccessToken();
+      if (!token.token) throw new Error('Could not obtain an ADC access token for Firestore OAuth state.');
+      return token.token;
+    },
+  });
+}
+
 export async function startHttpServer(config: AppConfig, logger: AppLogger) {
   const loopback = isLoopbackHost(config.HOST);
   if (
@@ -314,6 +360,7 @@ export async function startHttpServer(config: AppConfig, logger: AppLogger) {
     if (config.READ_ONLY) {
       googleScopes = toReadOnlyScopes(googleScopes);
     }
+    const oauthStateStore = buildOAuthStateStore(config, logger);
     oauthServer = new OAuthAuthorizationServer({
       baseUrl: serverBaseUrl,
       googleScopes,
@@ -352,16 +399,8 @@ export async function startHttpServer(config: AppConfig, logger: AppLogger) {
             }
           })()
         : {}),
-      // Pluggable state persistence (single-instance restarts).
-      ...(config.MCP_HTTP_OAUTH_STATE_PATH
-        ? {
-            stateStore: new FileOAuthStateStore(
-              config.MCP_HTTP_OAUTH_STATE_PATH,
-              config.GOOGLE_MCP_MASTER_KEY!,
-              logger,
-            ),
-          }
-        : {}),
+      // Pluggable state persistence (file, Upstash Redis REST, or Firestore REST).
+      ...(oauthStateStore ? { stateStore: oauthStateStore } : {}),
       // Workspace 2027 hooks: revoke/delete purges that account's cached Google data.
       onTokensRevoked: (accountAlias) => {
         const purged = shared.responseCache.purgeAccount(accountAlias);
@@ -397,7 +436,21 @@ export async function startHttpServer(config: AppConfig, logger: AppLogger) {
     : undefined;
   if (otlpTimer) otlpTimer.unref();
 
-  const rateLimiter = new RateLimiter({ requestsPerMinute: config.MCP_RATE_LIMIT_RPM });
+  let rateLimiter: RateLimiterLike;
+  if (config.MCP_RATE_LIMIT_BACKEND === 'upstash') {
+    if (!config.UPSTASH_REDIS_REST_URL || !config.UPSTASH_REDIS_REST_TOKEN) {
+      throw new Error('UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN are required when MCP_RATE_LIMIT_BACKEND=upstash.');
+    }
+    rateLimiter = new DistributedRateLimiter({
+      requestsPerMinute: config.MCP_RATE_LIMIT_RPM,
+      store: new UpstashRateLimitStore({
+        restUrl: config.UPSTASH_REDIS_REST_URL,
+        token: config.UPSTASH_REDIS_REST_TOKEN,
+      }),
+    });
+  } else {
+    rateLimiter = new RateLimiter({ requestsPerMinute: config.MCP_RATE_LIMIT_RPM });
+  }
 
   // The public URL hostname (when configured) is always accepted so Docker /
   // reverse-proxy deployments (HOST=0.0.0.0 behind a public hostname) pass
@@ -571,7 +624,15 @@ export async function startHttpServer(config: AppConfig, logger: AppLogger) {
         oauthPath === '/oauth/token' ||
         oauthPath === '/oauth/revoke';
       if (isOauthMutationRoute && rateLimiter.enabled) {
-        const { allowed, retryAfterSeconds } = rateLimiter.consume(clientSubject(req, config.MCP_TRUST_PROXY_HOPS));
+        let decision;
+        try {
+          decision = await rateLimiter.consume(clientSubject(req, config.MCP_TRUST_PROXY_HOPS));
+        } catch (err) {
+          logger.error({ err }, 'Rate limiter backend unavailable');
+          sendJson(res, 503, { error: 'Service Unavailable', error_description: 'Rate limiter backend unavailable.' });
+          return;
+        }
+        const { allowed, retryAfterSeconds } = decision;
         if (!allowed) {
           sendJson(
             res,
@@ -637,7 +698,15 @@ export async function startHttpServer(config: AppConfig, logger: AppLogger) {
     }
 
     if (rateLimiter.enabled) {
-      const { allowed, retryAfterSeconds } = rateLimiter.consume(auth.authSubject ?? clientSubject(req, config.MCP_TRUST_PROXY_HOPS));
+      let decision;
+      try {
+        decision = await rateLimiter.consume(auth.authSubject ?? clientSubject(req, config.MCP_TRUST_PROXY_HOPS));
+      } catch (err) {
+        logger.error({ err }, 'Rate limiter backend unavailable');
+        sendJson(res, 503, { error: 'Service Unavailable', error_description: 'Rate limiter backend unavailable.' });
+        return;
+      }
+      const { allowed, retryAfterSeconds } = decision;
       if (!allowed) {
         sendJson(
           res,
