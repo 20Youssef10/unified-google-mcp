@@ -67,3 +67,14 @@ All 32 numbered security/bug findings are implemented in v1.0.4. Operational gap
 - Bump version to `1.0.4` (`package.json`, `package-lock.json`, `src/version.ts` via existing source of truth, version literal test), add `CHANGELOG.md` `[1.0.4]` section including migration notes for alias length, scrypt envelope v2, `kid` strictness, and optimize_tours OAuth requirement.
 - Push PR branch and verify GitHub Actions checks (CI, CodeQL, Secret scan, Docker healthcheck job) pass before merging to `main`.
 - Cut GitHub Release `v1.0.4` via OIDC `release.yml` (staged npm publish with provenance, matching the trusted publisher's stage-only permission) and report the npm stage ID for maintainer 2FA approval.
+
+
+## Post-release update — deferred items delivered in v1.1.0
+
+The deferred roadmap items from the v1.0.3 audit are implemented in v1.1.0 (see `CHANGELOG.md` and `docs/implementation-roadmap.md` M13):
+
+- **Monolithic file splitting:** `google-platforms.ts` split into per-family modules + shared helpers; `create-server.ts` module registration extracted to `module-manifest.ts` and tool blueprint helpers to `tool-blueprint.ts`.
+- **Distributed state adapters:** encrypted `RedisOAuthStateStore`, `UpstashOAuthStateStore` and `FirestoreOAuthStateStore`, wired via `MCP_HTTP_OAUTH_STATE_BACKEND=file|upstash|firestore`; `DistributedRateLimiter` + `UpstashRateLimitStore` wired via `MCP_RATE_LIMIT_BACKEND=memory|upstash`.
+- **Regional MCP endpoints:** allowlisted regional resolver + optional `region` on proxy tools (Model Armor is REST-only and intentionally excluded from the MCP proxy).
+- **Client/agent onboarding:** `clients`, `setup`, `doctor` CLI commands, 26 client targets, examples, `docs/quickstart.md`, `docs/clients.md`, `docs/troubleshooting.md`, `llms.txt`, `AGENTS.md`, and an agent skill.
+- **Remaining non-goals:** active-active OAuth authorization-server state synchronisation (shared stores persist snapshots; sticky sessions/external coordination still required), further splitting of the remaining large modules (`authorization-server.ts`, `gcp-ops.ts`, `admin-identity.ts`, `http.ts`), and the upstream `node-domexception` deprecation (all published versions deprecated; latest google-auth-library/gaxios chain still depends on it).

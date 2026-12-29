@@ -1,0 +1,17 @@
+# ~/.codex/config.toml (user) or .codex/config.toml (trusted project)
+[mcp_servers.google-ecosystem]
+command = "npx"
+args = ["-y", "unified-google-mcp@latest"]
+
+[mcp_servers.google-ecosystem.env]
+GOOGLE_MCP_MASTER_KEY = "<GOOGLE_MCP_MASTER_KEY>"
+GOOGLE_OAUTH_CLIENT_ID = "<GOOGLE_OAUTH_CLIENT_ID>"
+GOOGLE_OAUTH_CLIENT_SECRET = "<GOOGLE_OAUTH_CLIENT_SECRET>"
+GOOGLE_API_KEY = "<GOOGLE_API_KEY>"
+READ_ONLY = "true"
+REQUIRE_CONFIRMATION = "true"
+
+# Streamable HTTP alternative (comment out the stdio block above):
+# [mcp_servers.google-ecosystem-http]
+# url = "http://127.0.0.1:8080/mcp"
+# http_headers = { Authorization = "Bearer <bearer-token>" }

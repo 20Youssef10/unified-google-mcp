@@ -1,15 +1,18 @@
 {
-  "comment": "Cursor / any MCP client supporting STDIO (cursor mcp.json)",
   "mcpServers": {
     "google-ecosystem": {
-      "command": "node",
-      "args": ["/absolute/path/to/unified-google-mcp/dist/index.js"],
+      "command": "npx",
+      "args": [
+        "-y",
+        "unified-google-mcp@latest"
+      ],
       "env": {
-        "GOOGLE_MCP_MASTER_KEY": "<32-byte-base64>",
-        "GOOGLE_OAUTH_CLIENT_ID": "<client-id>",
-        "GOOGLE_OAUTH_CLIENT_SECRET": "<client-secret>",
-        "GOOGLE_API_KEY": "<api-key>",
-        "ENABLED_MODULES": "workspace:gmail,workspace:drive,workspace:calendar,workspace:keep,workspace:meet,maps:platform,ai:gemini,media:youtube,firebase:management,firebase:firestore"
+        "GOOGLE_MCP_MASTER_KEY": "<GOOGLE_MCP_MASTER_KEY>",
+        "GOOGLE_OAUTH_CLIENT_ID": "<GOOGLE_OAUTH_CLIENT_ID>",
+        "GOOGLE_OAUTH_CLIENT_SECRET": "<GOOGLE_OAUTH_CLIENT_SECRET>",
+        "GOOGLE_API_KEY": "<GOOGLE_API_KEY>",
+        "READ_ONLY": "true",
+        "REQUIRE_CONFIRMATION": "true"
       }
     }
   }

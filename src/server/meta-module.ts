@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { McpPlatformError } from '../engine/errors.js';
+import { SERVER_VERSION } from '../version.js';
 import type { IntegrationModule, AnyToolDefinition } from '../integrations/types.js';
 import type { ExecutionEngine } from '../engine/execution-engine.js';
 import type { ToolRegistry } from '../registry/tool-registry.js';
@@ -121,6 +122,7 @@ export function createMetaModule(registry: ToolRegistry, options: MetaModuleOpti
           const policy = registry.getPolicy();
           return {
             status: 'ok',
+            version: SERVER_VERSION,
             nodeVersion: process.version,
             readOnly: policy.readOnly,
             requireConfirmation: policy.requireConfirmation,

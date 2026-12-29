@@ -1,3 +1,4 @@
+import { McpPlatformError } from '../../engine/errors.js';
 /**
  * Verified Official Google-Managed Remote MCP Server Endpoints (Dec 2026).
  * Sources:
@@ -196,3 +197,203 @@ export const PROXYABLE_CLOUD_ENDPOINTS: ReadonlyArray<{ key: OfficialGoogleMcpEn
   { key: 'vertexRetrieval', label: 'Vertex AI Retrieval' },
   { key: 'vertexTuning', label: 'Vertex AI Tuning' },
 ];
+
+/**
+ * Regional Google Cloud MCP endpoint templates (verified against
+ * https://docs.cloud.google.com/mcp/supported-products, Dec 2026).
+ *
+ * Most regional servers use `https://<host>.<location>.rep.googleapis.com/mcp`
+ * where `location` is a single region (e.g. us-central1) or a supported
+ * multi-region (us/eu). Vertex/Gemini Enterprise Agent Platform also exposes
+ * single-region hyphen hosts (`<location>-aiplatform.googleapis.com`); each
+ * toolset has its own path suffix. Model Armor is a REST/gRPC screening API,
+ * not an MCP server, so it is intentionally absent here.
+ */
+export interface RegionalGoogleMcpEndpoint {
+  key: string;
+  label: string;
+  /** Host template; `{location}` is validated before substitution. */
+  template: string;
+  /** Allowed locations: explicit allowlist or a pattern class. */
+  allowedLocations: readonly string[] | 'region' | 'region-or-multi';
+  /** For Vertex toolsets: path suffix already embedded in template. */
+  toolset?: string;
+  auth: 'oauth2';
+  /** Scope guidance (least privilege first). */
+  scopes: { read: string[]; write: string[] };
+  note?: string;
+}
+
+const MULTI_REGIONS = ['us', 'eu'] as const;
+const CLOUD_PLATFORM_SCOPES = {
+  read: ['https://www.googleapis.com/auth/cloud-platform.read-only'],
+  write: ['https://www.googleapis.com/auth/cloud-platform'],
+};
+
+export const REGIONAL_GOOGLE_MCP_ENDPOINTS: Record<string, RegionalGoogleMcpEndpoint> = {
+  agentRegistry: {
+    key: 'agentRegistry',
+    label: 'Agent Registry (regional)',
+    template: 'https://agentregistry.{location}.rep.googleapis.com/mcp',
+    allowedLocations: 'region-or-multi',
+    auth: 'oauth2',
+    scopes: CLOUD_PLATFORM_SCOPES,
+  },
+  alloydb: {
+    key: 'alloydb',
+    label: 'AlloyDB (regional)',
+    template: 'https://alloydb.{location}.rep.googleapis.com/mcp',
+    allowedLocations: 'region',
+    auth: 'oauth2',
+    scopes: CLOUD_PLATFORM_SCOPES,
+  },
+  apihub: {
+    key: 'apihub',
+    label: 'Apigee API hub (regional)',
+    template: 'https://apihub.{location}.rep.googleapis.com/mcp',
+    allowedLocations: 'region',
+    auth: 'oauth2',
+    scopes: {
+      read: ['https://www.googleapis.com/auth/apihub.readonly'],
+      write: ['https://www.googleapis.com/auth/apihub.readwrite'],
+    },
+  },
+  auditmanager: {
+    key: 'auditmanager',
+    label: 'Audit Manager (regional)',
+    template: 'https://auditmanager.{location}.rep.googleapis.com/mcp',
+    allowedLocations: ['us-central1', 'europe-west1'],
+    auth: 'oauth2',
+    scopes: {
+      read: ['https://www.googleapis.com/auth/cloud-auditmanager'],
+      write: ['https://www.googleapis.com/auth/cloud-auditmanager'],
+    },
+  },
+  cxAgentStudio: {
+    key: 'cxAgentStudio',
+    label: 'CX Agent Studio (multi-region)',
+    template: 'https://ces.{location}.rep.googleapis.com/mcp',
+    allowedLocations: ['us', 'eu'],
+    auth: 'oauth2',
+    scopes: { read: ['https://www.googleapis.com/auth/ces'], write: ['https://www.googleapis.com/auth/ces'] },
+  },
+  cloudSql: {
+    key: 'cloudSql',
+    label: 'Cloud SQL (regional)',
+    template: 'https://sqladmin.{location}.rep.googleapis.com/mcp',
+    allowedLocations: 'region',
+    auth: 'oauth2',
+    scopes: {
+      read: ['https://www.googleapis.com/auth/cloudsql.readonly'],
+      write: ['https://www.googleapis.com/auth/cloud-platform'],
+    },
+  },
+  dataflow: {
+    key: 'dataflow',
+    label: 'Dataflow (regional)',
+    template: 'https://dataflow.{location}.rep.googleapis.com/mcp',
+    allowedLocations: 'region',
+    auth: 'oauth2',
+    scopes: CLOUD_PLATFORM_SCOPES,
+    note: 'Regional-only MCP server.',
+  },
+  composer: {
+    key: 'composer',
+    label: 'Managed Service for Apache Airflow / Composer (regional)',
+    template: 'https://composer.{location}.rep.googleapis.com/mcp',
+    allowedLocations: 'region',
+    auth: 'oauth2',
+    scopes: {
+      read: ['https://www.googleapis.com/auth/cloudcomposer.readonly'],
+      write: ['https://www.googleapis.com/auth/cloudcomposer'],
+    },
+    note: 'Regional-only MCP server.',
+  },
+  chronicle: {
+    key: 'chronicle',
+    label: 'Google Security Operations (regional)',
+    template: 'https://chronicle.{location}.rep.googleapis.com/mcp',
+    allowedLocations: 'region-or-multi',
+    auth: 'oauth2',
+    scopes: { read: ['https://www.googleapis.com/auth/chronicle'], write: ['https://www.googleapis.com/auth/chronicle'] },
+    note: 'Regional-only MCP server (multi-region us or regional locations).',
+  },
+  securesourcemanager: {
+    key: 'securesourcemanager',
+    label: 'Secure Source Manager (regional)',
+    template: 'https://securesourcemanager.{location}.rep.googleapis.com/mcp',
+    allowedLocations: ['us-central1', 'europe-west4'],
+    auth: 'oauth2',
+    scopes: CLOUD_PLATFORM_SCOPES,
+    note: 'MCP supported only in us-central1 and europe-west4.',
+  },
+};
+
+const VERTEX_TOOLSETS: ReadonlyArray<{ key: string; toolset: string }> = [
+  { key: 'vertexEndpoints', toolset: 'endpoints' },
+  { key: 'vertexEvaluation', toolset: 'evaluation' },
+  { key: 'vertexGenerate', toolset: 'generate' },
+  { key: 'vertexModels', toolset: 'models' },
+  { key: 'vertexNotebook', toolset: 'notebook' },
+  { key: 'vertexPredict', toolset: 'predict' },
+  { key: 'vertexPrompts', toolset: 'prompts' },
+  { key: 'vertexRetrieval', toolset: 'retrieval' },
+  { key: 'vertexTuning', toolset: 'tuning' },
+];
+
+for (const { key, toolset } of VERTEX_TOOLSETS) {
+  REGIONAL_GOOGLE_MCP_ENDPOINTS[key] = {
+    key,
+    label: `Vertex AI / Agent Platform ${toolset} (regional)`,
+    // Multi-region us/eu use the rep host; single regions use the hyphen host.
+    template: 'https://aiplatform.{location}.rep.googleapis.com/mcp/' + toolset,
+    allowedLocations: 'region-or-multi',
+    toolset,
+    auth: 'oauth2',
+    scopes: {
+      read: ['https://www.googleapis.com/auth/cloud-platform.read-only'],
+      write: ['https://www.googleapis.com/auth/cloud-platform'],
+    },
+    note: 'Single regions resolve to https://<location>-aiplatform.googleapis.com/mcp/<toolset>; multi-regions us/eu use the rep host.',
+  };
+}
+
+function isValidLocationPattern(location: string): boolean {
+  // Single GCP region (e.g. us-central1, europe-west4, australia-southeast2).
+  return /^[a-z]{2,}(?:-[a-z]+)+[0-9]+$/.test(location);
+}
+
+export function isAllowedRegionalLocation(spec: RegionalGoogleMcpEndpoint, location: string): boolean {
+  if (Array.isArray(spec.allowedLocations)) return spec.allowedLocations.includes(location);
+  if (spec.allowedLocations === 'region') return isValidLocationPattern(location);
+  return MULTI_REGIONS.includes(location as (typeof MULTI_REGIONS)[number]) || isValidLocationPattern(location);
+}
+
+/**
+ * Resolve an allowlisted regional Google Cloud MCP endpoint. Throws
+ * INVALID_ARGUMENT for unknown services, disallowed/malformed locations, or
+ * non-googleapis.com results.
+ */
+export function resolveRegionalMcpEndpoint(service: string, location: string): string {
+  const spec = REGIONAL_GOOGLE_MCP_ENDPOINTS[service];
+  if (!spec) {
+    throw new McpPlatformError('INVALID_ARGUMENT', `Unknown regional Google MCP service "${service}".`);
+  }
+  if (!location || location.length > 32 || !isAllowedRegionalLocation(spec, location)) {
+    throw new McpPlatformError(
+      'INVALID_ARGUMENT',
+      `Location "${location}" is not supported for regional MCP service "${service}".`,
+    );
+  }
+  let urlString: string;
+  if (spec.key.startsWith('vertex') && !MULTI_REGIONS.includes(location as (typeof MULTI_REGIONS)[number])) {
+    urlString = `https://${location}-aiplatform.googleapis.com/mcp/${spec.toolset ?? ''}`;
+  } else {
+    urlString = spec.template.replace('{location}', location);
+  }
+  const parsed = new URL(urlString);
+  if (parsed.protocol !== 'https:' || !parsed.hostname.endsWith('.googleapis.com') || parsed.username || parsed.password) {
+    throw new McpPlatformError('POLICY_DENIED', `Regional MCP endpoint failed origin validation (${urlString}).`);
+  }
+  return parsed.toString();
+}

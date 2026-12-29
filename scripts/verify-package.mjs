@@ -32,6 +32,8 @@ function assert(cond, msg) {
 assert(paths.includes('dist/index.js'), 'tarball contains dist/index.js');
 assert(paths.includes('config/discovery-approved.json'), 'tarball contains config/discovery-approved.json');
 assert(paths.includes('README.md') && paths.includes('LICENSE'), 'tarball contains README.md and LICENSE');
+assert(paths.includes('llms.txt') && paths.includes('docs/quickstart.md') && paths.includes('docs/clients.md') && paths.includes('skills/unified-google-mcp/SKILL.md'), 'tarball contains agent onboarding docs and skill');
+assert(paths.includes('examples/README.md'), 'tarball contains client config examples');
 assert(!paths.some((p) => p.startsWith('docs/review')), 'tarball excludes gitignored docs/review');
 assert(!paths.some((p) => p.startsWith('test/')), 'tarball excludes test sources');
 
@@ -53,6 +55,14 @@ try {
   assert(helpOut.includes('Usage:'), 'installed bin --help renders usage');
   const validateOut = execFileSync(join(binDir, 'unified-google-mcp'), ['discovery', 'manifest', 'validate'], { cwd: tmp, encoding: 'utf8' });
   assert(/VALID — \d+ entries/.test(validateOut), 'installed bin discovery manifest validate uses bundled manifest from foreign cwd');
+
+  const clientsOut = JSON.parse(execFileSync(join(binDir, 'unified-google-mcp'), ['clients', '--json'], { cwd: tmp, encoding: 'utf8' }));
+  assert(Array.isArray(clientsOut) && clientsOut.some((c) => c.id === 'cursor') && clientsOut.some((c) => c.id === 'codex'), 'installed bin clients --json lists supported clients');
+  const setupOut = execFileSync(join(binDir, 'unified-google-mcp'), ['setup', '--client', 'cursor', '--no-secrets', '--print'], { cwd: tmp, encoding: 'utf8' });
+  assert(setupOut.includes('"mcpServers"') && setupOut.includes(`unified-google-mcp@${pkg.version}`), 'installed bin setup --print generates a client config');
+  const doctorEnv = { ...process.env, GOOGLE_MCP_MASTER_KEY: 'pkg-e2e-master-key-0123456789', GOOGLE_MCP_TOKEN_STORE_PATH: join(tmp, 'tokens.enc.json') };
+  const doctorOut = JSON.parse(execFileSync(join(binDir, 'unified-google-mcp'), ['doctor', '--json'], { cwd: tmp, encoding: 'utf8', env: doctorEnv }));
+  assert(doctorOut.ok === true && doctorOut.version === pkg.version, 'installed bin doctor --json passes and reports package version');
 
   // Verify manifest fallback from a foreign cwd (no ./config/discovery-approved.json in tmp).
   const checkCode = `

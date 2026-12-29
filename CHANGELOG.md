@@ -2,6 +2,22 @@
 
 All notable changes to this project are documented in this file. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.1.0] — 2026-12-29
+
+Deferred roadmap delivery, agent/client onboarding, and documentation polish.
+
+### Deferred roadmap items delivered
+- **Monolithic module split:** `src/integrations/platforms/google-platforms.ts` is now a small aggregator over per-family modules (`google-photos.ts`, `google-maps-platforms.ts`, `google-cloud-platforms.ts`, `google-ads.ts`, `google-admanager.ts`, shared `platform-helpers.ts`). `src/server/create-server.ts` module registration moved to `src/server/module-manifest.ts` (`registerDefaultModules`). Tool/module counts are unchanged.
+- **Regional Google remote MCP endpoints:** `google_proxy_list_servers` now returns `regionalServers` alongside the 95 global endpoints, and `google_proxy_list_tools` / `google_proxy_call_tool` accept an optional `region` for allowlisted regional services (Cloud SQL, AlloyDB, Apigee API hub, Audit Manager, Agent Registry, CX Agent Studio `us`/`eu`, Dataflow, Composer, Chronicle, Secure Source Manager, Vertex AI/Agent Platform toolsets). Region validation is per-service and rejects unsupported locations. **Model Armor is intentionally not included** because `modelarmor.<location>.rep.googleapis.com` is its REST/gRPC API, not an MCP server.
+- **Distributed state & rate limiting:** added encrypted `RedisOAuthStateStore`, `UpstashOAuthStateStore` (REST, no driver dependency), and `FirestoreOAuthStateStore` (REST + ADC token); `MCP_HTTP_OAUTH_STATE_BACKEND=file|upstash|firestore` wires them into the HTTP OAuth server. Added `DistributedRateLimiter` + `UpstashRateLimitStore` (atomic Redis Lua sliding window) with `MCP_RATE_LIMIT_BACKEND=memory|upstash`; the HTTP transport awaits decisions and fails closed (503) if the backend is unavailable. Documented that OAuth AS live state remains in-process, so active-active replicas also need sticky sessions or external coordination.
+- **Transitive `node-domexception` deprecation:** verified every published version of `node-domexception` (and `domexception`) is deprecated and the latest `google-auth-library`/`gaxios`/`node-fetch`/`fetch-blob` chain still depends on it; no safe upstream override exists yet (tracked as upstream-owned rather than adding a fragile vendored shim).
+
+### Agent & client onboarding
+- **New CLI commands:** `clients` (list supported clients/paths/transports, `--json`), `setup --client <id>` (generate or write/merge client configs with `--scope`, `--transport stdio|http`, `--write`, `--force`, `--print`, `--local`, `--no-secrets`, `--env-file`, `--config`, `--url`, `--token`), and `doctor` (Node/config/credentials/token-store/preset/backend/client/HTTP checks, `--json`, never prints secrets).
+- **Supported client generators:** Claude Desktop, Claude Code, Cursor, VS Code, Copilot CLI, Windsurf, Cline, Codex (TOML), Gemini CLI, Qwen Code, OpenCode (V2 `mcp.servers`), Zed, Continue (standalone YAML), Junie, Kiro, Roo, Kilo Code, Goose, Crush, Warp, Factory Droid, Amazon Q, Amp, Trae, JetBrains AI Assistant snippet, and a generic MCP snippet.
+- **MCP improvements:** serve flags (`--transport`, `--host`, `--port`, `--log-level`, `--deferred-tools`, `--read-only`, `--allow-writes`), versioned `google_meta_health`, server `title`/`websiteUrl`, updated agent instructions, and a static MCP resource `google://guide/coding-agents`.
+- **Docs & examples:** new `docs/quickstart.md`, `docs/clients.md`, `docs/troubleshooting.md`, `llms.txt`, `AGENTS.md`, `skills/unified-google-mcp/SKILL.md`, and 23 copy-ready files in `examples/`. README, setup/deployment/security docs updated (including stale counts and distributed backend guidance).
+
 ## [1.0.4] — 2026-12-28
 
 Security, correctness, and hardening remediation for the v1.0.3 codebase audit.

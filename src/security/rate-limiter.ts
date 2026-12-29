@@ -12,11 +12,22 @@ export interface RateLimiterOptions {
   requestsPerMinute: number;
 }
 
+export interface RateLimitDecision {
+  allowed: boolean;
+  retryAfterSeconds: number;
+}
+
+/** Common interface implemented by the in-memory and distributed rate limiters. */
+export interface RateLimiterLike {
+  readonly enabled: boolean;
+  consume(subject: string): RateLimitDecision | Promise<RateLimitDecision>;
+}
+
 const WINDOW_MS = 60_000;
 /** Hard cap on tracked subjects so the map cannot grow without bound. */
 const MAX_TRACKED_SUBJECTS = 10_000;
 
-export class RateLimiter {
+export class RateLimiter implements RateLimiterLike {
   private readonly rpm: number;
   private readonly windows = new Map<string, number[]>();
 
@@ -45,7 +56,7 @@ export class RateLimiter {
    * Consume one slot for the subject.
    * @returns allowed, plus seconds to wait (0 when allowed) for the Retry-After header.
    */
-  consume(subject: string): { allowed: boolean; retryAfterSeconds: number } {
+  consume(subject: string): RateLimitDecision {
     if (!this.enabled) return { allowed: true, retryAfterSeconds: 0 };
     const now = Date.now();
     const cutoff = now - WINDOW_MS;
